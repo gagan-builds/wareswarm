@@ -70,6 +70,7 @@ def space_time_astar(
     start_time: int = 0,
     max_time: int = 200,
     connectivity: int = 4,
+    max_expansions: int = 5000,
 ) -> PlanResult:
     """
     Space-Time A* that avoids reserved cells/edges.
@@ -135,6 +136,8 @@ def space_time_astar(
             continue
 
         expanded += 1
+        if expanded > max_expansions:
+            break
 
         if (r, c) == (gr, gc):
             # Reconstruct

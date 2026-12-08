@@ -262,3 +262,21 @@ def test_batch_compare_statistical_ci95():
             assert {"mean", "median", "std", "min", "max", "ci95"} <= set(stat.keys())
             assert stat["min"] <= stat["median"] <= stat["max"]
             assert stat["ci95"] >= 0.0
+
+
+def test_deadlock_recovery_challenge_no_endless_loop():
+    from app.api.routes_sim import load_scenario_endpoint
+    from app.core.simulator import simulator
+
+    _run_coro(load_scenario_endpoint("deadlock_recovery_challenge"))
+    done_checkpoints = []
+    for t in range(1, 181):
+        simulator._tick_once()
+        if t in (60, 120, 180):
+            done_checkpoints.append(simulator.metrics.tasks_completed)
+
+    st = simulator.get_state()
+    assert st["metrics"]["collision_count"] == 0
+    assert done_checkpoints[0] >= 15
+    assert done_checkpoints[1] > done_checkpoints[0]
+    assert done_checkpoints[2] > done_checkpoints[1]

@@ -102,6 +102,7 @@ class SwarmCoordinator:
         self.events: list[dict] = []
         self.last_wait_for_edges: list[dict] = []
         self.tick_expanded_nodes: int = 0
+        self._current_tick: int = 0
 
     # ------------------------------------------------------------------
     # Public entry point
@@ -116,6 +117,7 @@ class SwarmCoordinator:
         self.events = []
         self.tick_expanded_nodes = 0
         self.last_wait_for_edges = []
+        self._current_tick = current_tick
 
         # 0. Battery, failure, & charging management
         self._manage_batteries_and_charging(current_tick)
@@ -127,10 +129,7 @@ class SwarmCoordinator:
         # 2. Plan / re-plan paths for robots that need it
         self._plan_paths(current_tick)
 
-        # 3. Rebuild reservation table from all current paths
-        self._rebuild_reservations(current_tick)
-
-        # 4. Deadlock detection and resolution
+        # 3. Deadlock detection & resolution (runs before reservation rebuild so shift/detour waves reserve)
         from app.swarm.deadlock import build_wait_for_graph
         wf = build_wait_for_graph(self.robots)
         self.last_wait_for_edges = [{"waiter": w, "blocker": b} for w, b in wf.items()]
@@ -138,17 +137,22 @@ class SwarmCoordinator:
         for ev in dl_events:
             self.metrics.record_deadlock_detected()
             self.metrics.record_deadlock_resolved()
-            yielder = next((r for r in self.robots if r.robot_id == ev.get("yielder")), None)
-            if yielder:
-                yielder.set_decision(
-                    "deadlock_recovery",
-                    f"Resolving deadlock cycle — yielding to R{ev.get('leader', '?')}",
-                    reason=f"Cycle {ev.get('cycle')} detected on wait-for graph; pulling aside",
-                    conflicting_robot_id=ev.get("leader"),
-                )
+            yielder = next((r for r in self.robots if r.robot_id == ev.get("leader")), None)
+            for uid in ev.get("unblocked", []):
+                unb = next((r for r in self.robots if r.robot_id == uid), None)
+                if unb:
+                    unb.set_decision(
+                        "deadlock_recovery",
+                        f"Yielded & stepped aside to unblock R{ev.get('leader', '?')}",
+                        reason=f"Cycle/contention {ev.get('cycle')} cleared via bay/chain shift",
+                        conflicting_robot_id=ev.get("leader"),
+                    )
         self.events.extend(dl_events)
 
-        # 5. Move robots in priority order
+        # 4. Rebuild reservation table from resolved paths
+        self._rebuild_reservations(current_tick)
+
+        # 5. Move robots (multi-pass platoon flush with zero swap/vertex collisions)
         self._execute_moves(current_tick)
 
         return self.events
@@ -339,7 +343,7 @@ class SwarmCoordinator:
             and (r.row, r.col) != goal
         }
 
-        # In swarm mode, consult the space-time reservation table first
+        # In swarm mode, consult the space-time reservation table aligned at current tick
         vr = self.reservation.get_vertex_reservations()
         er = self.reservation.get_edge_reservations()
         if self.planner == "astar" and vr:
@@ -347,9 +351,10 @@ class SwarmCoordinator:
                 self.grid, start, goal,
                 vertex_reservations=vr,
                 edge_reservations=er,
-                start_time=0,
-                max_time=120,
+                start_time=self._current_tick,
+                max_time=45,
                 connectivity=self.connectivity,
+                max_expansions=3000,
             )
             if st_res.success and len(st_res.path) > 0:
                 return st_res
@@ -374,6 +379,8 @@ class SwarmCoordinator:
 
     def _plan_paths(self, tick: int) -> None:
         for robot in self.robots:
+            if robot.failed or getattr(robot, "battery_depleted", False):
+                continue
             if robot.state == RobotState.ASSIGNED:
                 task = self.task_queue.get_by_id(robot.task_id)
                 if task:
@@ -381,14 +388,15 @@ class SwarmCoordinator:
                     if self._plan_for_robot(robot, goal, tick):
                         robot.state = RobotState.MOVING_TO_PICKUP
 
-            elif robot.needs_replan or (
-                robot.state == RobotState.WAITING and
-                robot.waiting_ticks >= settings.max_wait_ticks
+            elif (
+                robot.needs_replan
+                or (robot.state == RobotState.WAITING and robot.waiting_ticks >= settings.max_wait_ticks)
+                or (robot.state == RobotState.BLOCKED and tick % 2 == 0 and robot.goal is not None)
             ):
                 robot.needs_replan = False
                 robot.state = RobotState.REPLANNING
                 task = self.task_queue.get_by_id(robot.task_id)
-                if task and robot.goal:
+                if robot.goal and (task or robot.charging_target):
                     self.metrics.record_replan()
                     success = self._plan_for_robot(robot, robot.goal, tick)
                     if success:
@@ -423,11 +431,14 @@ class SwarmCoordinator:
         # Sort robots highest-priority-first
         ordered = sorted(self.robots, key=compute_priority, reverse=True)
 
-        # Track cells occupied this tick (after moves)
+        # Track live occupancy & swaps during this tick
         occupied: dict[tuple[int, int], int] = {
             (r.row, r.col): r.robot_id
             for r in self.robots
         }
+        step_edges: set[tuple[tuple[int, int], tuple[int, int]]] = set()
+        moved_ids: set[int] = set()
+        pending: list[Robot] = []
 
         for robot in ordered:
             if robot.state in (RobotState.IDLE, RobotState.DONE, RobotState.BLOCKED, RobotState.CHARGING) and not robot.path:
@@ -436,46 +447,113 @@ class SwarmCoordinator:
                 continue
 
             if not robot.path:
-                # Robot has arrived at its current goal
                 self._handle_arrival(robot, tick, occupied)
                 continue
 
-            next_r, next_c = robot.path[0]
+            pending.append(robot)
 
-            # --- Safety checks ---
+        def _try_advance(robot: Robot) -> bool:
+            if not robot.path:
+                return False
+            next_r, next_c = robot.path[0]
+            old_pos = (robot.row, robot.col)
+
+            # Intentional 1-tick dwell step in place (e.g., pullover yield pause or STA* wait)
+            if (next_r, next_c) == old_pos:
+                robot.move_to_next()
+                if not robot.path:
+                    self._handle_arrival(robot, tick, occupied)
+                return True
+
             blocker_id = occupied.get((next_r, next_c))
-            vertex_conflict = (
-                blocker_id is not None and blocker_id != robot.robot_id
-            )
-            edge_conflict = self.reservation.has_edge_conflict(
+            vertex_conflict = blocker_id is not None and blocker_id != robot.robot_id
+            swapped = ((next_r, next_c), old_pos) in step_edges
+            edge_conflict = swapped or self.reservation.has_edge_conflict(
                 robot.row, robot.col, next_r, next_c, tick, robot.robot_id
             )
-
             if vertex_conflict or edge_conflict:
-                conflict_type = "vertex" if vertex_conflict else "edge"
-                edge_holder = self.reservation.edge.get((next_r, next_c, robot.row, robot.col, tick))
-                actual_blocker = blocker_id if vertex_conflict else edge_holder
-                # Collision prevention: block the move
-                self.metrics.record_collision_prevented()
+                return False
 
-                # Smoother conflict resolution: if already waited 1 tick, try immediate detour
-                resolved_by_detour = False
-                if robot.waiting_ticks >= 1 and robot.goal:
-                    detour = replan(
-                        self.grid, (robot.row, robot.col), robot.goal,
-                        planner=self.planner, heuristic=self.heuristic,
-                        connectivity=self.connectivity,
-                        penalised_cells={(next_r, next_c)},
-                    )
-                    self.tick_expanded_nodes += detour.expanded_nodes
-                    if detour.success and detour.path and detour.path[0] != (next_r, next_c):
-                        detour_next = detour.path[0]
-                        detour_edge = self.reservation.has_edge_conflict(
+            del occupied[old_pos]
+            robot.move_to_next()
+            new_pos = (robot.row, robot.col)
+            occupied[new_pos] = robot.robot_id
+            step_edges.add((old_pos, new_pos))
+
+            if robot.state in (RobotState.WAITING, RobotState.REPLANNING):
+                robot.state = (
+                    RobotState.CARRYING if robot.carrying_task
+                    else (RobotState.MOVING_TO_DROPOFF if robot.carrying_task else RobotState.MOVING_TO_PICKUP)
+                )
+
+            if robot.path and robot.goal:
+                leg = "Dropoff" if robot.carrying_task else ("Charger" if robot.charging_target else "Pickup")
+                robot.set_decision(
+                    "transit",
+                    f"En route to {leg} {list(robot.goal)} (ETA {len(robot.path)}t)",
+                    reason=f"Following space-time reserved corridor via {self.planner}",
+                    reserved_cells=[[r, c] for r, c in robot.path[:3]],
+                    alt_route_available=True,
+                )
+
+            if not robot.path:
+                self._handle_arrival(robot, tick, occupied)
+            return True
+
+        # Multi-pass platoon flush so tail-pullbacks & trains advance cleanly in 1 tick
+        remaining = list(pending)
+        for _ in range(4):
+            if not remaining:
+                break
+            next_remaining: list[Robot] = []
+            progressed = False
+            for robot in remaining:
+                if _try_advance(robot):
+                    moved_ids.add(robot.robot_id)
+                    progressed = True
+                else:
+                    next_remaining.append(robot)
+            remaining = next_remaining
+            if not progressed:
+                break
+
+        # Any robot still blocked after platoon flush handles conflict / detour / wait
+        for robot in remaining:
+            if not robot.path:
+                continue
+            next_r, next_c = robot.path[0]
+            blocker_id = occupied.get((next_r, next_c))
+            vertex_conflict = blocker_id is not None and blocker_id != robot.robot_id
+            edge_holder = self.reservation.edge.get((next_r, next_c, robot.row, robot.col, tick))
+            actual_blocker = blocker_id if vertex_conflict else edge_holder
+            conflict_type = "vertex" if vertex_conflict else "edge"
+
+            self.metrics.record_collision_prevented()
+
+            resolved_by_detour = False
+            if robot.waiting_ticks >= 1 and robot.goal:
+                detour_avoid = set(occupied.keys()) - {(robot.row, robot.col)}
+                detour_avoid.add((next_r, next_c))
+                detour = replan(
+                    self.grid, (robot.row, robot.col), robot.goal,
+                    planner=self.planner, heuristic=self.heuristic,
+                    connectivity=self.connectivity,
+                    penalised_cells=detour_avoid,
+                )
+                self.tick_expanded_nodes += detour.expanded_nodes
+                if detour.success and detour.path and detour.path[0] != (next_r, next_c):
+                    detour_next = detour.path[0]
+                    detour_edge = (
+                        (detour_next, (robot.row, robot.col)) in step_edges
+                        or self.reservation.has_edge_conflict(
                             robot.row, robot.col, detour_next[0], detour_next[1], tick, robot.robot_id
                         )
-                        if detour_next not in occupied and not detour_edge:
-                            robot.set_path(detour.path, robot.goal)
-                            robot.waiting_ticks = 0
+                    )
+                    if detour_next not in occupied and not detour_edge:
+                        robot.set_path(detour.path, robot.goal)
+                        robot.waiting_ticks = 0
+                        if _try_advance(robot):
+                            resolved_by_detour = True
                             robot.set_decision(
                                 "detour_replan",
                                 f"Replanned detour around ({next_r}, {next_c})",
@@ -494,96 +572,33 @@ class SwarmCoordinator:
                                 "robot_id": robot.robot_id,
                                 "reason": "conflict_detour",
                             })
-                            # Execute step along clear detour immediately
-                            old_pos = (robot.row, robot.col)
-                            del occupied[old_pos]
-                            robot.move_to_next()
-                            new_pos = (robot.row, robot.col)
-                            occupied[new_pos] = robot.robot_id
-                            if robot.state in (RobotState.WAITING, RobotState.REPLANNING):
-                                robot.state = (
-                                    RobotState.CARRYING if robot.carrying_task
-                                    else (RobotState.MOVING_TO_DROPOFF if robot.carrying_task else RobotState.MOVING_TO_PICKUP)
-                                )
-                            if not robot.path:
-                                self._handle_arrival(robot, tick, occupied)
-                            continue
-                        else:
-                            robot.set_path(detour.path, robot.goal)
-                            robot.waiting_ticks = 0
-                            resolved_by_detour = True
-                            robot.set_decision(
-                                "detour_replan",
-                                f"Updated route around ({next_r}, {next_c}); waiting 1t to enter",
-                                reason=f"{conflict_type} conflict ahead; detour scheduled",
-                                conflicting_robot_id=actual_blocker,
-                                reserved_cells=[[next_r, next_c]],
-                                alt_route_available=True,
-                                expected_wait_ticks=1,
-                            )
-                            self.events.append({
-                                "type": "replan",
-                                "tick": tick,
-                                "robot_id": robot.robot_id,
-                                "reason": "conflict_detour",
-                            })
 
-                if not resolved_by_detour:
-                    robot.state = RobotState.WAITING
-                    robot.wait()
-                    blocker_txt = f"R{actual_blocker:02d}" if actual_blocker is not None else "higher-priority AGV"
-                    robot.set_decision(
-                        "conflict_wait",
-                        f"Waiting — cell ({next_r}, {next_c}) held/reserved by {blocker_txt}",
-                        reason=f"Priority P{robot.priority} yielded to prevent {conflict_type} collision",
-                        conflicting_robot_id=actual_blocker,
-                        reserved_cells=[[next_r, next_c]],
-                        alt_route_available=bool(robot.goal),
-                        expected_wait_ticks=max(1, 2 - robot.waiting_ticks),
-                    )
-                    if actual_blocker is not None:
-                        self.last_wait_for_edges.append({
-                            "waiter": robot.robot_id,
-                            "blocker": actual_blocker,
-                            "cell": [next_r, next_c],
-                        })
-                    self.events.append({
-                        "type": "conflict_resolved",
-                        "tick": tick,
-                        "robot_id": robot.robot_id,
-                        "conflict": conflict_type,
-                        "blocker": actual_blocker,
-                    })
-                continue
-
-            # --- Clear to move ---
-            old_pos = (robot.row, robot.col)
-            del occupied[old_pos]
-            robot.move_to_next()
-            new_pos = (robot.row, robot.col)
-            occupied[new_pos] = robot.robot_id
-
-            # Restore active motion state
-            if robot.state in (RobotState.WAITING, RobotState.REPLANNING):
-                robot.state = (
-                    RobotState.CARRYING if robot.carrying_task
-                    else (RobotState.MOVING_TO_DROPOFF if robot.carrying_task else RobotState.MOVING_TO_PICKUP)
-                )
-
-            if robot.path and robot.goal:
-                leg = "Dropoff" if robot.carrying_task else ("Charger" if robot.charging_target else "Pickup")
-                next_preview = [[r, c] for r, c in robot.path[:3]]
+            if not resolved_by_detour:
+                robot.state = RobotState.WAITING
+                robot.wait()
+                blocker_txt = f"R{actual_blocker:02d}" if actual_blocker is not None else "higher-priority AGV"
                 robot.set_decision(
-                    "transit",
-                    f"En route to {leg} {list(robot.goal)} (ETA {len(robot.path)}t)",
-                    reason=f"Following space-time reserved corridor via {self.planner}",
-                    reserved_cells=next_preview,
-                    alt_route_available=True,
+                    "conflict_wait",
+                    f"Waiting — cell ({next_r}, {next_c}) held/reserved by {blocker_txt}",
+                    reason=f"Priority P{robot.priority} yielded to prevent {conflict_type} collision",
+                    conflicting_robot_id=actual_blocker,
+                    reserved_cells=[[next_r, next_c]],
+                    alt_route_available=bool(robot.goal),
+                    expected_wait_ticks=max(1, 2 - robot.waiting_ticks),
                 )
-
-            # Check arrival after move
-            if not robot.path:
-                self._handle_arrival(robot, tick, occupied)
+                if actual_blocker is not None:
+                    self.last_wait_for_edges.append({
+                        "waiter": robot.robot_id,
+                        "blocker": actual_blocker,
+                        "cell": [next_r, next_c],
+                    })
+                self.events.append({
+                    "type": "conflict_resolved",
+                    "tick": tick,
+                    "robot_id": robot.robot_id,
+                    "conflict": conflict_type,
+                    "blocker": actual_blocker,
+                })
 
     def _handle_arrival(self, robot: Robot, tick: int, occupied: dict) -> None:
         """Called when a robot has reached the end of its current path."""

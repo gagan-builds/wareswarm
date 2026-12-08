@@ -104,6 +104,7 @@ class Robot:
     battery_health_pct: float = 100.0
     payload_weight_kg: float = 0.0
     charging_target: tuple[int, int] | None = None
+    deferred_task_id: int | None = None
     battery_depleted: bool = False
     failed: bool = False
     # Completed trail & Explainable Decision (Phase 9)

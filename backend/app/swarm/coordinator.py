@@ -155,28 +155,50 @@ class SwarmCoordinator:
         # 5. Move robots (multi-pass platoon flush with zero swap/vertex collisions)
         self._execute_moves(current_tick)
 
+        # Preserve limp-home reserve while actively en route to an enabled charging bay
+        if self.battery_enabled:
+            active_chargers = {
+                pos for pos in self.grid.find_cells(CellType.CHARGING)
+                if pos not in self.disabled_chargers
+            }
+            for robot in self.robots:
+                if (
+                    robot.charging_target is not None
+                    and robot.charging_target in active_chargers
+                    and robot.battery_pct < 1.0
+                ):
+                    robot.battery_pct = 1.0
+
         return self.events
 
     # ------------------------------------------------------------------
     # Battery & Charging management
     # ------------------------------------------------------------------
 
-    def _manage_batteries_and_charging(self, tick: int) -> None:
-        if not self.battery_enabled:
-            return
-
-        charging_pads = [
+    def _active_charging_pads(self) -> list[tuple[int, int]]:
+        return [
             pos for pos in self.grid.find_cells(CellType.CHARGING)
             if pos not in self.disabled_chargers
         ]
 
+    def _manage_batteries_and_charging(self, tick: int) -> None:
+        if not self.battery_enabled:
+            return
+
+        charging_pads = self._active_charging_pads()
+        effective_threshold = max(self.low_battery_threshold, 5.0)
+        emergency_cutoff = 5.0
+
         # Count robots currently claiming each charging pad (charging queue / occupancy)
         pad_load: dict[tuple[int, int], int] = {p: 0 for p in charging_pads}
+        non_charging_occ: set[tuple[int, int]] = set()
         for r in self.robots:
             if r.charging_target in pad_load:
                 pad_load[r.charging_target] += 1
             elif (r.row, r.col) in pad_load and r.state == RobotState.CHARGING:
                 pad_load[(r.row, r.col)] += 1
+            if r.state != RobotState.CHARGING:
+                non_charging_occ.add((r.row, r.col))
 
         for robot in self.robots:
             if robot.failed:
@@ -185,11 +207,16 @@ class SwarmCoordinator:
                 robot.set_decision("failed", "Hardware fault — immobilized", reason="Simulated breakdown active")
                 continue
 
+            # Keep 1% limp-home reserve while actively navigating to a valid charging pad
+            if robot.charging_target is not None and robot.charging_target in pad_load and robot.battery_pct < 1.0:
+                robot.battery_pct = 1.0
+
             if robot.battery_pct <= 0.0:
                 if not robot.battery_depleted:
                     robot.battery_depleted = True
                     robot.state = RobotState.BLOCKED
                     robot.path = []
+                    robot.charging_target = None
                     self._release_task_for_reassignment(robot)
                     robot.set_decision("battery_depleted", "Battery depleted (0%)", reason="Task released to fleet")
                     self.events.append({
@@ -199,9 +226,18 @@ class SwarmCoordinator:
                     })
                 continue
 
+            # Clear stale charging target if that pad went offline
+            if robot.charging_target is not None and robot.charging_target not in pad_load:
+                robot.charging_target = None
+                if robot.goal and robot.goal not in pad_load:
+                    pass
+                else:
+                    robot.goal = None
+                    robot.path = []
+
             # Currently docked at charging station
             if robot.state == RobotState.CHARGING:
-                if (robot.row, robot.col) in self.disabled_chargers:
+                if (robot.row, robot.col) in self.disabled_chargers or (robot.row, robot.col) not in pad_load:
                     robot.state = RobotState.IDLE
                     robot.charging_target = None
                     robot.set_decision("idle", "Charger offline — seeking alternative bay")
@@ -215,48 +251,109 @@ class SwarmCoordinator:
                     if robot.battery_pct >= 95.0:
                         robot.state = RobotState.IDLE
                         robot.charging_target = None
+                        robot.battery_depleted = False
                         robot.set_decision("idle", "Charge complete (>=95%) — ready for dispatch")
                         self.events.append({
                             "type": "charging_completed",
                             "tick": tick,
                             "robot_id": robot.robot_id,
                         })
-                continue
-
-            # Needs charging when below threshold
-            if charging_pads and robot.battery_pct <= self.low_battery_threshold:
-                # Reassign un-picked-up task immediately so orders aren't starved
-                if robot.task_id and not robot.carrying_task:
-                    self._release_task_for_reassignment(robot)
-
-                # Already standing on an active charger and not carrying cargo
-                if (robot.row, robot.col) in pad_load and not robot.carrying_task:
-                    robot.state = RobotState.CHARGING
-                    robot.path = []
-                    robot.goal = None
-                    robot.charging_target = (robot.row, robot.col)
-                    robot.set_decision("charging", f"Docked at charger ({robot.row}, {robot.col})")
-                    self.events.append({
-                        "type": "charging_started",
-                        "tick": tick,
-                        "robot_id": robot.robot_id,
-                    })
+                        # Resume interrupted manual task when auto-assign is disabled
+                        if robot.deferred_task_id is not None:
+                            d_task = self.task_queue.get_by_id(robot.deferred_task_id)
+                            robot.deferred_task_id = None
+                            if d_task and d_task.status == TaskStatus.PENDING:
+                                d_task.status = TaskStatus.ASSIGNED
+                                d_task.assigned_robot_id = robot.robot_id
+                                d_task.assigned_tick = tick
+                                robot.assign_task(d_task.task_id, tick)
+                                robot.payload_weight_kg = getattr(d_task, "weight_kg", 2.0)
+                                robot.set_decision(
+                                    "task_assigned",
+                                    f"Resumed ORD-{d_task.task_id:03d} after recharge",
+                                    reason="Battery recharged (>=95%); resuming queued task",
+                                )
                     continue
 
-                if not robot.carrying_task and robot.charging_target is None:
-                    # Prefer least-loaded then nearest charging station
-                    best_pad = min(
+            # Needs charging when at or below threshold (or already holding a charging_target)
+            needs_charge = bool(charging_pads) and (
+                robot.battery_pct <= effective_threshold or robot.charging_target is not None
+            )
+            if not needs_charge:
+                continue
+
+            # Hand off un-picked-up tasks, or release any cargo/task immediately on <=5% emergency battery
+            if robot.task_id and (not robot.carrying_task or robot.battery_pct <= emergency_cutoff):
+                if not self.auto_assign_tasks and robot.deferred_task_id is None:
+                    robot.deferred_task_id = robot.task_id
+                self._release_task_for_reassignment(robot)
+
+            # Already standing on any active charger and not carrying cargo -> dock immediately
+            if (robot.row, robot.col) in pad_load and not robot.carrying_task:
+                robot.state = RobotState.CHARGING
+                robot.path = []
+                robot.goal = None
+                robot.charging_target = (robot.row, robot.col)
+                robot.set_decision("charging", f"Docked at charger ({robot.row}, {robot.col})")
+                self.events.append({
+                    "type": "charging_started",
+                    "tick": tick,
+                    "robot_id": robot.robot_id,
+                })
+                continue
+
+            if not robot.carrying_task:
+                # Re-select if unassigned, blocked in queue when an empty charger opens up, or path missing
+                should_switch_to_free = (
+                    robot.charging_target is not None
+                    and robot.waiting_ticks >= 2
+                    and pad_load.get(robot.charging_target, 0) > 1
+                    and any(load == 0 for load in pad_load.values())
+                )
+                if robot.charging_target is None or should_switch_to_free:
+                    if should_switch_to_free and robot.charging_target in pad_load:
+                        pad_load[robot.charging_target] = max(0, pad_load[robot.charging_target] - 1)
+                    occ_others = non_charging_occ - {(robot.row, robot.col)}
+                    candidates = sorted(
                         charging_pads,
-                        key=lambda p: (pad_load[p], abs(robot.row - p[0]) + abs(robot.col - p[1])),
+                        key=lambda p: (
+                            pad_load[p],
+                            1 if p in occ_others else 0,
+                            abs(robot.row - p[0]) + abs(robot.col - p[1]),
+                        ),
                     )
-                    robot.charging_target = best_pad
-                    pad_load[best_pad] += 1
-                    if self._plan_for_robot(robot, best_pad, tick):
+                    chosen_pad = None
+                    for pad in candidates:
+                        if self._plan_for_robot(robot, pad, tick):
+                            chosen_pad = pad
+                            break
+                    if chosen_pad is not None:
+                        robot.charging_target = chosen_pad
+                        pad_load[chosen_pad] += 1
                         robot.state = RobotState.MOVING_TO_DROPOFF
                         robot.set_decision(
                             "battery_charge",
-                            f"Routing to charger {best_pad} — battery {robot.battery_pct:.1f}%",
-                            reason=f"Below {self.low_battery_threshold:.0f}% threshold; selected least-loaded bay",
+                            f"Routing to nearest charger {chosen_pad} — battery {robot.battery_pct:.1f}%",
+                            reason=f"Below {effective_threshold:.0f}% threshold; selected nearest available charging bay",
+                        )
+                    else:
+                        fallback_pad = candidates[0]
+                        robot.charging_target = fallback_pad
+                        robot.goal = fallback_pad
+                        robot.state = RobotState.WAITING
+                        pad_load[fallback_pad] += 1
+                        robot.set_decision(
+                            "battery_charge",
+                            f"Awaiting clear path to charger {fallback_pad} — battery {robot.battery_pct:.1f}%",
+                            reason="All corridors to charging bays momentarily congested",
+                        )
+                elif not robot.path or robot.goal != robot.charging_target:
+                    if self._plan_for_robot(robot, robot.charging_target, tick):
+                        robot.state = RobotState.MOVING_TO_DROPOFF
+                        robot.set_decision(
+                            "battery_charge",
+                            f"Routing to charger {robot.charging_target} — battery {robot.battery_pct:.1f}%",
+                            reason="Planned route to charging bay",
                         )
 
     def _release_task_for_reassignment(self, robot: Robot) -> None:
@@ -277,7 +374,14 @@ class SwarmCoordinator:
     # ------------------------------------------------------------------
 
     def _allocate_tasks(self, tick: int) -> None:
-        idle = [r for r in self.robots if r.state == RobotState.IDLE]
+        charging_pads = self._active_charging_pads() if self.battery_enabled else []
+        effective_threshold = max(self.low_battery_threshold, 5.0)
+        idle = [
+            r for r in self.robots
+            if r.state == RobotState.IDLE
+            and r.charging_target is None
+            and not (charging_pads and r.battery_pct <= effective_threshold)
+        ]
         pending = self.task_queue.get_pending()
         if not idle or not pending:
             return
@@ -401,8 +505,9 @@ class SwarmCoordinator:
                     success = self._plan_for_robot(robot, robot.goal, tick)
                     if success:
                         robot.state = (
-                            RobotState.MOVING_TO_PICKUP
-                            if not robot.carrying_task else RobotState.MOVING_TO_DROPOFF
+                            RobotState.MOVING_TO_DROPOFF
+                            if (robot.carrying_task or robot.charging_target is not None)
+                            else RobotState.MOVING_TO_PICKUP
                         )
                         robot.waiting_ticks = 0
                         self.events.append({
@@ -483,7 +588,7 @@ class SwarmCoordinator:
             if robot.state in (RobotState.WAITING, RobotState.REPLANNING):
                 robot.state = (
                     RobotState.CARRYING if robot.carrying_task
-                    else (RobotState.MOVING_TO_DROPOFF if robot.carrying_task else RobotState.MOVING_TO_PICKUP)
+                    else (RobotState.MOVING_TO_DROPOFF if robot.charging_target is not None else RobotState.MOVING_TO_PICKUP)
                 )
 
             if robot.path and robot.goal:

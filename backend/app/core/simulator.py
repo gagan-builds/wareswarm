@@ -438,9 +438,24 @@ class Simulator:
         events: list[dict] = []
         cfg = self.config
 
+        if getattr(cfg, "battery_enabled", True) and self.coordinator:
+            self.coordinator.events = []
+            self.coordinator._manage_batteries_and_charging(self.tick)
+            events.extend(self.coordinator.events)
+
         # Assign tasks to idle robots only if auto_assign_tasks is True
         if getattr(cfg, "auto_assign_tasks", False):
-            idle = [r for r in self.robots if r.state == RobotState.IDLE]
+            charging_pads = (
+                [p for p in self.grid.find_cells(CellType.CHARGING) if p not in self.disabled_chargers]
+                if getattr(cfg, "battery_enabled", True) else []
+            )
+            eff_threshold = max(getattr(cfg, "low_battery_threshold", 20.0), 5.0)
+            idle = [
+                r for r in self.robots
+                if r.state == RobotState.IDLE
+                and r.charging_target is None
+                and not (charging_pads and r.battery_pct <= eff_threshold)
+            ]
             pending = self.task_queue.get_pending()
             for robot, task in zip(idle, pending):
                 task.status = TaskStatus.ASSIGNED
@@ -450,6 +465,8 @@ class Simulator:
 
         # Plan paths for assigned robots
         for robot in self.robots:
+            if getattr(robot, "failed", False) or getattr(robot, "battery_depleted", False):
+                continue
             if robot.state == RobotState.ASSIGNED:
                 task = self.task_queue.get_by_id(robot.task_id)
                 if task:
@@ -477,6 +494,13 @@ class Simulator:
                 continue
 
             robot.move_to_next()
+            if (
+                getattr(cfg, "battery_enabled", True)
+                and robot.charging_target is not None
+                and robot.charging_target not in self.disabled_chargers
+                and robot.battery_pct < 1.0
+            ):
+                robot.battery_pct = 1.0
             pos = (robot.row, robot.col)
             new_positions.setdefault(pos, []).append(robot.robot_id)
 
@@ -497,6 +521,17 @@ class Simulator:
         return events
 
     def _naive_handle_arrival(self, robot: Robot, events: list[dict]) -> None:
+        if robot.charging_target and (robot.row, robot.col) == robot.charging_target and not robot.carrying_task:
+            robot.state = RobotState.CHARGING
+            robot.goal = None
+            robot.path = []
+            events.append({
+                "type": "charging_started",
+                "tick": self.tick,
+                "robot_id": robot.robot_id,
+            })
+            return
+
         task = self.task_queue.get_by_id(robot.task_id) if robot.task_id else None
         if not task:
             robot.state = RobotState.IDLE

@@ -62,6 +62,97 @@ def test_battery_consumption_and_charging_cycle():
     assert r0.battery_pct > prev_bat
 
 
+def test_five_percent_battery_charges_nearest_and_resumes_tasks():
+    """Robots at 5% battery (even far away & carrying) must reach nearest charger, charge >=95%, and resume work."""
+    sim = Simulator()
+    cfg = SimConfig(
+        num_robots=2,
+        map_preset="warehouse",
+        coordination="swarm",
+        auto_assign_tasks=True,
+        task_rate=0.5,
+        battery_enabled=True,
+        battery_capacity_wh=100.0,
+        low_battery_threshold=20.0,
+        charging_speed_pct=15.0,
+        seed=7,
+    )
+    sim.configure(cfg)
+    sim.reset()
+
+    # Let robots move out onto floor and pick up work
+    for _ in range(12):
+        sim._tick_once()
+
+    chargers = sim.grid.find_cells(CellType.CHARGING)
+    assert len(chargers) >= 2
+
+    # Force both robots to 5% battery (including any carrying cargo far from bays)
+    for r in sim.robots:
+        r.battery_pct = 5.0
+        r.charging_target = None
+
+    saw_charging = {r.robot_id: False for r in sim.robots}
+    recharged_and_working = {r.robot_id: False for r in sim.robots}
+
+    for _ in range(120):
+        sim._tick_once()
+        for r in sim.robots:
+            assert not r.battery_depleted, f"{r.name} ran out of battery before reaching charger!"
+            if r.state == RobotState.CHARGING:
+                saw_charging[r.robot_id] = True
+            if saw_charging[r.robot_id] and r.battery_pct >= 90.0 and r.state in (
+                RobotState.ASSIGNED,
+                RobotState.MOVING_TO_PICKUP,
+                RobotState.MOVING_TO_DROPOFF,
+                RobotState.CARRYING,
+            ):
+                recharged_and_working[r.robot_id] = True
+
+    assert all(saw_charging.values()), f"Not all 5% robots docked at chargers: {saw_charging}"
+    assert all(recharged_and_working.values()), f"Not all robots resumed work after charging: {recharged_and_working}"
+    assert sim.metrics.tasks_completed > 0
+
+
+def test_five_percent_manual_task_resumes_after_charge():
+    """In User Only mode (auto_assign_tasks=False), a 5% robot charges first and then resumes its queued manual task."""
+    sim = Simulator()
+    cfg = SimConfig(
+        num_robots=1,
+        map_preset="open_floor",
+        coordination="swarm",
+        auto_assign_tasks=False,
+        battery_enabled=True,
+        battery_capacity_wh=100.0,
+        low_battery_threshold=20.0,
+        charging_speed_pct=25.0,
+        seed=11,
+    )
+    sim.configure(cfg)
+    sim.reset()
+
+    r0 = sim.robots[0]
+    res = sim.assign_robot_manual(robot_id=r0.robot_id, pickup_row=6, pickup_col=12, dest_row=8, dest_col=14)
+    assert res["status"] == "success"
+
+    # Advance a few ticks, then drop battery to 5% mid-task
+    for _ in range(8):
+        sim._tick_once()
+    r0.battery_pct = 5.0
+
+    docked = False
+    for _ in range(80):
+        sim._tick_once()
+        assert not r0.battery_depleted
+        if r0.state == RobotState.CHARGING:
+            docked = True
+        if r0.tasks_done >= 1:
+            break
+
+    assert docked, "Robot never docked at charging station"
+    assert r0.tasks_done >= 1, "Robot did not resume and complete its task after recharging"
+
+
 def test_all_eight_task_allocation_strategies():
     robots = [
         Robot(robot_id=1, row=0, col=0, battery_pct=90.0, tasks_done=2),

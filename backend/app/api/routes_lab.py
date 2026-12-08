@@ -404,6 +404,8 @@ async def inject_stress_disruption(req: StressInjectRequest):
         if not target:
             raise HTTPException(400, "No robots available.")
         target.battery_pct = 5.0
+        target.battery_depleted = False
+        target.charging_target = None
         detail = f"{target.name} battery dropped to 5% (triggers emergency charging & task handoff)."
 
     elif dtype == "dropoff_unavailable":

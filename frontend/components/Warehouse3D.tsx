@@ -645,7 +645,7 @@ export default function Warehouse3D({
       <div ref={mountRef} className="w-full h-full" />
 
       {/* Top-Right 60 FPS Performance Pill */}
-      <div className="absolute top-3 right-3 z-10 pointer-events-none flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface/85 border border-surface-2 backdrop-blur text-[10px] font-mono text-gray-300 shadow">
+      <div className="absolute top-3 right-3 z-10 pointer-events-none flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface/90 border border-surface-2 text-[10px] font-mono text-gray-300 shadow">
         <span className={`w-1.5 h-1.5 rounded-full ${fps >= 50 ? 'bg-emerald-400' : fps >= 30 ? 'bg-amber-400' : 'bg-rose-400'}`} />
         <span>{fps} FPS</span>
         <span className="text-gray-500">·</span>
@@ -661,10 +661,10 @@ export default function Warehouse3D({
               type="button"
               onClick={() => applyViewAngle(id)}
               title={title}
-              className={`px-2.5 py-1 rounded-lg border font-semibold backdrop-blur transition-colors ${
+              className={`px-2.5 py-1 rounded-lg border font-semibold transition-colors ${
                 activeAngle === id && !followMode
                   ? 'bg-accent border-blue-400 text-white shadow'
-                  : 'bg-surface/90 hover:bg-surface-2 border-gray-700 text-gray-200'
+                  : 'bg-surface/95 hover:bg-surface-2 border-gray-700 text-gray-200'
               }`}
             >
               {label}
@@ -676,10 +676,10 @@ export default function Warehouse3D({
           <button
             type="button"
             onClick={() => setFollowMode((f) => !f)}
-            className={`px-2.5 py-1 rounded-lg border font-semibold backdrop-blur transition-colors ${
+            className={`px-2.5 py-1 rounded-lg border font-semibold transition-colors ${
               followMode
                 ? 'bg-sky-600 border-sky-400 text-white shadow'
-                : 'bg-surface/90 hover:bg-surface-2 border-gray-700 text-gray-200'
+                : 'bg-surface/95 hover:bg-surface-2 border-gray-700 text-gray-200'
             }`}
           >
             {followMode ? '🎯 Following Robot' : '🎯 Follow Selected'}
@@ -689,7 +689,7 @@ export default function Warehouse3D({
               type="button"
               onClick={onToggleFullscreen}
               title="Expand 3D View to Fullscreen (F)"
-              className="px-2.5 py-1 rounded-lg border font-semibold backdrop-blur transition-colors bg-surface/90 hover:bg-surface-2 border-gray-700 text-gray-200"
+              className="px-2.5 py-1 rounded-lg border font-semibold transition-colors bg-surface/95 hover:bg-surface-2 border-gray-700 text-gray-200"
             >
               {isFullscreen ? '⤢ Exit Fullscreen' : '⛶ Expand Fullscreen'}
             </button>

@@ -63,10 +63,15 @@ export default function HomeDemoCanvas() {
     let deliveries = 0;
     let collisions = 0;
     let prevented = 0;
+    let isVisible = true;
 
-    // Advance discrete ticks every 420ms
+    // Cache static warehouse grid on an offscreen canvas so scroll & 60fps robot frames stay lightweight
+    const bgCanvas = document.createElement('canvas');
+    let bgCacheKey = '';
+
+    // Advance discrete ticks every 420ms (only when visible and tab active)
     const tickTimer = setInterval(() => {
-      if (pausedRef.current) return;
+      if (pausedRef.current || !isVisible || document.hidden) return;
 
       const occupied = new Set<string>();
       robots.forEach((r) => {
@@ -113,11 +118,11 @@ export default function HomeDemoCanvas() {
       setStats({ deliveries, collisions, prevented });
     }, 420);
 
-    // Smooth 60fps canvas animation loop
+    // Smooth 60fps canvas animation loop (automatically yields when scrolled offscreen)
     let rafId = 0;
     const draw = () => {
       const canvas = canvasRef.current;
-      if (canvas) {
+      if (canvas && isVisible) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
           const cw = canvas.width;
@@ -127,45 +132,56 @@ export default function HomeDemoCanvas() {
           const oy = Math.floor((ch - CELL * rows) / 2);
 
           const t = getActiveCellTheme();
-          ctx.fillStyle = t.floor;
-          ctx.fillRect(0, 0, cw, ch);
+          const nextKey = `${cw}x${ch}:${t.floor}`;
+          if (bgCacheKey !== nextKey) {
+            bgCanvas.width = cw;
+            bgCanvas.height = ch;
+            const bgCtx = bgCanvas.getContext('2d');
+            if (bgCtx) {
+              bgCtx.fillStyle = t.floor;
+              bgCtx.fillRect(0, 0, cw, ch);
 
-          const colors: Record<number, string> = {
-            0: t.floor,
-            1: t.shelf,
-            2: t.pickup,
-            3: t.dropoff,
-            4: t.charging,
-          };
-          const edges: Record<number, string> = {
-            0: t.gridLine,
-            1: t.shelfBorder,
-            2: t.pickupBorder,
-            3: t.dropoffBorder,
-            4: t.chargingBorder,
-          };
+              const colors: Record<number, string> = {
+                0: t.floor,
+                1: t.shelf,
+                2: t.pickup,
+                3: t.dropoff,
+                4: t.charging,
+              };
+              const edges: Record<number, string> = {
+                0: t.gridLine,
+                1: t.shelfBorder,
+                2: t.pickupBorder,
+                3: t.dropoffBorder,
+                4: t.chargingBorder,
+              };
 
-          for (let r = 0; r < rows; r++) {
-            for (let c = 0; c < cols; c++) {
-              const ct = grid[r][c];
-              const x = ox + c * CELL;
-              const y = oy + r * CELL;
-              ctx.fillStyle = colors[ct] ?? t.floor;
-              ctx.fillRect(x, y, CELL, CELL);
-              ctx.strokeStyle = edges[ct] ?? t.gridLine;
-              ctx.lineWidth = ct === 0 ? 0.5 : 1.0;
-              ctx.strokeRect(x + 0.5, y + 0.5, CELL - 1, CELL - 1);
+              for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                  const ct = grid[r][c];
+                  const x = ox + c * CELL;
+                  const y = oy + r * CELL;
+                  bgCtx.fillStyle = colors[ct] ?? t.floor;
+                  bgCtx.fillRect(x, y, CELL, CELL);
+                  bgCtx.strokeStyle = edges[ct] ?? t.gridLine;
+                  bgCtx.lineWidth = ct === 0 ? 0.5 : 1.0;
+                  bgCtx.strokeRect(x + 0.5, y + 0.5, CELL - 1, CELL - 1);
 
-              if (ct > 1 && CELL >= 10) {
-                ctx.fillStyle = '#ffffff';
-                ctx.font = `bold ${Math.max(8, Math.floor(CELL * 0.45))}px sans-serif`;
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                const lbl = ct === 2 ? 'P' : ct === 3 ? 'D' : 'C';
-                ctx.fillText(lbl, x + CELL / 2, y + CELL / 2);
+                  if (ct > 1 && CELL >= 10) {
+                    bgCtx.fillStyle = '#ffffff';
+                    bgCtx.font = `bold ${Math.max(8, Math.floor(CELL * 0.45))}px sans-serif`;
+                    bgCtx.textAlign = 'center';
+                    bgCtx.textBaseline = 'middle';
+                    const lbl = ct === 2 ? 'P' : ct === 3 ? 'D' : 'C';
+                    bgCtx.fillText(lbl, x + CELL / 2, y + CELL / 2);
+                  }
+                }
               }
+              bgCacheKey = nextKey;
             }
           }
+
+          ctx.drawImage(bgCanvas, 0, 0);
 
           // Planned preview traces
           for (const r of robots) {
@@ -232,13 +248,32 @@ export default function HomeDemoCanvas() {
           }
         }
       }
-      rafId = requestAnimationFrame(draw);
+      if (isVisible) {
+        rafId = requestAnimationFrame(draw);
+      } else {
+        rafId = 0;
+      }
     };
+
+    const observer = typeof IntersectionObserver !== 'undefined' && canvasRef.current
+      ? new IntersectionObserver((entries) => {
+          isVisible = Boolean(entries[0]?.isIntersecting);
+          if (isVisible && rafId === 0) {
+            rafId = requestAnimationFrame(draw);
+          }
+        }, { threshold: 0.05 })
+      : null;
+
+    if (observer && canvasRef.current) {
+      observer.observe(canvasRef.current);
+    }
+
     rafId = requestAnimationFrame(draw);
 
     return () => {
       clearInterval(tickTimer);
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
+      observer?.disconnect();
     };
   }, []);
 

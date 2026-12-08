@@ -13,15 +13,15 @@ import HomeDemoCanvas from '../components/HomeDemoCanvas';
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-background text-white selection:bg-cyan-600 selection:text-white">
-      {/* Subtle Ambient Hero Glow */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[720px] h-[340px] bg-gradient-to-tr from-cyan-500/10 via-sky-500/10 to-emerald-500/10 blur-[120px] pointer-events-none rounded-full" />
+    <div className="min-h-screen bg-background text-white selection:bg-cyan-600 selection:text-white overflow-x-clip">
+      {/* Subtle Ambient Hero Glow (radial gradient avoids heavy CSS blur repaints while scrolling) */}
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[720px] h-[340px] bg-[radial-gradient(ellipse_at_top,rgba(6,182,212,0.14),rgba(56,189,248,0.06)_50%,transparent_75%)] pointer-events-none" />
 
       {/* =================================================================== */}
       {/* 1. HERO & INTERACTIVE DEMO                                          */}
       {/* =================================================================== */}
       <section className="relative pt-12 pb-16 px-6 max-w-6xl mx-auto text-center flex flex-col items-center">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-2/80 border border-gray-700/80 text-xs font-medium text-gray-300 mb-6 backdrop-blur shadow-sm">
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-2 border border-gray-700/80 text-xs font-medium text-gray-300 mb-6 shadow-sm">
           <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
           <span className="text-accent font-semibold">Autonomous Fleet Simulation & MAPF Lab</span>
         </div>
@@ -73,7 +73,7 @@ export default function LandingPage() {
         </div>
 
         {/* Accurate Technical Capabilities Bar */}
-        <div className="w-full grid grid-cols-2 md:grid-cols-4 gap-3 bg-surface/90 border border-surface-2 p-5 rounded-2xl shadow-xl backdrop-blur">
+        <div className="w-full grid grid-cols-2 md:grid-cols-4 gap-3 bg-surface border border-surface-2 p-5 rounded-2xl shadow-lg">
           <div className="text-left p-2.5">
             <span className="text-xs text-gray-400 block mb-1">Collision Avoidance</span>
             <span className="text-xl sm:text-2xl font-extrabold text-emerald-400 font-mono">(x, y, t) Table</span>
@@ -116,7 +116,7 @@ export default function LandingPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <Link
             href="/simulator"
-            className="bg-surface border border-surface-2 rounded-2xl p-6 hover:border-accent transition-all flex flex-col justify-between group shadow-lg"
+            className="bg-surface border border-surface-2 rounded-2xl p-6 hover:border-accent transition-colors flex flex-col justify-between group shadow-lg"
           >
             <div>
               <div className="h-12 w-12 rounded-xl bg-blue-950/70 border border-blue-700/80 flex items-center justify-center text-2xl mb-4 group-hover:scale-110 transition-transform">
@@ -136,7 +136,7 @@ export default function LandingPage() {
 
           <Link
             href="/compare"
-            className="bg-surface border border-surface-2 rounded-2xl p-6 hover:border-amber-500 transition-all flex flex-col justify-between group shadow-lg"
+            className="bg-surface border border-surface-2 rounded-2xl p-6 hover:border-amber-500 transition-colors flex flex-col justify-between group shadow-lg"
           >
             <div>
               <div className="h-12 w-12 rounded-xl bg-amber-950/70 border border-amber-700/80 flex items-center justify-center text-2xl mb-4 group-hover:scale-110 transition-transform">
@@ -156,7 +156,7 @@ export default function LandingPage() {
 
           <Link
             href="/builder"
-            className="bg-surface border border-surface-2 rounded-2xl p-6 hover:border-emerald-500 transition-all flex flex-col justify-between group shadow-lg"
+            className="bg-surface border border-surface-2 rounded-2xl p-6 hover:border-emerald-500 transition-colors flex flex-col justify-between group shadow-lg"
           >
             <div>
               <div className="h-12 w-12 rounded-xl bg-emerald-950/70 border border-emerald-700/80 flex items-center justify-center text-2xl mb-4 group-hover:scale-110 transition-transform">

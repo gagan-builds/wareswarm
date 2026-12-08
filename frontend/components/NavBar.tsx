@@ -75,7 +75,7 @@ export default function NavBar() {
   const toggleTheme = () => setThemeMode(theme === 'dark' ? 'light' : 'dark');
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 h-16 bg-surface/95 backdrop-blur border-b border-surface-2 flex items-center justify-between px-4 sm:px-5 print:hidden">
+    <nav className="fixed top-0 left-0 right-0 z-50 h-16 bg-surface border-b border-surface-2 flex items-center justify-between px-4 sm:px-5 print:hidden transform-gpu">
       {/* Left: Brand & Navigation links */}
       <div className="flex items-center gap-2 sm:gap-4 overflow-hidden">
         <button
@@ -113,7 +113,7 @@ export default function NavBar() {
 
       {/* Mobile / Tablet Navigation Drawer */}
       {mobileNavOpen && (
-        <div className="xl:hidden fixed top-16 left-0 right-0 bg-surface/98 backdrop-blur border-b border-surface-2 shadow-2xl px-4 py-3 z-50 space-y-3 max-h-[75vh] overflow-y-auto">
+        <div className="xl:hidden fixed top-16 left-0 right-0 bg-surface border-b border-surface-2 shadow-xl px-4 py-3 z-50 space-y-3 max-h-[75vh] overflow-y-auto transform-gpu">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
             {links.map((l) => (
               <Link

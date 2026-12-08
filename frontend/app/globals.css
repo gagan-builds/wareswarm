@@ -85,9 +85,31 @@ html.light .text-indigo-300, html.light .text-indigo-400 { color: #4338ca !impor
 html.light .text-purple-300, html.light .text-purple-400 { color: #7e22ce !important; }
 html.light .text-cyan-300, html.light .text-cyan-400 { color: #0e7490 !important; }
 
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
 body {
   background-color: var(--background);
   color: var(--text-main);
+  overscroll-behavior-y: none;
+}
+
+/* Smooth momentum scrolling inside scrollable sidebars and tables */
+.overflow-y-auto,
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+}
+
+.overflow-y-auto {
+  overscroll-behavior-y: contain;
 }
 
 /* Tabular numerals for live KPI counters and tables */

@@ -497,7 +497,7 @@ export default function ControlPanel({
 
       {/* Sticky Header with Playback Controls */}
 
-      <div className="p-3.5 border-b border-surface-2 bg-surface/95 backdrop-blur z-10">
+      <div className="p-3.5 border-b border-surface-2 bg-surface z-10">
 
         <div className="flex items-center justify-between mb-2.5">
 

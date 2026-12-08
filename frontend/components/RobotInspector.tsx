@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { BatteryCharging } from 'lucide-react';
 import type { RobotData } from '../lib/types';
 
 interface Props {
@@ -12,16 +11,16 @@ interface Props {
 }
 
 const STATE_BADGE: Record<string, string> = {
-  idle: 'bg-surface-2 text-muted border-subtle',
-  assigned: 'bg-accent/15 text-accent border-accent/30',
-  moving_to_pickup: 'bg-accent/15 text-accent border-accent/30',
-  carrying: 'bg-success/15 text-success border-success/30',
-  moving_to_dropoff: 'bg-success/15 text-success border-success/30',
-  waiting: 'bg-warning/15 text-warning border-warning/30',
-  replanning: 'bg-accent/15 text-accent border-accent/30',
-  blocked: 'bg-danger/15 text-danger border-danger/30',
-  charging: 'bg-accent/15 text-accent border-accent/30',
-  done: 'bg-success/15 text-success border-success/30',
+  idle: 'bg-gray-800 text-gray-300 border-gray-700',
+  assigned: 'bg-sky-950 text-sky-300 border-sky-700',
+  moving_to_pickup: 'bg-blue-950 text-blue-300 border-blue-700',
+  carrying: 'bg-emerald-950 text-emerald-300 border-emerald-600',
+  moving_to_dropoff: 'bg-emerald-950 text-emerald-300 border-emerald-600',
+  waiting: 'bg-amber-950 text-amber-300 border-amber-600',
+  replanning: 'bg-purple-950 text-purple-300 border-purple-600',
+  blocked: 'bg-rose-950 text-rose-300 border-rose-600',
+  charging: 'bg-indigo-950 text-indigo-300 border-indigo-500',
+  done: 'bg-teal-950 text-teal-300 border-teal-700',
 };
 
 const PLANNER_LABEL: Record<string, string> = {
@@ -31,6 +30,11 @@ const PLANNER_LABEL: Record<string, string> = {
   spacetime_astar: 'Space-Time A*',
 };
 
+/**
+ * Individual Robot Telemetry Inspector Panel.
+ * Displays real-time position, destination, battery %, energy consumed,
+ * utilization %, assigned order, ETA, waiting ticks, and replanning count.
+ */
 export default function RobotInspector({
   robots,
   selectedRobotId,
@@ -41,48 +45,49 @@ export default function RobotInspector({
 
   if (!active) {
     return (
-      <div className="text-xs text-muted text-center py-6">
-        No robots active on floor.
+      <div className="text-xs text-gray-500 text-center py-6">
+        No robots active on the floor.
       </div>
     );
   }
 
   const etaTicks = active.path?.length ?? 0;
   const bat = active.battery_pct ?? 100;
-  const batColor = bat > 50 ? 'bg-success' : bat > 20 ? 'bg-warning' : 'bg-danger';
+  const batColor =
+    bat > 50 ? 'bg-emerald-500' : bat > 20 ? 'bg-amber-500' : 'bg-rose-500';
   const prio = active.priority ?? 2;
   const prioText =
     prio === 4 ? 'Critical (P4)' : prio === 3 ? 'High (P3)' : prio === 1 ? 'Low (P1)' : 'Normal (P2)';
 
   const rows: Array<{ label: string; value: string; accent?: string }> = [
-    { label: 'Identifier', value: `R${String(active.id).padStart(2, '0')} · ${active.name || `AGV-${String(active.id).padStart(2, '0')}`}`, accent: 'text-ink font-medium' },
-    { label: 'Coordinates', value: `(${active.row}, ${active.col})` },
+    { label: 'Robot ID / Name', value: `R${String(active.id).padStart(2, '0')} · ${active.name || `AGV-${String(active.id).padStart(2, '0')}`}`, accent: 'text-white font-bold' },
+    { label: 'Current Position', value: `X: ${active.col}, Y: ${active.row}` },
     {
       label: 'Destination',
       value: active.goal ? `(${active.goal[0]}, ${active.goal[1]})` : active.charging_target ? `Charger (${active.charging_target[0]}, ${active.charging_target[1]})` : '—',
-      accent: active.goal ? 'text-accent' : 'text-muted',
+      accent: active.goal ? 'text-sky-400' : 'text-gray-500',
     },
     {
-      label: 'Assigned order',
-      value: active.task_id !== null ? `ORD-${String(active.task_id).padStart(3, '0')}` : active.goal ? 'Manual route' : 'None',
+      label: 'Assigned Order',
+      value: active.task_id !== null ? `ORD-${String(active.task_id).padStart(3, '0')}` : active.goal ? 'Manual Route' : 'None',
     },
-    { label: 'Payload', value: active.carrying ? `${active.payload_weight_kg ?? 2} kg` : 'Empty' },
-    { label: 'Distance travelled', value: `${Math.round(active.metrics?.total_distance ?? 0)} cells` },
+    { label: 'Payload', value: active.carrying ? `📦 ${active.payload_weight_kg ?? 2} kg` : 'Empty' },
+    { label: 'Distance Travelled', value: `${Math.round(active.metrics?.total_distance ?? 0)} cells` },
     {
-      label: 'Waiting time',
-      value: `${active.metrics?.total_wait ?? 0}t (${active.waiting_ticks}t now)`,
-      accent: active.waiting_ticks > 0 ? 'text-warning' : undefined,
+      label: 'Waiting Time',
+      value: `${active.metrics?.total_wait ?? 0} ticks (${active.waiting_ticks}t now)`,
+      accent: active.waiting_ticks > 0 ? 'text-amber-400' : undefined,
     },
-    { label: 'Energy consumed', value: `${(active.energy_consumed_wh ?? 0).toFixed(2)} Wh` },
-    { label: 'Utilization', value: `${active.metrics?.utilization_pct ?? 0}%` },
+    { label: 'Energy Consumed', value: `${(active.energy_consumed_wh ?? 0).toFixed(2)} Wh` },
+    { label: 'Robot Utilization', value: `${active.metrics?.utilization_pct ?? 0}%` },
     { label: 'Algorithm', value: PLANNER_LABEL[plannerName] ?? plannerName },
     {
-      label: 'Estimated arrival',
-      value: etaTicks > 0 ? `${etaTicks} ticks` : 'Idle',
-      accent: etaTicks > 0 ? 'text-success' : 'text-muted',
+      label: 'Estimated Arrival',
+      value: etaTicks > 0 ? `${etaTicks} ticks` : 'Arrived / Idle',
+      accent: etaTicks > 0 ? 'text-emerald-400' : 'text-gray-500',
     },
-    { label: 'Replans', value: `${active.replan_count ?? 0}` },
-    { label: 'Deliveries', value: `${active.metrics?.tasks_done ?? 0}` },
+    { label: 'Replanning Count', value: `${active.replan_count ?? 0}` },
+    { label: 'Completed Tasks', value: `${active.metrics?.tasks_done ?? 0}` },
     { label: 'Priority', value: prioText },
   ];
 
@@ -91,41 +96,46 @@ export default function RobotInspector({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-ink">Robot telemetry</span>
-        <span className="text-[11px] text-muted">Click unit to inspect</span>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+          Robot Inspector
+        </span>
+        <span className="text-[10px] text-gray-500">Click robot on grid</span>
       </div>
 
-      {/* Robot Selector Bar */}
+      {/* Quick Robot Chips */}
       <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
         {robots.map((r) => (
           <button
             key={r.id}
             type="button"
             onClick={() => onSelectRobot(r.id)}
-            className={`px-2 py-0.5 rounded-sm text-[11px] font-mono font-medium border transition-colors duration-150 flex items-center gap-1 ${
+            className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border transition-colors flex items-center gap-1 ${
               r.id === active.id
-                ? 'bg-accent text-white border-accent'
-                : 'bg-surface-2 text-muted hover:text-ink border-subtle'
+                ? 'bg-sky-600/90 text-white border-sky-400'
+                : 'bg-surface-2 text-gray-300 border-gray-700 hover:border-gray-500'
             }`}
           >
             <span className="w-2 h-2 rounded-full" style={{ backgroundColor: r.color }} />
-            <span>R{r.id}</span>
+            R{r.id}
           </button>
         ))}
       </div>
 
-      {/* Status & Battery */}
-      <div className="p-2.5 rounded border border-subtle bg-surface-2/50 space-y-2">
-        <div className="flex items-center justify-between gap-2">
+      {/* Selected Header + Battery Bar */}
+      <div className="p-2.5 rounded-lg bg-surface-2/80 border border-gray-700/70 space-y-2">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: active.color }} />
-            <span className="text-sm font-medium text-ink">
+            <span
+              className="w-3.5 h-3.5 rounded-full border border-white/60 shrink-0"
+              style={{ backgroundColor: active.color }}
+            />
+            <span className="text-sm font-extrabold text-white">
               {active.name || `AGV-${String(active.id).padStart(2, '0')}`}
             </span>
           </div>
           <span
-            className={`text-[11px] font-mono px-1.5 py-0.5 rounded-sm border ${
-              STATE_BADGE[active.state] ?? 'bg-surface-2 text-muted border-subtle'
+            className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded border font-bold ${
+              STATE_BADGE[active.state] ?? 'bg-gray-800 text-gray-300 border-gray-700'
             }`}
           >
             {active.state.replace(/_/g, ' ')}
@@ -133,54 +143,67 @@ export default function RobotInspector({
         </div>
 
         <div>
-          <div className="flex items-center justify-between text-[11px] mb-1">
-            <span className="text-muted">Battery ({active.battery_capacity_wh ?? 100} Wh)</span>
-            <span className="font-mono font-medium text-ink inline-flex items-center gap-1">
-              {active.state === 'charging' && <BatteryCharging className="w-3 h-3 text-accent" />}
+          <div className="flex items-center justify-between text-[10px] mb-1">
+            <span className="text-gray-400">Battery ({active.battery_capacity_wh ?? 100} Wh)</span>
+            <span className="font-mono font-bold text-white">
+              {active.state === 'charging' ? '⚡ ' : ''}
               {bat.toFixed(1)}%
             </span>
           </div>
-          <div className="w-full h-1.5 bg-surface rounded-sm overflow-hidden">
-            <div className={`h-full ${batColor} transition-all duration-150`} style={{ width: `${Math.min(100, Math.max(0, bat))}%` }} />
+          <div className="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden">
+            <div className={`h-full ${batColor} transition-all`} style={{ width: `${Math.min(100, Math.max(0, bat))}%` }} />
           </div>
         </div>
       </div>
 
-      {/* Engine Decision Reasoning */}
+      {/* Engine-Generated Explainable Decision System */}
       {dec && (
-        <div className="p-2.5 rounded border border-subtle bg-surface-2/30 space-y-1 text-xs">
+        <div className="p-2.5 rounded-lg bg-surface-2/60 border border-surface-2 space-y-1.5 text-[11px]">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-muted">Decision log</span>
-            <span className="text-[10px] font-mono text-accent">{dec.type.replace(/_/g, ' ')}</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-accent">
+              Decision Explanation
+            </span>
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface border border-surface-2 text-gray-300 uppercase">
+              {dec.type.replace(/_/g, ' ')}
+            </span>
           </div>
-          <div className="text-ink font-medium leading-snug">{dec.summary}</div>
-          {dec.reason && <div className="text-[11px] text-muted leading-snug">{dec.reason}</div>}
+          <div className="font-semibold text-white leading-snug">{dec.summary}</div>
+          {dec.reason && <div className="text-[10px] text-gray-400 leading-snug">{dec.reason}</div>}
           {(dec.conflicting_robot_id !== null && dec.conflicting_robot_id !== undefined) ||
           (dec.reserved_cells && dec.reserved_cells.length > 0) ||
           (dec.expected_wait_ticks ?? 0) > 0 ? (
-            <div className="pt-1.5 border-t border-subtle flex flex-wrap gap-2 text-[10px] font-mono text-muted">
+            <div className="pt-1 border-t border-surface-2 flex flex-wrap gap-1.5 text-[10px] font-mono">
               {dec.conflicting_robot_id !== null && dec.conflicting_robot_id !== undefined && (
-                <span className="text-danger">Blocker: R{String(dec.conflicting_robot_id).padStart(2, '0')}</span>
+                <span className="px-1.5 py-0.5 rounded bg-rose-950/60 border border-rose-500/40 text-rose-300">
+                  Blocker: R{String(dec.conflicting_robot_id).padStart(2, '0')}
+                </span>
               )}
               {dec.reserved_cells && dec.reserved_cells.length > 0 && (
-                <span className="text-accent">
-                  Cells: {dec.reserved_cells.slice(0, 2).map(([r, c]) => `(${r},${c})`).join(' ')}
+                <span className="px-1.5 py-0.5 rounded bg-sky-950/60 border border-sky-500/40 text-sky-300">
+                  Reserved: {dec.reserved_cells.slice(0, 2).map(([r, c]) => `(${r},${c})`).join(' ')}
                 </span>
               )}
               {(dec.expected_wait_ticks ?? 0) > 0 && (
-                <span className="text-warning">Wait: ~{dec.expected_wait_ticks}t</span>
+                <span className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/40 text-amber-300">
+                  Est Wait: {dec.expected_wait_ticks}t
+                </span>
+              )}
+              {dec.alt_route_available !== undefined && (
+                <span className="px-1.5 py-0.5 rounded bg-surface border border-surface-2 text-gray-300">
+                  Detour: {dec.alt_route_available ? 'Yes' : 'No'}
+                </span>
               )}
             </div>
           ) : null}
         </div>
       )}
 
-      {/* Telemetry Definition Table */}
-      <div className="divide-y divide-subtle border border-subtle rounded text-xs">
+      {/* Telemetry Table */}
+      <div className="divide-y divide-gray-800/80 border border-gray-800 rounded-lg bg-surface-2/30 text-xs">
         {rows.map((row) => (
           <div key={row.label} className="flex items-center justify-between px-2.5 py-1.5 gap-2">
-            <span className="text-muted text-[11px]">{row.label}</span>
-            <span className={`font-mono text-[11px] text-right ${row.accent ?? 'text-ink'}`}>
+            <span className="text-gray-400 text-[11px]">{row.label}</span>
+            <span className={`font-mono text-[11px] text-right ${row.accent ?? 'text-gray-200'}`}>
               {row.value}
             </span>
           </div>

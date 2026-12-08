@@ -86,38 +86,38 @@ export default function DashboardPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-ink tracking-tight">Fleet analytics &amp; cost modeling</h1>
-          <p className="text-sm text-muted mt-1">
-            Fleet utilization, battery state, throughput time series, and operational expenditure projections.
+          <h1 className="text-3xl font-extrabold text-white">Analytics & Cost Dashboard</h1>
+          <p className="text-xs text-gray-400 mt-1">
+            Real-time fleet utilization, energy consumption, time-series throughput, and operational cost modeling.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs px-2.5 py-1 rounded bg-surface border border-subtle text-muted font-mono">
-            {isOfflineDemo ? 'Offline demo' : healthStatus}
+        <div className="flex items-center gap-3">
+          <span className="text-xs px-2.5 py-1 rounded-full bg-surface border border-surface-2 text-gray-300">
+            {isOfflineDemo ? 'Offline Demo' : `Backend: ${healthStatus}`}
           </span>
-          <Link href="/simulator" className="px-3.5 py-1.5 bg-accent hover:opacity-90 rounded text-white text-xs font-medium">
-            Simulator
+          <Link href="/simulator" className="px-4 py-2 bg-accent hover:bg-blue-500 rounded-lg text-white text-xs font-bold">
+            Open Simulator
           </Link>
-          <Link href="/reports" className="px-3.5 py-1.5 bg-surface-2 hover:bg-gray-700 rounded text-ink text-xs font-medium border border-subtle">
-            Export report
+          <Link href="/reports" className="px-4 py-2 bg-surface-2 hover:bg-gray-700 rounded-lg text-gray-200 text-xs font-semibold border border-gray-700">
+            Export Report
           </Link>
         </div>
       </div>
 
       {/* Primary KPI Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 border border-subtle rounded bg-surface divide-y sm:divide-y-0 sm:divide-x divide-subtle">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
-          ['Total robots', robots.length, 'text-ink'],
-          ['Charging', m?.charging_robots ?? 0, 'text-accent'],
-          ['Failed', m?.failed_robots ?? 0, 'text-danger'],
-          ['Avg battery', `${m?.avg_battery_pct ?? 100}%`, 'text-success'],
-          ['Energy used', `${m?.total_energy_wh ?? 0} Wh`, 'text-ink'],
-          ['Throughput', `${m?.throughput ?? 0}/100t`, 'text-warning'],
+          ['Total Robots', robots.length, 'text-white'],
+          ['Charging', m?.charging_robots ?? 0, 'text-indigo-400'],
+          ['Failed', m?.failed_robots ?? 0, 'text-rose-400'],
+          ['Avg Battery', `${m?.avg_battery_pct ?? 100}%`, 'text-emerald-400'],
+          ['Energy Used', `${m?.total_energy_wh ?? 0} Wh`, 'text-sky-400'],
+          ['Throughput', `${m?.throughput ?? 0}/100t`, 'text-amber-400'],
         ].map(([lbl, val, cls]) => (
-          <div key={String(lbl)} className="p-3.5">
-            <p className="text-xs text-muted mb-1">{lbl}</p>
-            <p className={clsx('text-xl font-semibold font-mono', cls)}>{val}</p>
+          <div key={String(lbl)} className="kpi-card">
+            <p className="text-[11px] text-gray-400 uppercase tracking-wider mb-1">{lbl}</p>
+            <p className={clsx('text-xl font-extrabold font-mono', cls)}>{val}</p>
           </div>
         ))}
       </div>
@@ -189,21 +189,21 @@ export default function DashboardPage() {
       </div>
 
       {/* Operational Cost Estimator */}
-      <div className="bg-surface border border-subtle rounded p-5 space-y-4">
+      <div className="bg-surface border border-surface-2 rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-medium text-ink">Operational cost estimator</h2>
-            <p className="text-xs text-muted">
-              Combines measured simulation energy and delivery rates with CapEx and electricity inputs.
+            <h2 className="text-base font-bold text-white">Operational Cost Estimator</h2>
+            <p className="text-xs text-gray-400">
+              Combines measured simulation energy/delivery rates with configurable hardware & electricity assumptions.
             </p>
           </div>
           <button
             type="button"
             onClick={runCostEstimate}
             disabled={estimating}
-            className="px-3.5 py-1.5 bg-accent hover:opacity-90 text-white text-xs font-medium rounded disabled:opacity-50"
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg disabled:opacity-50"
           >
-            {estimating ? 'Calculating...' : 'Calculate cost estimate'}
+            {estimating ? 'Calculating...' : '💲 Calculate Cost Estimate'}
           </button>
         </div>
 
@@ -212,17 +212,17 @@ export default function DashboardPage() {
             ['Robot CapEx ($)', 'robot_acquisition_usd', 500],
             ['Electricity ($/kWh)', 'electricity_usd_per_kwh', 0.01],
             ['Maint ($/robot/mo)', 'maintenance_usd_per_robot_month', 10],
-            ['Charger cost ($)', 'charger_cost_usd', 100],
-            ['Operating hrs/day', 'operating_hours_per_day', 1],
+            ['Charger Cost ($)', 'charger_cost_usd', 100],
+            ['Operating Hrs/Day', 'operating_hours_per_day', 1],
           ].map(([lbl, key, step]) => (
             <div key={String(key)}>
-              <label className="text-[11px] text-muted block mb-1">{lbl}</label>
+              <label className="text-[11px] text-gray-400 block mb-1">{lbl}</label>
               <input
                 type="number"
                 step={Number(step)}
                 value={(costInput as any)[String(key)]}
                 onChange={(e) => setCostInput((p) => ({ ...p, [String(key)]: Number(e.target.value) }))}
-                className="w-full bg-surface-2 text-ink text-xs rounded px-2.5 py-1.5 border border-subtle font-mono"
+                className="w-full bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700 font-mono"
               />
             </div>
           ))}
@@ -230,16 +230,16 @@ export default function DashboardPage() {
 
         {costResult && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 text-xs">
-            <div className="bg-surface-2/50 border border-subtle rounded p-3.5 space-y-1">
-              <div className="font-medium text-accent text-xs">Measured simulation basis</div>
-              <div className="font-mono text-muted">
-                Ticks: {costResult.measured_basis.ticks_observed} · Tasks: {costResult.measured_basis.tasks_completed} · Energy: {costResult.measured_basis.energy_consumed_wh} Wh · Fleet: {costResult.measured_basis.fleet_size}
+            <div className="bg-surface-2/50 border border-gray-800 rounded-xl p-3.5 space-y-1">
+              <div className="font-bold text-sky-400 uppercase text-[10px]">Measured Simulation Basis</div>
+              <div className="font-mono text-gray-300">
+                Ticks Observed: {costResult.measured_basis.ticks_observed} · Tasks: {costResult.measured_basis.tasks_completed} · Energy: {costResult.measured_basis.energy_consumed_wh} Wh · Fleet: {costResult.measured_basis.fleet_size} AGVs
               </div>
             </div>
-            <div className="bg-success/10 border border-success/30 rounded p-3.5 space-y-1">
-              <div className="font-medium text-success text-xs">Projected OpEx (USD)</div>
-              <div className="font-mono text-ink">
-                Daily: <b>${costResult.estimated_costs_usd.daily_total_opex}</b> · Monthly: <b>${costResult.estimated_costs_usd.monthly_total_opex}</b> · Per delivery: <b>${costResult.estimated_costs_usd.estimated_cost_per_delivery}</b>
+            <div className="bg-emerald-950/30 border border-emerald-800/60 rounded-xl p-3.5 space-y-1">
+              <div className="font-bold text-emerald-400 uppercase text-[10px]">Estimated Cost Projections (USD)</div>
+              <div className="font-mono text-white">
+                Daily OpEx: <b>${costResult.estimated_costs_usd.daily_total_opex}</b> · Monthly: <b>${costResult.estimated_costs_usd.monthly_total_opex}</b> · Cost/Delivery: <b>${costResult.estimated_costs_usd.estimated_cost_per_delivery}</b>
               </div>
             </div>
           </div>

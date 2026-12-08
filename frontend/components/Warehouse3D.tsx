@@ -41,11 +41,11 @@ interface CameraTween {
 }
 
 const ANGLE_META: Array<{ id: ViewAngle; label: string; title: string }> = [
-  { id: 'full', label: 'Full view', title: 'Fit entire warehouse cleanly inside viewport' },
-  { id: 'isometric', label: 'Isometric', title: '45° corner perspective fitted to grid' },
-  { id: 'elevated', label: 'Angled', title: 'Elevated front overview' },
-  { id: 'top', label: 'Top-down', title: '90° overhead plan view' },
-  { id: 'low', label: 'Flyover', title: 'Low-angle aisle perspective' },
+  { id: 'full', label: '⛶ Full View', title: 'Fit entire warehouse cleanly inside viewport' },
+  { id: 'isometric', label: '📐 Isometric', title: '45° corner perspective fitted to grid' },
+  { id: 'elevated', label: '👁️ Angled', title: 'Elevated front overview' },
+  { id: 'top', label: '⬇️ Top-Down', title: '90° overhead architectural plan view' },
+  { id: 'low', label: '🏙️ Flyover', title: 'Low-angle aisle perspective' },
 ];
 
 /**
@@ -192,7 +192,7 @@ export default function Warehouse3D({
 
     const scene = new THREE.Scene();
     const isLightInit = isLightThemeActive();
-    scene.background = new THREE.Color(isLightInit ? '#f8fafc' : '#0c0e12');
+    scene.background = new THREE.Color(isLightInit ? '#f1f5f9' : '#090d16');
 
     const camera = new THREE.PerspectiveCamera(
       46,
@@ -344,8 +344,8 @@ export default function Warehouse3D({
     const onThemeChange = () => {
       const light = isLightThemeActive();
       activeThemeKey = light ? 'light' : 'dark';
-      scene.background = new THREE.Color(light ? '#f8fafc' : '#0c0e12');
-      shelfMat.color.set(light ? '#64748b' : '#272d38');
+      scene.background = new THREE.Color(light ? '#f1f5f9' : '#090d16');
+      shelfMat.color.set(light ? '#64748b' : '#334155');
       builtKey = '';
     };
     window.addEventListener(THEME_CHANGE_EVENT, onThemeChange);
@@ -654,17 +654,17 @@ export default function Warehouse3D({
 
       {/* Bottom Camera Angle & Full-Warehouse Framing Bar */}
       <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 z-10 text-[11px] pointer-events-none">
-        <div className="flex flex-wrap items-center gap-1 pointer-events-auto bg-surface/90 border border-subtle p-1 rounded backdrop-blur">
+        <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
           {ANGLE_META.map(({ id, label, title }) => (
             <button
               key={id}
               type="button"
               onClick={() => applyViewAngle(id)}
               title={title}
-              className={`px-2 py-1 rounded-sm font-medium transition-colors duration-150 ${
+              className={`px-2.5 py-1 rounded-lg border font-semibold backdrop-blur transition-colors ${
                 activeAngle === id && !followMode
-                  ? 'bg-accent text-white'
-                  : 'text-muted hover:text-ink hover:bg-surface-2'
+                  ? 'bg-accent border-blue-400 text-white shadow'
+                  : 'bg-surface/90 hover:bg-surface-2 border-gray-700 text-gray-200'
               }`}
             >
               {label}
@@ -676,22 +676,22 @@ export default function Warehouse3D({
           <button
             type="button"
             onClick={() => setFollowMode((f) => !f)}
-            className={`px-2.5 py-1 rounded border font-medium backdrop-blur transition-colors duration-150 ${
+            className={`px-2.5 py-1 rounded-lg border font-semibold backdrop-blur transition-colors ${
               followMode
-                ? 'bg-accent border-accent text-white'
-                : 'bg-surface/90 hover:bg-surface-2 border-subtle text-ink'
+                ? 'bg-sky-600 border-sky-400 text-white shadow'
+                : 'bg-surface/90 hover:bg-surface-2 border-gray-700 text-gray-200'
             }`}
           >
-            {followMode ? 'Following robot' : 'Follow selected'}
+            {followMode ? '🎯 Following Robot' : '🎯 Follow Selected'}
           </button>
           {onToggleFullscreen && (
             <button
               type="button"
               onClick={onToggleFullscreen}
-              title="Expand 3D view to fullscreen (F)"
-              className="px-2.5 py-1 rounded border font-medium backdrop-blur transition-colors duration-150 bg-surface/90 hover:bg-surface-2 border-subtle text-ink"
+              title="Expand 3D View to Fullscreen (F)"
+              className="px-2.5 py-1 rounded-lg border font-semibold backdrop-blur transition-colors bg-surface/90 hover:bg-surface-2 border-gray-700 text-gray-200"
             >
-              {isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+              {isFullscreen ? '⤢ Exit Fullscreen' : '⛶ Expand Fullscreen'}
             </button>
           )}
         </div>

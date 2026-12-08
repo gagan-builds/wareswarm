@@ -100,31 +100,31 @@ export default function ApiKeysPage() {
         {/* Header */}
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div>
-            <h1 className="text-2xl font-semibold text-ink tracking-tight">API keys & automation</h1>
-            <p className="text-xs text-muted mt-1">
+            <h1 className="text-3xl font-extrabold text-white">API Keys & Automation</h1>
+            <p className="text-xs text-gray-400 mt-1">
               Authenticate programmatic headless simulation runs and algorithm benchmarks via <code className="text-accent font-mono">/api/v1/</code>
             </p>
           </div>
           <div className="flex items-center gap-3">
             <Link
               href="/settings/billing"
-              className="text-xs font-medium px-3 py-1.5 rounded bg-surface-2 hover:bg-surface border border-subtle text-ink transition-colors"
+              className="text-xs font-semibold px-4 py-2 rounded-xl bg-surface-2 hover:bg-gray-700 text-gray-300 transition-colors"
             >
-              ← Billing & meters
+              ← Billing & Meters
             </Link>
           </div>
         </div>
 
         {/* Newly Created Secret Key Banner (Shown ONCE) */}
         {newKeyData && (
-          <div className="bg-success/10 border border-success/40 rounded p-5">
-            <div className="flex items-center gap-2 text-success font-semibold text-sm mb-2">
-              <span>API key created</span>
+          <div className="bg-emerald-500/10 border-2 border-emerald-500/40 rounded-3xl p-6 shadow-xl animate-in fade-in">
+            <div className="flex items-center gap-2 text-emerald-400 font-extrabold text-sm mb-2">
+              <span>✓</span> API Key Created Successfully
             </div>
-            <p className="text-xs text-muted mb-3">
+            <p className="text-xs text-gray-300 mb-3">
               Copy this secret key now. For security, it is stored hashed on our backend and <strong>will never be shown again</strong>:
             </p>
-            <div className="flex items-center gap-3 bg-surface p-3 rounded border border-success/30">
+            <div className="flex items-center gap-3 bg-surface p-3 rounded-2xl border border-emerald-500/30">
               <input
                 type="text"
                 readOnly

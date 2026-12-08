@@ -2,7 +2,6 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Pause, Play } from 'lucide-react';
 import { buildDemoGrid } from '../lib/offlineDemo';
 import { getActiveCellTheme, getContrastLabelColor } from '../lib/theme';
 
@@ -26,10 +25,12 @@ const ROUTES: [number, number][][] = [
   [[1, 22], [2, 22], [3, 22], [4, 22], [5, 22], [6, 22], [6, 21], [6, 20], [5, 20], [6, 20], [6, 21], [7, 21], [8, 21], [9, 21], [10, 21], [11, 21], [12, 21], [11, 22], [10, 22], [9, 22], [8, 22], [7, 22], [6, 22], [5, 22], [4, 22], [3, 22], [2, 22]],
 ];
 
-const ROBOT_COLORS = ['#3b82f6', '#f59e0b', '#14b8a6', '#ec4899', '#8b5cf6'];
+const ROBOT_COLORS = ['#06b6d4', '#f59e0b', '#a855f7', '#ec4899', '#38bdf8'];
 
 /**
- * Interactive warehouse floor simulation preview rendered inside the homepage hero.
+ * Interactive animated warehouse demonstration for the homepage.
+ * Allows visitors to toggle between SWARM (coordinated) and NAIVE (uncoordinated)
+ * modes right on the landing page to observe congestion and collision prevention.
  */
 export default function HomeDemoCanvas() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -63,6 +64,7 @@ export default function HomeDemoCanvas() {
     let collisions = 0;
     let prevented = 0;
 
+    // Advance discrete ticks every 420ms
     const tickTimer = setInterval(() => {
       if (pausedRef.current) return;
 
@@ -111,6 +113,7 @@ export default function HomeDemoCanvas() {
       setStats({ deliveries, collisions, prevented });
     }, 420);
 
+    // Smooth 60fps canvas animation loop
     let rafId = 0;
     const draw = () => {
       const canvas = canvasRef.current;
@@ -155,7 +158,7 @@ export default function HomeDemoCanvas() {
 
               if (ct > 1 && CELL >= 10) {
                 ctx.fillStyle = '#ffffff';
-                ctx.font = `600 ${Math.max(8, Math.floor(CELL * 0.44))}px sans-serif`;
+                ctx.font = `bold ${Math.max(8, Math.floor(CELL * 0.45))}px sans-serif`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 const lbl = ct === 2 ? 'P' : ct === 3 ? 'D' : 'C';
@@ -164,9 +167,10 @@ export default function HomeDemoCanvas() {
             }
           }
 
+          // Planned preview traces
           for (const r of robots) {
             ctx.beginPath();
-            ctx.strokeStyle = `${r.color}38`;
+            ctx.strokeStyle = `${r.color}33`;
             ctx.lineWidth = 1.5;
             ctx.setLineDash([4, 4]);
             for (let k = 0; k < 6; k++) {
@@ -180,6 +184,7 @@ export default function HomeDemoCanvas() {
             ctx.setLineDash([]);
           }
 
+          // Smooth LERP robots
           for (const r of robots) {
             const [tr, tc] = r.waypoints[r.stepIdx];
             r.x += (tc - r.x) * 0.2;
@@ -204,7 +209,7 @@ export default function HomeDemoCanvas() {
             } else if (r.carrying) {
               ctx.beginPath();
               ctx.arc(cx, cy, rad + 3, 0, Math.PI * 2);
-              ctx.strokeStyle = '#22c55e';
+              ctx.strokeStyle = '#10b981';
               ctx.lineWidth = 2;
               ctx.stroke();
             }
@@ -219,7 +224,7 @@ export default function HomeDemoCanvas() {
 
             if (CELL >= 12) {
               ctx.fillStyle = getContrastLabelColor(r.color);
-              ctx.font = `600 ${Math.max(8, Math.floor(CELL * 0.3))}px sans-serif`;
+              ctx.font = `bold ${Math.max(8, Math.floor(CELL * 0.3))}px sans-serif`;
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
               ctx.fillText(`R${r.id}`, cx, cy);
@@ -238,27 +243,28 @@ export default function HomeDemoCanvas() {
   }, []);
 
   return (
-    <div className="w-full bg-surface border border-subtle rounded-md overflow-hidden">
-      {/* Window Header */}
-      <div className="px-3.5 py-2.5 border-b border-subtle flex flex-wrap items-center justify-between gap-2 bg-surface-2">
+    <div className="w-full bg-surface border border-surface-2 rounded-2xl p-4 sm:p-5 shadow-2xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-success" />
-          <span className="text-xs font-medium text-ink">Live fleet simulation preview</span>
+          <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="text-xs font-bold text-white uppercase tracking-wider">
+            Interactive Live Preview — Swarm vs Naive Coordination
+          </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded border border-subtle bg-surface p-0.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg bg-surface-2 p-0.5 border border-gray-700 text-xs">
             <button
               type="button"
               onClick={() => {
                 setMode('swarm');
                 setStats({ deliveries: 0, collisions: 0, prevented: 0 });
               }}
-              className={`px-2.5 py-1 rounded-sm font-medium transition-colors duration-150 ${
-                mode === 'swarm' ? 'bg-accent text-white' : 'text-muted hover:text-ink'
+              className={`px-3 py-1 rounded-md font-bold transition-colors ${
+                mode === 'swarm' ? 'bg-emerald-600 text-white' : 'text-gray-400 hover:text-white'
               }`}
             >
-              Coordinated (Swarm)
+              SWARM (Coordinated)
             </button>
             <button
               type="button"
@@ -266,54 +272,50 @@ export default function HomeDemoCanvas() {
                 setMode('naive');
                 setStats({ deliveries: 0, collisions: 0, prevented: 0 });
               }}
-              className={`px-2.5 py-1 rounded-sm font-medium transition-colors duration-150 ${
-                mode === 'naive' ? 'bg-danger text-white' : 'text-muted hover:text-ink'
+              className={`px-3 py-1 rounded-md font-bold transition-colors ${
+                mode === 'naive' ? 'bg-rose-600 text-white' : 'text-gray-400 hover:text-white'
               }`}
             >
-              Uncoordinated (Naive)
+              NAIVE (Uncoordinated)
             </button>
           </div>
 
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
-            aria-label={paused ? 'Play preview' : 'Pause preview'}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-subtle bg-surface hover:bg-surface-2 text-xs text-ink font-medium transition-colors duration-150"
+            className="px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-gray-700 border border-gray-700 text-xs text-gray-200 font-semibold"
           >
-            {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            <span>{paused ? 'Play' : 'Pause'}</span>
+            {paused ? '▶ Play' : '⏸ Pause'}
           </button>
         </div>
       </div>
 
-      {/* Simulation Viewport */}
-      <div className="relative w-full aspect-[24/14] bg-background">
+      <div className="relative w-full aspect-[24/14] max-h-[380px] rounded-xl overflow-hidden border border-gray-800 bg-[#0a0e1a]">
         <canvas ref={canvasRef} width={720} height={420} className="w-full h-full" />
       </div>
 
-      {/* Compact Telemetry Strip */}
-      <div className="px-3.5 py-2 border-t border-subtle flex flex-wrap items-center justify-between gap-3 text-xs bg-surface">
-        <div className="flex flex-wrap items-center gap-5 font-mono">
-          <span className="text-muted">
-            Deliveries: <span className="text-success font-medium">{stats.deliveries}</span>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-4 font-mono">
+          <span className="text-gray-400">
+            Deliveries: <b className="text-emerald-400">{stats.deliveries}</b>
           </span>
-          <span className="text-muted">
+          <span className="text-gray-400">
             Collisions:{' '}
-            <span className={stats.collisions > 0 ? 'text-danger font-medium' : 'text-success font-medium'}>
+            <b className={stats.collisions > 0 ? 'text-rose-400' : 'text-emerald-400'}>
               {stats.collisions}
-            </span>
+            </b>
           </span>
-          <span className="text-muted">
-            Conflicts prevented: <span className="text-accent font-medium">{stats.prevented}</span>
+          <span className="text-gray-400">
+            Conflicts Prevented: <b className="text-sky-400">{stats.prevented}</b>
           </span>
         </div>
 
         <Link
           href="/simulator"
-          className="text-xs font-medium text-accent hover:underline inline-flex items-center gap-1"
+          className="text-xs font-bold text-accent hover:underline flex items-center gap-1"
         >
-          <span>Open full workspace</span>
-          <ArrowRight className="w-3.5 h-3.5" />
+          <span>Open Full 30-Robot Simulator</span>
+          <span>→</span>
         </Link>
       </div>
     </div>

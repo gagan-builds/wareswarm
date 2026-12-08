@@ -11,7 +11,6 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
-import { Package, Truck, FlaskConical, Cog, Boxes, Check } from 'lucide-react';
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -23,26 +22,26 @@ export default function OnboardingPage() {
   const useCases = [
     {
       id: 'ecommerce',
-      Icon: Package,
-      title: 'E-commerce fulfillment',
+      icon: '📦',
+      title: 'E-Commerce Fulfillment',
       desc: 'High-density shelving pods with fast picking workstations and dynamic parcel delivery.',
     },
     {
       id: 'crossdock',
-      Icon: Truck,
-      title: 'Cross-docking & distribution',
+      icon: '🚛',
+      title: 'Cross-Docking & Distribution',
       desc: 'Rapid pallet transit between inbound dock bays and outbound delivery lanes.',
     },
     {
       id: 'research',
-      Icon: FlaskConical,
-      title: 'Academic & swarm research',
+      icon: '🔬',
+      title: 'Academic & Swarm Research',
       desc: 'Multi-agent pathfinding (MAPF), deadlock cycle analysis, and benchmark evaluation.',
     },
     {
       id: 'custom',
-      Icon: Cog,
-      title: 'Industrial manufacturing',
+      icon: '⚙️',
+      title: 'Industrial Manufacturing',
       desc: 'Custom assembly workcells with AGV parts supply routes and bottleneck mitigation.',
     },
   ];
@@ -80,26 +79,26 @@ export default function OnboardingPage() {
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center py-12 px-4">
-      <div className="w-full max-w-2xl bg-surface border border-subtle rounded p-7 sm:p-9">
+      <div className="w-full max-w-2xl bg-surface border border-surface-2 rounded-3xl p-8 sm:p-10 shadow-2xl relative overflow-hidden">
         {/* Progress Bar Header */}
-        <div className="flex items-center justify-between mb-8 pb-4 border-b border-subtle">
+        <div className="flex items-center justify-between mb-8 pb-4 border-b border-surface-2">
           <div className="flex items-center gap-2">
-            <Boxes className="w-5 h-5 text-accent" />
-            <span className="font-semibold text-ink text-base">WareSwarm onboarding</span>
+            <span className="text-xl">⬡</span>
+            <span className="font-extrabold text-white text-base">WareSwarm Onboarding</span>
           </div>
           <div className="flex items-center gap-2">
             {[1, 2, 3].map((s) => (
               <div
                 key={s}
-                className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-medium transition-colors ${
+                className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
                   step === s
-                    ? 'bg-accent text-white'
+                    ? 'bg-accent text-white shadow-md shadow-accent/30'
                     : step > s
-                    ? 'bg-success text-white'
-                    : 'bg-surface-2 text-muted'
+                    ? 'bg-emerald-500 text-white'
+                    : 'bg-surface-2 text-gray-400'
                 }`}
               >
-                {step > s ? <Check className="w-3.5 h-3.5" /> : s}
+                {step > s ? '✓' : s}
               </div>
             ))}
           </div>
@@ -107,12 +106,12 @@ export default function OnboardingPage() {
 
         {/* Step 1: Workspace Name */}
         {step === 1 && (
-          <div className="space-y-6">
+          <div className="space-y-6 animate-in fade-in">
             <div>
-              <div className="text-[11px] font-medium text-accent uppercase tracking-wider mb-1">
+              <div className="text-[11px] font-bold text-accent uppercase tracking-wider mb-1">
                 Step 1 of 3
               </div>
-              <h1 className="text-2xl font-semibold text-ink">Name your robot workspace</h1>
+              <h1 className="text-2xl font-extrabold text-white">Name your robot workspace</h1>
               <p className="text-xs text-gray-400 mt-1">
                 Workspaces house your custom maps, simulation fleet configs, team members, and telemetry.
               </p>
@@ -156,19 +155,19 @@ export default function OnboardingPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {useCases.map(({ id, Icon, title, desc }) => (
+              {useCases.map((uc) => (
                 <div
-                  key={id}
-                  onClick={() => setUseCase(id)}
-                  className={`p-4 rounded border cursor-pointer transition-colors ${
-                    useCase === id
-                      ? 'bg-accent/10 border-accent'
-                      : 'bg-surface-2/60 border-subtle hover:border-muted'
+                  key={uc.id}
+                  onClick={() => setUseCase(uc.id)}
+                  className={`p-4 rounded-2xl border cursor-pointer transition-all ${
+                    useCase === uc.id
+                      ? 'bg-accent/15 border-accent shadow-md shadow-accent/10'
+                      : 'bg-surface-2/60 border-gray-800 hover:border-gray-700'
                   }`}
                 >
-                  <Icon className="w-5 h-5 text-accent mb-2" />
-                  <div className="font-semibold text-sm text-ink mb-1">{title}</div>
-                  <div className="text-xs text-muted leading-relaxed">{desc}</div>
+                  <div className="text-2xl mb-2">{uc.icon}</div>
+                  <div className="font-bold text-sm text-white mb-1">{uc.title}</div>
+                  <div className="text-xs text-gray-400 leading-relaxed">{uc.desc}</div>
                 </div>
               ))}
             </div>
@@ -176,15 +175,15 @@ export default function OnboardingPage() {
             <div className="flex items-center gap-3">
               <button
                 onClick={() => setStep(1)}
-                className="py-2.5 px-5 rounded bg-surface-2 hover:bg-surface border border-subtle font-medium text-xs text-ink transition-colors"
+                className="py-3.5 px-6 rounded-xl bg-surface-2 hover:bg-gray-700 font-bold text-xs text-gray-300 transition-all"
               >
                 ← Back
               </button>
               <button
                 onClick={() => setStep(3)}
-                className="flex-1 py-2.5 px-4 rounded bg-accent hover:bg-blue-500 font-medium text-xs text-white transition-colors"
+                className="flex-1 py-3.5 px-4 rounded-xl bg-accent hover:bg-blue-500 font-bold text-sm text-white shadow-lg shadow-accent/25 transition-all"
               >
-                Next: Select plan tier →
+                Next: Select Plan Tier →
               </button>
             </div>
           </div>
@@ -192,13 +191,13 @@ export default function OnboardingPage() {
 
         {/* Step 3: Plan Selection */}
         {step === 3 && (
-          <div className="space-y-6">
+          <div className="space-y-6 animate-in fade-in">
             <div>
-              <div className="text-[11px] font-medium text-accent uppercase tracking-wider mb-1">
+              <div className="text-[11px] font-bold text-accent uppercase tracking-wider mb-1">
                 Step 3 of 3
               </div>
-              <h1 className="text-2xl font-semibold text-ink">Choose your plan tier</h1>
-              <p className="text-xs text-muted mt-1">
+              <h1 className="text-2xl font-extrabold text-white">Choose your plan tier</h1>
+              <p className="text-xs text-gray-400 mt-1">
                 Test mode active — no real card charges. All plans can be upgraded or changed at any time.
               </p>
             </div>
@@ -207,35 +206,35 @@ export default function OnboardingPage() {
               {/* Pro Trial Card */}
               <div
                 onClick={() => handleFinish(true)}
-                className="p-5 rounded bg-surface-2 border border-accent cursor-pointer transition-colors relative"
+                className="p-5 rounded-2xl bg-gradient-to-b from-accent/20 to-surface-2 border-2 border-accent cursor-pointer hover:shadow-xl hover:shadow-accent/20 transition-all relative"
               >
-                <div className="absolute -top-2.5 right-4 px-2 py-0.5 rounded bg-accent text-[10px] font-medium text-white uppercase">
+                <div className="absolute -top-3 right-4 px-2.5 py-0.5 rounded-full bg-accent text-[10px] font-extrabold text-white uppercase">
                   Recommended
                 </div>
-                <div className="text-base font-semibold text-ink mb-1">Start 14-day Pro trial</div>
-                <div className="text-xs text-success font-medium mb-3">No credit card required</div>
-                <ul className="text-xs text-muted space-y-1.5 mb-4">
-                  <li>• Up to 20 robots per simulation</li>
-                  <li>• Space-Time A* & Dijkstra path planning</li>
-                  <li>• NAIVE vs SWARM compare benchmarks</li>
-                  <li>• Congestion heatmaps & CSV exports</li>
+                <div className="text-lg font-black text-white mb-1">Start 14-Day Pro Trial</div>
+                <div className="text-xs text-emerald-400 font-semibold mb-3">No Credit Card Required</div>
+                <ul className="text-xs text-gray-300 space-y-1.5 mb-4">
+                  <li>✓ Up to 20 robots per simulation</li>
+                  <li>✓ Space-time A* & Dijkstra path planning</li>
+                  <li>✓ NAIVE vs SWARM compare benchmarks</li>
+                  <li>✓ Congestion heatmaps & CSV exports</li>
                 </ul>
                 <button
                   disabled={submitting}
-                  className="w-full py-2 rounded bg-accent hover:bg-blue-500 font-medium text-xs text-white transition-colors"
+                  className="w-full py-2.5 rounded-xl bg-accent hover:bg-blue-500 font-bold text-xs text-white shadow-md transition-all"
                 >
-                  {submitting ? 'Setting up...' : 'Start free Pro trial →'}
+                  {submitting ? 'Setting Up...' : 'Start Free Pro Trial →'}
                 </button>
               </div>
 
               {/* Free Tier Card */}
               <div
                 onClick={() => handleFinish(false)}
-                className="p-5 rounded bg-surface-2/60 border border-subtle cursor-pointer hover:border-muted transition-colors"
+                className="p-5 rounded-2xl bg-surface-2/60 border border-gray-700 cursor-pointer hover:border-gray-600 transition-all"
               >
-                <div className="text-base font-semibold text-ink mb-1">Continue with Free</div>
-                <div className="text-xs text-muted font-medium mb-3">$0 / month forever</div>
-                <ul className="text-xs text-muted space-y-1.5 mb-4">
+                <div className="text-lg font-black text-white mb-1">Continue with Free</div>
+                <div className="text-xs text-gray-400 font-semibold mb-3">$0 / month forever</div>
+                <ul className="text-xs text-gray-400 space-y-1.5 mb-4">
                   <li>• Up to 5 robots per simulation</li>
                   <li>• Standard A* path planning</li>
                   <li>• 50 simulation runs per month</li>
@@ -243,9 +242,9 @@ export default function OnboardingPage() {
                 </ul>
                 <button
                   disabled={submitting}
-                  className="w-full py-2 rounded bg-surface hover:bg-surface-2 border border-subtle font-medium text-xs text-ink transition-colors"
+                  className="w-full py-2.5 rounded-xl bg-surface-2 hover:bg-gray-700 font-bold text-xs text-gray-300 transition-all"
                 >
-                  {submitting ? 'Setting up...' : 'Continue on Free plan'}
+                  {submitting ? 'Setting Up...' : 'Continue on Free Plan'}
                 </button>
               </div>
             </div>

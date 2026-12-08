@@ -1,16 +1,61 @@
 /**
- * Purpose: Real-time simulation metrics panel showing primary counters,
- * fleet utilization bar, and live throughput trend graph.
+ * Purpose: Real-time simulation metrics dashboard and performance telemetry panel.
+ * Role in the project: Displays live KPI cards, throughput charts, and swarm efficiency statistics.
+ * Key contents: MetricsPanel component, KeyCard highlighted metrics, SmallKpi stats, Recharts line chart.
+ * Talks to: frontend/lib/types.ts (GlobalMetrics), rendered inside frontend/app/simulator/page.tsx.
  */
 'use client';
 
 import type { GlobalMetrics } from '../lib/types';
 import { XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
 import { useRef } from 'react';
-import { CheckCircle2, Route, ShieldAlert, Unlock } from 'lucide-react';
 
 interface Props {
   metrics: GlobalMetrics | null;
+}
+
+interface KeyCardProps {
+  label: string;
+  value: string | number;
+  subValue?: string;
+  color: string;
+  icon: string;
+}
+
+/**
+ * Highlighted primary KPI card showing high-priority metrics with custom accent colors.
+ */
+function KeyCard({ label, value, subValue, color, icon }: KeyCardProps) {
+  return (
+    <div className="bg-surface-2/90 border border-surface-2 rounded-xl p-3 flex flex-col justify-between transition-all hover:border-gray-600">
+      <div className="flex items-center justify-between text-xs text-gray-400 mb-1">
+        <span className="font-medium tracking-wide uppercase">{label}</span>
+        <span className="text-base">{icon}</span>
+      </div>
+      <div>
+        <p className="text-xl font-extrabold tracking-tight" style={{ color }}>
+          {value}
+        </p>
+        {subValue && (
+          <p className="text-[11px] text-gray-400 mt-0.5 font-medium">
+            {subValue}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Compact secondary KPI widget for operational counters and utilization rates.
+ */
+function SmallKpi({ label, value, color = '#9ca3af' }: { label: string; value: string | number; color?: string }) {
+  return (
+    <div className="bg-surface-2/60 rounded-lg p-2.5">
+      <p className="text-[11px] text-gray-400 mb-0.5">{label}</p>
+      <p className="text-sm font-bold" style={{ color }}>{value}</p>
+    </div>
+  );
 }
 
 const DEFAULT_METRICS: GlobalMetrics = {
@@ -35,11 +80,18 @@ const DEFAULT_METRICS: GlobalMetrics = {
   total_move_ticks: 0,
 };
 
+/**
+ * Main simulation metrics dashboard panel.
+ * Computes and renders Key Metrics (Throughput, Collisions Prevented, Deadlocks Resolved, Avg Completion Time)
+ * alongside secondary fleet counters and a live throughput history graph.
+ * @param {Props} props Component props containing current GlobalMetrics.
+ */
 export default function MetricsPanel({ metrics }: Props) {
   const m = metrics || DEFAULT_METRICS;
   const histRef = useRef<Array<{ tick: number; throughput: number; wait: number }>>([]);
 
   if (m.tick > 0) {
+    // Only append new distinct ticks
     const last = histRef.current[histRef.current.length - 1];
     if (!last || last.tick !== m.tick) {
       histRef.current.push({ tick: m.tick, throughput: m.throughput, wait: m.total_wait_ticks });
@@ -49,106 +101,106 @@ export default function MetricsPanel({ metrics }: Props) {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h2 className="text-ink font-medium text-xs">Fleet metrics</h2>
-        <span className="text-[11px] font-mono text-muted">Tick {m.tick}</span>
-      </div>
-
-      {/* Primary 2x2 Grid */}
-      <div className="grid grid-cols-2 border border-subtle rounded bg-surface-2/40 divide-x divide-y divide-subtle">
-        <div className="p-2.5">
-          <div className="flex items-center justify-between text-[11px] text-muted">
-            <span>Deliveries</span>
-            <CheckCircle2 className="w-3.5 h-3.5 text-success" />
-          </div>
-          <div className="text-lg font-semibold font-mono text-ink mt-1">{m.tasks_completed}</div>
-          <div className="text-[11px] text-muted font-mono">
-            {m.tasks_pending}q / {m.tasks_in_flight} run
-          </div>
+      {/* 1. KEY METRICS HEADER (Tasks Completed, Collisions, Deadlocks, Total Distance) */}
+      <div>
+        <div className="flex items-center justify-between mb-2.5">
+          <h2 className="text-white font-bold text-sm tracking-wide">Key Metrics</h2>
+          <span className="text-[11px] font-mono text-accent bg-accent/10 px-2 py-0.5 rounded">
+            Tick {m.tick}
+          </span>
         </div>
 
-        <div className="p-2.5">
-          <div className="flex items-center justify-between text-[11px] text-muted">
-            <span>Collisions</span>
-            <ShieldAlert className={`w-3.5 h-3.5 ${m.collision_count > 0 ? 'text-danger' : 'text-success'}`} />
-          </div>
-          <div className={`text-lg font-semibold font-mono mt-1 ${m.collision_count > 0 ? 'text-danger' : 'text-success'}`}>
-            {m.collision_count}
-          </div>
-          <div className="text-[11px] text-muted font-mono">{m.collisions_prevented} prevented</div>
-        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {/* Key Metric 1: Tasks Completed */}
+          <KeyCard
+            label="Tasks Completed"
+            value={m.tasks_completed}
+            subValue={`${m.tasks_pending} pending / ${m.tasks_in_flight} in flight`}
+            color="#10b981"
+            icon="✅"
+          />
 
-        <div className="p-2.5">
-          <div className="flex items-center justify-between text-[11px] text-muted">
-            <span>Deadlocks</span>
-            <Unlock className={`w-3.5 h-3.5 ${m.deadlocks_detected > 0 ? 'text-warning' : 'text-accent'}`} />
-          </div>
-          <div className="text-lg font-semibold font-mono text-ink mt-1">{m.deadlocks_detected}</div>
-          <div className="text-[11px] text-muted font-mono">{m.deadlocks_resolved} resolved</div>
-        </div>
+          {/* Key Metric 2: Collisions */}
+          <KeyCard
+            label="Collisions"
+            value={m.collision_count}
+            subValue={`${m.collisions_prevented} prevented`}
+            color={m.collision_count > 0 ? "#ef4444" : "#10b981"}
+            icon="💥"
+          />
 
-        <div className="p-2.5">
-          <div className="flex items-center justify-between text-[11px] text-muted">
-            <span>Distance</span>
-            <Route className="w-3.5 h-3.5 text-accent" />
-          </div>
-          <div className="text-lg font-semibold font-mono text-ink mt-1">{Math.round(m.total_distance)}</div>
-          <div className="text-[11px] text-muted font-mono">cells total</div>
-        </div>
-      </div>
+          {/* Key Metric 3: Deadlocks */}
+          <KeyCard
+            label="Deadlocks"
+            value={m.deadlocks_detected}
+            subValue={`${m.deadlocks_resolved} resolved`}
+            color={m.deadlocks_detected > 0 ? "#f59e0b" : "#3b82f6"}
+            icon="🔓"
+          />
 
-      {/* Operations Key-Value Table */}
-      <div className="border border-subtle rounded divide-y divide-subtle text-xs">
-        {[
-          ['Throughput', `${m.throughput} / 100t`],
-          ['Avg completion time', `${m.avg_completion_time.toFixed(1)} ticks`],
-          ['Avg plan latency', `${m.avg_planning_time_ms.toFixed(2)} ms`],
-          ['Replan count', `${m.replan_count}`],
-        ].map(([label, val]) => (
-          <div key={label} className="flex items-center justify-between px-2.5 py-1.5">
-            <span className="text-muted text-[11px]">{label}</span>
-            <span className="font-mono text-ink text-[11px]">{val}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Fleet Utilization */}
-      <div className="border border-subtle rounded p-2.5 space-y-2">
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="text-muted font-medium">Fleet utilization</span>
-          <span className="font-mono text-ink">{m.utilisation_moving}% active</span>
-        </div>
-        <div className="flex rounded-sm overflow-hidden h-2 bg-surface-2">
-          <div className="bg-success transition-all duration-150" style={{ width: `${m.utilisation_moving}%` }} title={`Moving: ${m.utilisation_moving}%`} />
-          <div className="bg-warning transition-all duration-150" style={{ width: `${m.utilisation_waiting}%` }} title={`Waiting: ${m.utilisation_waiting}%`} />
-          <div className="bg-muted/40 transition-all duration-150" style={{ width: `${m.utilisation_idle}%` }} title={`Idle: ${m.utilisation_idle}%`} />
-        </div>
-        <div className="flex justify-between text-[11px] text-muted font-mono">
-          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-success" />Move {m.utilisation_moving}%</span>
-          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-warning" />Wait {m.utilisation_waiting}%</span>
-          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-muted/60" />Idle {m.utilisation_idle}%</span>
+          {/* Key Metric 4: Total Distance */}
+          <KeyCard
+            label="Total Distance"
+            value={`${Math.round(m.total_distance)}`}
+            subValue="grid cells travelled"
+            color="#3b82f6"
+            icon="📏"
+          />
         </div>
       </div>
 
-      {/* Throughput Trend */}
+      {/* 2. SECONDARY OPERATIONS METRICS */}
+      <div>
+        <h3 className="text-gray-400 text-xs font-semibold mb-2 uppercase tracking-wider">
+          Operations & Performance
+        </h3>
+        <div className="grid grid-cols-2 gap-2">
+          <SmallKpi label="Throughput" value={`${m.throughput}/100t`} color="#3b82f6" />
+          <SmallKpi label="Re-plans" value={m.replan_count} color="#8b5cf6" />
+          <SmallKpi label="Avg Plan Time" value={`${m.avg_planning_time_ms.toFixed(2)} ms`} />
+          <SmallKpi label="Avg Delivery Time" value={`${m.avg_completion_time.toFixed(1)} t`} />
+        </div>
+      </div>
+
+      {/* 3. FLEET UTILISATION */}
+      <div className="bg-surface-2/60 border border-surface-2 rounded-xl p-3">
+        <p className="text-xs text-gray-400 mb-2 font-medium">Fleet Utilisation</p>
+        <div className="flex rounded-md overflow-hidden h-3.5 text-xs bg-gray-800">
+          <div
+            className="bg-success transition-all duration-300"
+            style={{ width: `${m.utilisation_moving}%` }}
+            title={`Moving: ${m.utilisation_moving}%`}
+          />
+          <div
+            className="bg-warning transition-all duration-300"
+            style={{ width: `${m.utilisation_waiting}%` }}
+            title={`Waiting: ${m.utilisation_waiting}%`}
+          />
+          <div
+            className="bg-gray-600 transition-all duration-300"
+            style={{ width: `${m.utilisation_idle}%` }}
+            title={`Idle: ${m.utilisation_idle}%`}
+          />
+        </div>
+        <div className="flex justify-between mt-2 text-[11px] text-gray-400">
+          <span className="flex items-center"><span className="w-2 h-2 rounded-full bg-success mr-1" />Moving {m.utilisation_moving}%</span>
+          <span className="flex items-center"><span className="w-2 h-2 rounded-full bg-warning mr-1" />Waiting {m.utilisation_waiting}%</span>
+          <span className="flex items-center"><span className="w-2 h-2 rounded-full bg-gray-600 mr-1" />Idle {m.utilisation_idle}%</span>
+        </div>
+      </div>
+
+      {/* 4. THROUGHPUT TREND CHART */}
       {histRef.current.length > 2 && (
-        <div className="border border-subtle rounded p-2.5">
-          <div className="text-[11px] text-muted font-medium mb-2">Throughput history (tasks / 100t)</div>
-          <ResponsiveContainer width="100%" height={78}>
+        <div className="bg-surface-2/60 border border-surface-2 rounded-xl p-3">
+          <p className="text-xs text-gray-400 mb-2 font-medium">Throughput History (tasks / 100t)</p>
+          <ResponsiveContainer width="100%" height={75}>
             <LineChart data={histRef.current}>
-              <XAxis dataKey="tick" tick={false} stroke="var(--border-subtle)" />
-              <YAxis tick={{ fontSize: 10, fill: 'var(--text-muted)' }} width={24} stroke="var(--border-subtle)" />
+              <XAxis dataKey="tick" tick={false} stroke="#374151" />
+              <YAxis tick={{ fontSize: 9, fill: '#9ca3af' }} width={24} stroke="#374151" />
               <Tooltip
-                contentStyle={{
-                  background: 'var(--surface)',
-                  border: '1px solid var(--border-subtle)',
-                  color: 'var(--text-main)',
-                  borderRadius: '4px',
-                  fontSize: 11,
-                }}
+                contentStyle={{ background: '#111827', border: '1px solid #374151', borderRadius: '6px', fontSize: 11 }}
               />
-              <Line type="monotone" dataKey="throughput" stroke="var(--accent)" dot={false} strokeWidth={1.75} />
+              <Line type="monotone" dataKey="throughput" stroke="#3b82f6" dot={false} strokeWidth={2} />
             </LineChart>
           </ResponsiveContainer>
         </div>

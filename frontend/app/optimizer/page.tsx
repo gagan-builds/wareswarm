@@ -117,41 +117,41 @@ export default function OptimizerPage() {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-ink tracking-tight">Fleet &amp; layout optimizers</h1>
-          <p className="text-sm text-muted mt-1">
-            Simulation-driven fleet sizing sweeps and Genetic Algorithm warehouse layout optimization.
+          <h1 className="text-3xl font-extrabold text-white">AI Fleet & Layout Optimizers</h1>
+          <p className="text-xs text-gray-400 mt-1">
+            Empirical simulation-driven fleet sizing and evolutionary warehouse layout optimization.
           </p>
         </div>
 
-        <div className="inline-flex bg-surface border border-subtle p-1 rounded text-xs">
+        <div className="inline-flex bg-surface border border-surface-2 p-1 rounded-xl text-xs">
           <button
             type="button"
             onClick={() => setTab('fleet')}
-            className={clsx('px-3 py-1 rounded-sm font-medium', tab === 'fleet' ? 'bg-accent text-white' : 'text-muted hover:text-ink')}
+            className={clsx('px-4 py-1.5 rounded-lg font-bold', tab === 'fleet' ? 'bg-accent text-white' : 'text-gray-400 hover:text-white')}
           >
-            Fleet size optimizer
+            🤖 Fleet Size Optimizer
           </button>
           <button
             type="button"
             onClick={() => setTab('layout')}
-            className={clsx('px-3 py-1 rounded-sm font-medium', tab === 'layout' ? 'bg-accent text-white' : 'text-muted hover:text-ink')}
+            className={clsx('px-4 py-1.5 rounded-lg font-bold', tab === 'layout' ? 'bg-emerald-600 text-white' : 'text-gray-400 hover:text-white')}
           >
-            Layout optimizer (GA)
+            🏗️ Layout Optimizer (GA)
           </button>
         </div>
       </div>
 
       {error && (
-        <div className="bg-danger/10 border border-danger/30 text-danger text-xs px-4 py-2 rounded">
+        <div className="bg-rose-950/50 border border-rose-700 text-rose-200 text-xs px-4 py-2.5 rounded-xl">
           {error}
         </div>
       )}
 
       {tab === 'fleet' && (
         <div className="space-y-6">
-          <div className="bg-surface border border-subtle rounded p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 items-end">
+          <div className="bg-surface border border-surface-2 rounded-xl p-5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 items-end">
             <div>
-              <label className="text-[11px] text-muted block mb-1">Preset</label>
+              <label className="text-[11px] text-gray-400 block mb-1">Preset</label>
               <select value={fleetCfg.map_preset} onChange={(e) => setFleetCfg((p) => ({ ...p, map_preset: e.target.value }))} className={inp}>
                 <option value="warehouse">Warehouse</option>
                 <option value="congested">Congested</option>
@@ -159,95 +159,97 @@ export default function OptimizerPage() {
               </select>
             </div>
             <div>
-              <label className="text-[11px] text-muted block mb-1">Min robots</label>
+              <label className="text-[11px] text-gray-400 block mb-1">Min Robots</label>
               <input type="number" min={1} max={28} value={fleetCfg.min_robots} onChange={(e) => setFleetCfg((p) => ({ ...p, min_robots: Number(e.target.value) }))} className={inp} />
             </div>
             <div>
-              <label className="text-[11px] text-muted block mb-1">Max robots</label>
+              <label className="text-[11px] text-gray-400 block mb-1">Max Robots</label>
               <input type="number" min={2} max={30} value={fleetCfg.max_robots} onChange={(e) => setFleetCfg((p) => ({ ...p, max_robots: Number(e.target.value) }))} className={inp} />
             </div>
             <div>
-              <label className="text-[11px] text-muted block mb-1">Orders</label>
+              <label className="text-[11px] text-gray-400 block mb-1">Orders</label>
               <input type="number" min={5} max={100} value={fleetCfg.num_orders} onChange={(e) => setFleetCfg((p) => ({ ...p, num_orders: Number(e.target.value) }))} className={inp} />
             </div>
             <div>
-              <label className="text-[11px] text-muted block mb-1">Objective</label>
+              <label className="text-[11px] text-gray-400 block mb-1">Objective</label>
               <select value={fleetCfg.objective} onChange={(e) => setFleetCfg((p) => ({ ...p, objective: e.target.value }))} className={inp}>
                 <option value="balanced">Balanced</option>
-                <option value="throughput">Max throughput</option>
-                <option value="completion_time">Min completion time</option>
-                <option value="congestion">Min congestion</option>
-                <option value="energy">Min energy</option>
-                <option value="cost">Min cost</option>
+                <option value="throughput">Max Throughput</option>
+                <option value="completion_time">Min Completion Time</option>
+                <option value="congestion">Min Congestion</option>
+                <option value="energy">Min Energy</option>
+                <option value="cost">Min Cost</option>
               </select>
             </div>
             <button
               type="button"
               onClick={runFleet}
               disabled={runningFleet}
-              className="px-4 py-1.5 bg-accent hover:opacity-90 text-white text-xs font-medium rounded disabled:opacity-50"
+              className="px-4 py-2 bg-accent hover:bg-blue-500 text-white text-xs font-bold rounded-lg disabled:opacity-50"
             >
-              {runningFleet ? 'Sweeping...' : 'Run sweep'}
+              {runningFleet ? 'Sweeping Fleet Sizes...' : '🚀 Optimize Fleet Size'}
             </button>
           </div>
 
           {fleetRes && (
             <div className="space-y-6">
-              <div className="bg-success/10 border border-success/30 rounded p-4">
-                <div className="text-xs font-medium text-success">
-                  Best tested fleet configuration ({fleetRes.objective})
+              <div className="bg-emerald-950/40 border border-emerald-700/70 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                    Recommended Fleet Size ({fleetRes.objective})
+                  </div>
+                  <div className="text-3xl font-extrabold text-white mt-1">
+                    {fleetRes.recommended_robots} Autonomous Robots
+                  </div>
+                  <p className="text-xs text-gray-300 mt-1 max-w-3xl">{fleetRes.explanation}</p>
                 </div>
-                <div className="text-2xl font-semibold text-ink mt-1 font-mono">
-                  {fleetRes.recommended_robots} robots
-                </div>
-                <p className="text-xs text-muted mt-1 max-w-3xl">{fleetRes.explanation}</p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {[
-                  ['Throughput (/100 ticks)', 'throughput', '#22c55e'],
-                  ['Completion horizon (ticks)', 'completion_ticks', '#3b82f6'],
-                  ['Congestion wait ticks', 'congestion_wait_ticks', '#f59e0b'],
-                  ['Energy consumption (Wh)', 'energy_wh', '#8b5cf6'],
+                  ['Throughput (/100 ticks)', 'throughput', '#10b981'],
+                  ['Completion Horizon (ticks)', 'completion_ticks', '#38bdf8'],
+                  ['Congestion Wait Ticks', 'congestion_wait_ticks', '#f59e0b'],
+                  ['Energy Consumption (Wh)', 'energy_wh', '#a78bfa'],
                 ].map(([title, key, color]) => (
-                  <div key={String(key)} className="bg-surface border border-subtle rounded p-4">
-                    <h3 className="text-xs font-medium text-ink mb-3">Robots vs {title}</h3>
+                  <div key={String(key)} className="bg-surface border border-surface-2 rounded-xl p-4">
+                    <h3 className="text-xs font-bold text-gray-300 mb-3">Robots vs {title}</h3>
                     <ResponsiveContainer width="100%" height={200}>
                       <LineChart data={fleetRes.results}>
-                        <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" />
-                        <XAxis dataKey="robots" tick={{ fill: 'var(--text-muted)', fontSize: 11 }} />
-                        <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11 }} />
-                        <Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border-subtle)', color: 'var(--text-main)', borderRadius: 6, fontSize: 12 }} />
-                        <Line type="monotone" dataKey={String(key)} stroke={String(color)} strokeWidth={2} dot={{ r: 3 }} />
+                        <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
+                        <XAxis dataKey="robots" tick={{ fill: '#9ca3af', fontSize: 11 }} />
+                        <YAxis tick={{ fill: '#9ca3af', fontSize: 11 }} />
+                        <Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border-subtle)', color: 'var(--text-main)', borderRadius: 8, fontSize: 12 }} />
+                        <Line type="monotone" dataKey={String(key)} stroke={String(color)} strokeWidth={2.5} dot={{ r: 4 }} />
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
                 ))}
               </div>
 
-              <div className="bg-surface border border-subtle rounded overflow-x-auto">
+              <div className="bg-surface border border-surface-2 rounded-xl overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="bg-surface-2 text-muted text-left border-b border-subtle">
-                      <th className="py-2 px-3 font-medium">Robots</th>
-                      <th className="py-2 px-3 font-medium">Completed</th>
-                      <th className="py-2 px-3 font-medium">Throughput</th>
-                      <th className="py-2 px-3 font-medium">Completion</th>
-                      <th className="py-2 px-3 font-medium">Wait ticks</th>
-                      <th className="py-2 px-3 font-medium">Utilization</th>
-                      <th className="py-2 px-3 font-medium">Energy (Wh)</th>
+                    <tr className="bg-surface-2 text-gray-400 text-left border-b border-surface-2">
+                      <th className="py-2.5 px-3">Robots</th>
+                      <th className="py-2.5 px-3">Completed</th>
+                      <th className="py-2.5 px-3">Throughput</th>
+                      <th className="py-2.5 px-3">Completion</th>
+                      <th className="py-2.5 px-3">Wait Ticks</th>
+                      <th className="py-2.5 px-3">Utilization</th>
+                      <th className="py-2.5 px-3">Energy (Wh)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-subtle font-mono">
+                  <tbody className="divide-y divide-surface-2 font-mono">
                     {fleetRes.results.map((r: any) => (
-                      <tr key={r.robots} className={r.robots === fleetRes.recommended_robots ? 'bg-success/10 font-medium' : ''}>
-                        <td className="py-2 px-3 text-ink">{r.robots}{r.robots === fleetRes.recommended_robots ? ' (best)' : ''}</td>
-                        <td className="py-2 px-3 text-success">{r.tasks_completed}</td>
-                        <td className="py-2 px-3 text-accent">{r.throughput}</td>
-                        <td className="py-2 px-3 text-muted">{r.completion_ticks}t</td>
-                        <td className="py-2 px-3 text-warning">{r.congestion_wait_ticks}</td>
-                        <td className="py-2 px-3 text-ink">{r.utilization_pct}%</td>
-                        <td className="py-2 px-3 text-muted">{r.energy_wh}</td>
+                      <tr key={r.robots} className={r.robots === fleetRes.recommended_robots ? 'bg-emerald-950/30 font-bold' : ''}>
+                        <td className="py-2 px-3 text-white">{r.robots} {r.robots === fleetRes.recommended_robots && '⭐'}</td>
+                        <td className="py-2 px-3 text-emerald-400">{r.tasks_completed}</td>
+                        <td className="py-2 px-3 text-sky-400">{r.throughput}</td>
+                        <td className="py-2 px-3 text-gray-300">{r.completion_ticks}t</td>
+                        <td className="py-2 px-3 text-amber-300">{r.congestion_wait_ticks}</td>
+                        <td className="py-2 px-3 text-gray-300">{r.utilization_pct}%</td>
+                        <td className="py-2 px-3 text-indigo-300">{r.energy_wh}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -260,9 +262,9 @@ export default function OptimizerPage() {
 
       {tab === 'layout' && (
         <div className="space-y-6">
-          <div className="bg-surface border border-subtle rounded p-4 grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
+          <div className="bg-surface border border-surface-2 rounded-xl p-5 grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
             <div>
-              <label className="text-[11px] text-muted block mb-1">Base layout</label>
+              <label className="text-[11px] text-gray-400 block mb-1">Base Layout</label>
               <select value={layoutCfg.map_preset} onChange={(e) => setLayoutCfg((p) => ({ ...p, map_preset: e.target.value }))} className={inp}>
                 <option value="warehouse">Warehouse</option>
                 <option value="congested">Congested</option>
@@ -270,52 +272,52 @@ export default function OptimizerPage() {
               </select>
             </div>
             <div>
-              <label className="text-[11px] text-muted block mb-1">Robots</label>
+              <label className="text-[11px] text-gray-400 block mb-1">Robots</label>
               <input type="number" min={2} max={20} value={layoutCfg.num_robots} onChange={(e) => setLayoutCfg((p) => ({ ...p, num_robots: Number(e.target.value) }))} className={inp} />
             </div>
             <div>
-              <label className="text-[11px] text-muted block mb-1">GA generations</label>
+              <label className="text-[11px] text-gray-400 block mb-1">GA Generations</label>
               <input type="number" min={2} max={12} value={layoutCfg.generations} onChange={(e) => setLayoutCfg((p) => ({ ...p, generations: Number(e.target.value) }))} className={inp} />
             </div>
-            <label className="flex items-center gap-2 text-xs text-ink pb-2 cursor-pointer">
-              <input type="checkbox" checked={layoutCfg.use_current_simulator} onChange={(e) => setLayoutCfg((p) => ({ ...p, use_current_simulator: e.target.checked }))} className="accent-accent" />
-              Use active map
+            <label className="flex items-center gap-2 text-xs text-gray-300 pb-2 cursor-pointer">
+              <input type="checkbox" checked={layoutCfg.use_current_simulator} onChange={(e) => setLayoutCfg((p) => ({ ...p, use_current_simulator: e.target.checked }))} className="accent-emerald-500" />
+              Use Active Map
             </label>
             <button
               type="button"
               onClick={runLayout}
               disabled={runningLayout}
-              className="px-4 py-1.5 bg-accent hover:opacity-90 text-white text-xs font-medium rounded disabled:opacity-50"
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg disabled:opacity-50"
             >
-              {runningLayout ? 'Evolving...' : 'Optimize layout'}
+              {runningLayout ? 'Evolving Layout...' : '🧬 Optimize Layout'}
             </button>
           </div>
 
           {layoutRes && (
             <div className="space-y-5">
-              <div className="grid grid-cols-2 sm:grid-cols-4 border border-subtle rounded bg-surface divide-y sm:divide-y-0 sm:divide-x divide-subtle">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
-                  ['Throughput delta', `${layoutRes.improvements.throughput_delta >= 0 ? '+' : ''}${layoutRes.improvements.throughput_delta}`, 'text-success'],
-                  ['Distance delta', `${layoutRes.improvements.distance_delta} cells`, 'text-accent'],
-                  ['Wait ticks delta', `${layoutRes.improvements.wait_delta}`, 'text-warning'],
-                  ['Energy delta', `${layoutRes.improvements.energy_delta_wh} Wh`, 'text-ink'],
+                  ['Throughput Delta', `${layoutRes.improvements.throughput_delta >= 0 ? '+' : ''}${layoutRes.improvements.throughput_delta}`, 'text-emerald-400'],
+                  ['Distance Delta', `${layoutRes.improvements.distance_delta} cells`, 'text-sky-400'],
+                  ['Wait Ticks Delta', `${layoutRes.improvements.wait_delta}`, 'text-amber-300'],
+                  ['Energy Delta', `${layoutRes.improvements.energy_delta_wh} Wh`, 'text-indigo-300'],
                 ].map(([lbl, val, cls]) => (
-                  <div key={String(lbl)} className="p-3">
-                    <span className="text-[11px] text-muted block">{lbl}</span>
-                    <span className={`text-lg font-semibold font-mono ${cls}`}>{val}</span>
+                  <div key={String(lbl)} className="bg-surface border border-surface-2 rounded-xl p-3">
+                    <span className="text-[11px] text-gray-400 block">{lbl}</span>
+                    <span className={`text-lg font-extrabold font-mono ${cls}`}>{val}</span>
                   </div>
                 ))}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <MiniGridPreview
-                  title={`Original layout (Throughput: ${layoutRes.original.metrics.throughput})`}
+                  title={`Original Layout (Throughput: ${layoutRes.original.metrics.throughput})`}
                   cells={layoutRes.original.cells}
                   width={layoutRes.original.width}
                   height={layoutRes.original.height}
                 />
                 <MiniGridPreview
-                  title={`GA optimized layout (Throughput: ${layoutRes.optimized.metrics.throughput})`}
+                  title={`GA Optimized Layout (Throughput: ${layoutRes.optimized.metrics.throughput})`}
                   cells={layoutRes.optimized.cells}
                   width={layoutRes.optimized.width}
                   height={layoutRes.optimized.height}
@@ -326,9 +328,9 @@ export default function OptimizerPage() {
                 <button
                   type="button"
                   onClick={applyOptimizedLayout}
-                  className="px-4 py-2 bg-accent hover:opacity-90 text-white text-xs font-medium rounded"
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow"
                 >
-                  Apply optimized layout to simulator
+                  🚀 Apply Optimized Layout to Live Simulator
                 </button>
               </div>
             </div>

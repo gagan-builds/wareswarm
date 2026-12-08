@@ -3,18 +3,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { api } from '../../lib/api';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import {
-  Package,
-  ClipboardList,
-  BatteryCharging,
-  Cpu,
-  Zap,
-  Download,
-  Upload,
-  AlertTriangle,
-  Plus,
-  Play,
-} from 'lucide-react';
 import clsx from 'clsx';
 
 type Tab = 'orders' | 'inventory' | 'battery' | 'allocation';
@@ -172,32 +160,31 @@ export default function OperationsPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-subtle pb-4">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-ink tracking-tight">Warehouse operations</h1>
-          <p className="text-xs text-muted mt-1">
-            Order fulfilment, SKU inventory sync, robot battery/charging stations, and task allocation benchmarks.
+          <h1 className="text-3xl font-extrabold text-white">Warehouse Operations</h1>
+          <p className="text-xs text-gray-400 mt-1">
+            Order fulfilment, SKU inventory sync, robot battery/charging stations, and AI task allocation benchmarks.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1 bg-surface border border-subtle p-1 rounded text-xs">
+        <div className="flex flex-wrap gap-1.5 bg-surface border border-surface-2 p-1 rounded-xl text-xs">
           {([
-            ['orders', 'Orders', Package],
-            ['inventory', 'Inventory', ClipboardList],
-            ['battery', 'Fleet & battery', BatteryCharging],
-            ['allocation', 'Task allocation lab', Cpu],
-          ] as Array<[Tab, string, React.ElementType]>).map(([id, label, Icon]) => (
+            ['orders', '📦 Orders'],
+            ['inventory', '📋 Inventory'],
+            ['battery', '🔋 Fleet & Battery'],
+            ['allocation', '🧠 Task Allocation Lab'],
+          ] as Array<[Tab, string]>).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
               className={clsx(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded font-medium transition-colors',
-                tab === id ? 'bg-accent text-white' : 'text-muted hover:text-ink'
+                'px-3 py-1.5 rounded-lg font-bold transition-colors',
+                tab === id ? 'bg-accent text-white' : 'text-gray-400 hover:text-white'
               )}
             >
-              <Icon className="w-3.5 h-3.5" />
               {label}
             </button>
           ))}
@@ -205,7 +192,7 @@ export default function OperationsPage() {
       </div>
 
       {statusMsg && (
-        <div className="bg-accent/10 border border-accent/30 text-accent text-xs px-4 py-2 rounded">
+        <div className="bg-blue-950/60 border border-blue-600 text-blue-200 text-xs px-4 py-2 rounded-xl">
           {statusMsg}
         </div>
       )}
@@ -215,28 +202,28 @@ export default function OperationsPage() {
         <div className="space-y-6">
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[
-              ['Total orders', ordersData.analytics.total ?? 0, 'text-ink'],
-              ['Pending', ordersData.analytics.pending ?? 0, 'text-warning'],
-              ['In progress', (ordersData.analytics.assigned ?? 0) + (ordersData.analytics.in_flight ?? 0), 'text-accent'],
-              ['Completed', ordersData.analytics.done ?? 0, 'text-success'],
-              ['Avg fulfilment', `${ordersData.analytics.avg_fulfilment_ticks ?? 0}t`, 'text-ink'],
+              ['Total Orders', ordersData.analytics.total ?? 0, 'text-white'],
+              ['Pending', ordersData.analytics.pending ?? 0, 'text-amber-400'],
+              ['In Progress', (ordersData.analytics.assigned ?? 0) + (ordersData.analytics.in_flight ?? 0), 'text-sky-400'],
+              ['Completed', ordersData.analytics.done ?? 0, 'text-emerald-400'],
+              ['Avg Fulfilment', `${ordersData.analytics.avg_fulfilment_ticks ?? 0}t`, 'text-indigo-400'],
             ].map(([lbl, val, cls]) => (
-              <div key={String(lbl)} className="bg-surface border border-subtle rounded p-3">
-                <span className="text-[11px] text-muted block">{lbl}</span>
-                <span className={`text-xl font-semibold font-mono ${cls}`}>{val}</span>
+              <div key={String(lbl)} className="bg-surface border border-surface-2 rounded-xl p-3">
+                <span className="text-[11px] text-gray-400 block">{lbl}</span>
+                <span className={`text-xl font-extrabold font-mono ${cls}`}>{val}</span>
               </div>
             ))}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <form onSubmit={handleCreateOrder} className="bg-surface border border-subtle rounded p-4 space-y-3">
-              <h2 className="text-sm font-semibold text-ink">Create warehouse order</h2>
+            <form onSubmit={handleCreateOrder} className="bg-surface border border-surface-2 rounded-xl p-4 space-y-3">
+              <h2 className="text-sm font-bold text-white">Create Warehouse Order</h2>
               <div>
-                <label className="text-[11px] text-muted block mb-1">Product SKU</label>
+                <label className="text-[11px] text-gray-400 block mb-1">Product SKU</label>
                 <select
                   value={newOrder.product_id}
                   onChange={(e) => setNewOrder((p) => ({ ...p, product_id: e.target.value }))}
-                  className="w-full bg-surface-2 text-ink text-xs rounded px-2.5 py-1.5 border border-subtle"
+                  className="w-full bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700"
                 >
                   {invData.items.map((it) => (
                     <option key={it.product_id} value={it.product_id}>
@@ -247,22 +234,22 @@ export default function OperationsPage() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[11px] text-muted block mb-1">Quantity</label>
+                  <label className="text-[11px] text-gray-400 block mb-1">Quantity</label>
                   <input
                     type="number"
                     min={1}
                     max={50}
                     value={newOrder.quantity}
                     onChange={(e) => setNewOrder((p) => ({ ...p, quantity: Number(e.target.value) }))}
-                    className="w-full bg-surface-2 text-ink text-xs rounded px-2.5 py-1.5 border border-subtle"
+                    className="w-full bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-muted block mb-1">Priority</label>
+                  <label className="text-[11px] text-gray-400 block mb-1">Priority</label>
                   <select
                     value={newOrder.priority_level}
                     onChange={(e) => setNewOrder((p) => ({ ...p, priority_level: e.target.value }))}
-                    className="w-full bg-surface-2 text-ink text-xs rounded px-2.5 py-1.5 border border-subtle"
+                    className="w-full bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700"
                   >
                     <option value="low">Low</option>
                     <option value="normal">Normal</option>
@@ -271,16 +258,15 @@ export default function OperationsPage() {
                   </select>
                 </div>
               </div>
-              <button type="submit" className="w-full flex items-center justify-center gap-1.5 py-2 bg-accent hover:bg-blue-500 text-white text-xs font-medium rounded">
-                <Plus className="w-3.5 h-3.5" />
-                Dispatch order
+              <button type="submit" className="w-full py-2 bg-accent hover:bg-blue-500 text-white text-xs font-bold rounded-lg">
+                + Dispatch Order
               </button>
             </form>
 
-            <div className="bg-surface border border-subtle rounded p-4 space-y-3 lg:col-span-2 flex flex-col justify-between">
+            <div className="bg-surface border border-surface-2 rounded-xl p-4 space-y-3 lg:col-span-2 flex flex-col justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-ink mb-2">Bulk orders & CSV sync</h2>
-                <p className="text-xs text-muted mb-3">
+                <h2 className="text-sm font-bold text-white mb-2">Bulk Orders & CSV Sync</h2>
+                <p className="text-xs text-gray-400 mb-3">
                   Generate randomized multi-SKU orders or import/export CSV queues directly into the active Simulator.
                 </p>
               </div>
@@ -291,34 +277,31 @@ export default function OperationsPage() {
                   max={50}
                   value={bulkCount}
                   onChange={(e) => setBulkCount(Number(e.target.value))}
-                  className="w-20 bg-surface-2 text-ink text-xs rounded px-2.5 py-2 border border-subtle font-mono"
+                  className="w-20 bg-surface-2 text-white text-xs rounded px-2.5 py-2 border border-gray-700 font-mono"
                 />
                 <button
                   type="button"
                   onClick={handleBulkOrders}
-                  className="flex items-center gap-1.5 px-3 py-2 bg-surface-2 hover:bg-surface border border-subtle text-ink text-xs font-medium rounded"
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg"
                 >
-                  <Zap className="w-3.5 h-3.5 text-accent" />
-                  Generate bulk orders
+                  ⚡ Generate Bulk Orders
                 </button>
                 <button
                   type="button"
                   onClick={() => handleExportCsv('orders')}
-                  className="flex items-center gap-1.5 px-3 py-2 bg-surface-2 hover:bg-surface border border-subtle text-ink text-xs rounded"
+                  className="px-3 py-2 bg-surface-2 hover:bg-gray-700 border border-gray-700 text-gray-200 text-xs rounded-lg"
                 >
-                  <Download className="w-3.5 h-3.5 text-muted" />
-                  Export CSV
+                  ↓ Export CSV
                 </button>
-                <label className="flex items-center gap-1.5 px-3 py-2 bg-surface-2 hover:bg-surface border border-subtle text-ink text-xs rounded cursor-pointer">
-                  <Upload className="w-3.5 h-3.5 text-muted" />
-                  Import CSV
+                <label className="px-3 py-2 bg-surface-2 hover:bg-gray-700 border border-gray-700 text-gray-200 text-xs rounded-lg cursor-pointer">
+                  ↑ Import CSV
                   <input type="file" accept=".csv" className="hidden" onChange={(e) => handleImportCsv('orders', e)} />
                 </label>
               </div>
             </div>
           </div>
 
-          <div className="bg-surface border border-subtle rounded overflow-x-auto">
+          <div className="bg-surface border border-surface-2 rounded-xl overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-surface-2 text-gray-400 text-left border-b border-surface-2">
@@ -384,66 +367,61 @@ export default function OperationsPage() {
       {tab === 'inventory' && (
         <div className="space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-surface border border-subtle rounded p-3">
-              <span className="text-[11px] text-muted block">Total SKUs</span>
-              <span className="text-xl font-semibold font-mono text-ink">{invData.summary.total_skus ?? 0}</span>
+            <div className="bg-surface border border-surface-2 rounded-xl p-3">
+              <span className="text-[11px] text-gray-400 block">Total SKUs</span>
+              <span className="text-xl font-extrabold font-mono text-white">{invData.summary.total_skus ?? 0}</span>
             </div>
-            <div className="bg-surface border border-subtle rounded p-3">
-              <span className="text-[11px] text-muted block">Available units</span>
-              <span className="text-xl font-semibold font-mono text-success">{invData.summary.total_available ?? 0}</span>
+            <div className="bg-surface border border-surface-2 rounded-xl p-3">
+              <span className="text-[11px] text-gray-400 block">Available Units</span>
+              <span className="text-xl font-extrabold font-mono text-emerald-400">{invData.summary.total_available ?? 0}</span>
             </div>
-            <div className="bg-surface border border-subtle rounded p-3">
-              <span className="text-[11px] text-muted block">Reserved in orders</span>
-              <span className="text-xl font-semibold font-mono text-accent">{invData.summary.total_reserved ?? 0}</span>
+            <div className="bg-surface border border-surface-2 rounded-xl p-3">
+              <span className="text-[11px] text-gray-400 block">Reserved in Orders</span>
+              <span className="text-xl font-extrabold font-mono text-sky-400">{invData.summary.total_reserved ?? 0}</span>
             </div>
-            <div className="bg-surface border border-subtle rounded p-3">
-              <span className="text-[11px] text-muted block">Low-stock alerts</span>
-              <span className="text-xl font-semibold font-mono text-danger">{invData.summary.low_stock_count ?? 0}</span>
+            <div className="bg-surface border border-surface-2 rounded-xl p-3">
+              <span className="text-[11px] text-gray-400 block">Low-Stock Alerts</span>
+              <span className="text-xl font-extrabold font-mono text-rose-400">{invData.summary.low_stock_count ?? 0}</span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-surface border border-subtle rounded p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-surface border border-surface-2 rounded-xl p-3">
             <div className="flex flex-wrap items-center gap-2">
               <input
                 type="text"
                 placeholder="Search SKU, name, category..."
                 value={invSearch}
                 onChange={(e) => setInvSearch(e.target.value)}
-                className="bg-surface-2 text-ink text-xs rounded px-3 py-1.5 border border-subtle w-56"
+                className="bg-surface-2 text-white text-xs rounded px-3 py-1.5 border border-gray-700 w-56"
               />
-              <label className="flex items-center gap-1.5 text-xs text-muted cursor-pointer">
-                <input type="checkbox" checked={lowStockOnly} onChange={(e) => setLowStockOnly(e.target.checked)} className="accent-danger" />
-                Low stock only
+              <label className="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="checkbox" checked={lowStockOnly} onChange={(e) => setLowStockOnly(e.target.checked)} className="accent-rose-500" />
+                Low Stock Only
               </label>
             </div>
             <div className="flex items-center gap-2">
-              <button type="button" onClick={() => handleExportCsv('inventory')} className="flex items-center gap-1.5 px-3 py-1.5 bg-surface-2 border border-subtle text-xs text-ink rounded">
-                <Download className="w-3.5 h-3.5 text-muted" />
-                Export CSV
+              <button type="button" onClick={() => handleExportCsv('inventory')} className="px-3 py-1.5 bg-surface-2 border border-gray-700 text-xs text-gray-200 rounded">
+                ↓ Export CSV
               </button>
-              <label className="flex items-center gap-1.5 px-3 py-1.5 bg-surface-2 border border-subtle text-xs text-ink rounded cursor-pointer">
-                <Upload className="w-3.5 h-3.5 text-muted" />
-                Import CSV
+              <label className="px-3 py-1.5 bg-surface-2 border border-gray-700 text-xs text-gray-200 rounded cursor-pointer">
+                ↑ Import CSV
                 <input type="file" accept=".csv" className="hidden" onChange={(e) => handleImportCsv('inventory', e)} />
               </label>
             </div>
           </div>
 
-          <form onSubmit={handleUpsertSku} className="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-surface border border-subtle rounded p-3 text-xs">
-            <input placeholder="SKU ID (e.g. SKU-111)" value={newSku.product_id} onChange={(e) => setNewSku((p) => ({ ...p, product_id: e.target.value }))} className="bg-surface-2 text-ink px-2.5 py-1.5 rounded border border-subtle" />
-            <input placeholder="Product name" value={newSku.name} onChange={(e) => setNewSku((p) => ({ ...p, name: e.target.value }))} className="bg-surface-2 text-ink px-2.5 py-1.5 rounded border border-subtle sm:col-span-2" />
-            <input placeholder="Category" value={newSku.category} onChange={(e) => setNewSku((p) => ({ ...p, category: e.target.value }))} className="bg-surface-2 text-ink px-2.5 py-1.5 rounded border border-subtle" />
-            <input type="number" placeholder="Stock" value={newSku.available_stock} onChange={(e) => setNewSku((p) => ({ ...p, available_stock: Number(e.target.value) }))} className="bg-surface-2 text-ink px-2.5 py-1.5 rounded border border-subtle" />
-            <button type="submit" className="flex items-center justify-center gap-1 bg-accent hover:bg-blue-500 text-white font-medium rounded px-3 py-1.5">
-              <Plus className="w-3.5 h-3.5" />
-              Add / update SKU
-            </button>
+          <form onSubmit={handleUpsertSku} className="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-surface border border-surface-2 rounded-xl p-3 text-xs">
+            <input placeholder="SKU ID (e.g. SKU-111)" value={newSku.product_id} onChange={(e) => setNewSku((p) => ({ ...p, product_id: e.target.value }))} className="bg-surface-2 text-white px-2.5 py-1.5 rounded border border-gray-700" />
+            <input placeholder="Product Name" value={newSku.name} onChange={(e) => setNewSku((p) => ({ ...p, name: e.target.value }))} className="bg-surface-2 text-white px-2.5 py-1.5 rounded border border-gray-700 sm:col-span-2" />
+            <input placeholder="Category" value={newSku.category} onChange={(e) => setNewSku((p) => ({ ...p, category: e.target.value }))} className="bg-surface-2 text-white px-2.5 py-1.5 rounded border border-gray-700" />
+            <input type="number" placeholder="Stock" value={newSku.available_stock} onChange={(e) => setNewSku((p) => ({ ...p, available_stock: Number(e.target.value) }))} className="bg-surface-2 text-white px-2.5 py-1.5 rounded border border-gray-700" />
+            <button type="submit" className="bg-accent hover:bg-blue-500 text-white font-bold rounded px-3 py-1.5">+ Add / Update SKU</button>
           </form>
 
-          <div className="bg-surface border border-subtle rounded overflow-x-auto">
+          <div className="bg-surface border border-surface-2 rounded-xl overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-surface-2 text-muted text-left border-b border-subtle">
+                <tr className="bg-surface-2 text-gray-400 text-left border-b border-surface-2">
                   <th className="py-2.5 px-3">SKU</th>
                   <th className="py-2.5 px-3">Name</th>
                   <th className="py-2.5 px-3">Category</th>
@@ -454,21 +432,18 @@ export default function OperationsPage() {
                   <th className="py-2.5 px-3">Replenish</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-subtle">
+              <tbody className="divide-y divide-surface-2">
                 {invData.items.map((it) => (
                   <tr key={it.product_id} className="hover:bg-surface-2/40">
-                    <td className="py-2 px-3 font-mono font-semibold text-ink">{it.product_id}</td>
-                    <td className="py-2 px-3 text-ink">{it.name}</td>
-                    <td className="py-2 px-3 text-muted">{it.category}</td>
-                    <td className="py-2 px-3 font-mono text-muted">({it.shelf_row}, {it.shelf_col})</td>
-                    <td className={clsx('py-2 px-3 font-mono font-semibold', it.low_stock ? 'text-danger' : 'text-success')}>
-                      <span className="inline-flex items-center gap-1">
-                        {it.available_stock}
-                        {it.low_stock && <AlertTriangle className="w-3 h-3" />}
-                      </span>
+                    <td className="py-2 px-3 font-mono font-bold text-white">{it.product_id}</td>
+                    <td className="py-2 px-3 text-gray-200">{it.name}</td>
+                    <td className="py-2 px-3 text-gray-400">{it.category}</td>
+                    <td className="py-2 px-3 font-mono text-gray-400">({it.shelf_row}, {it.shelf_col})</td>
+                    <td className={clsx('py-2 px-3 font-mono font-bold', it.low_stock ? 'text-rose-400' : 'text-emerald-400')}>
+                      {it.available_stock} {it.low_stock && '⚠ Low'}
                     </td>
-                    <td className="py-2 px-3 font-mono text-accent">{it.reserved_stock}</td>
-                    <td className="py-2 px-3 font-mono text-muted">{it.weight_kg} kg</td>
+                    <td className="py-2 px-3 font-mono text-sky-400">{it.reserved_stock}</td>
+                    <td className="py-2 px-3 font-mono text-gray-300">{it.weight_kg} kg</td>
                     <td className="py-2 px-3">
                       <button
                         type="button"
@@ -493,41 +468,41 @@ export default function OperationsPage() {
       {tab === 'battery' && (
         <div className="space-y-6">
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            <div className="bg-surface border border-subtle rounded p-3">
-              <span className="text-[11px] text-muted block">Avg fleet battery</span>
-              <span className="text-xl font-semibold font-mono text-success">{batData.summary.avg_battery_pct ?? 100}%</span>
+            <div className="bg-surface border border-surface-2 rounded-xl p-3">
+              <span className="text-[11px] text-gray-400 block">Avg Fleet Battery</span>
+              <span className="text-xl font-extrabold font-mono text-emerald-400">{batData.summary.avg_battery_pct ?? 100}%</span>
             </div>
-            <div className="bg-surface border border-subtle rounded p-3">
-              <span className="text-[11px] text-muted block">Total energy used</span>
-              <span className="text-xl font-semibold font-mono text-accent">{batData.summary.total_energy_wh ?? 0} Wh</span>
+            <div className="bg-surface border border-surface-2 rounded-xl p-3">
+              <span className="text-[11px] text-gray-400 block">Total Energy Used</span>
+              <span className="text-xl font-extrabold font-mono text-sky-400">{batData.summary.total_energy_wh ?? 0} Wh</span>
             </div>
-            <div className="bg-surface border border-subtle rounded p-3">
-              <span className="text-[11px] text-muted block">Charging now</span>
-              <span className="text-xl font-semibold font-mono text-ink">{batData.summary.charging_count ?? 0}</span>
+            <div className="bg-surface border border-surface-2 rounded-xl p-3">
+              <span className="text-[11px] text-gray-400 block">Charging Now</span>
+              <span className="text-xl font-extrabold font-mono text-indigo-400">{batData.summary.charging_count ?? 0}</span>
             </div>
-            <div className="bg-surface border border-subtle rounded p-3">
-              <span className="text-[11px] text-muted block">Low battery</span>
-              <span className="text-xl font-semibold font-mono text-danger">{batData.summary.low_battery_count ?? 0}</span>
+            <div className="bg-surface border border-surface-2 rounded-xl p-3">
+              <span className="text-[11px] text-gray-400 block">Low Battery</span>
+              <span className="text-xl font-extrabold font-mono text-rose-400">{batData.summary.low_battery_count ?? 0}</span>
             </div>
-            <div className="bg-surface border border-subtle rounded p-3">
-              <span className="text-[11px] text-muted block">Charging stations</span>
-              <span className="text-xl font-semibold font-mono text-ink">{batData.charging_stations.length}</span>
+            <div className="bg-surface border border-surface-2 rounded-xl p-3">
+              <span className="text-[11px] text-gray-400 block">Charging Stations</span>
+              <span className="text-xl font-extrabold font-mono text-white">{batData.charging_stations.length}</span>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-surface border border-subtle rounded p-4 space-y-2.5">
-              <h3 className="text-sm font-semibold text-ink">Individual robot battery health</h3>
+            <div className="bg-surface border border-surface-2 rounded-xl p-4 space-y-2.5">
+              <h3 className="text-sm font-bold text-white">Individual Robot Battery Health</h3>
               <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
                 {batData.robots.map((r) => (
-                  <div key={r.id} className="bg-surface-2/60 border border-subtle rounded p-2.5 text-xs">
+                  <div key={r.id} className="bg-surface-2/60 border border-gray-800 rounded-lg p-2.5 text-xs">
                     <div className="flex items-center justify-between mb-1">
-                      <span className="font-medium text-ink">{r.name || `AGV-${r.id}`} · <span className="text-muted uppercase font-mono">{r.state}</span></span>
-                      <span className="font-mono font-medium text-success">{r.battery_pct}% · {r.energy_consumed_wh} Wh</span>
+                      <span className="font-bold text-white">{r.name || `AGV-${r.id}`} · <span className="text-gray-400 uppercase font-mono">{r.state}</span></span>
+                      <span className="font-mono font-bold text-emerald-400">{r.battery_pct}% · {r.energy_consumed_wh} Wh</span>
                     </div>
-                    <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden">
+                    <div className="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden">
                       <div
-                        className={clsx('h-full', r.battery_pct > 50 ? 'bg-success' : r.battery_pct > 20 ? 'bg-warning' : 'bg-danger')}
+                        className={clsx('h-full', r.battery_pct > 50 ? 'bg-emerald-500' : r.battery_pct > 20 ? 'bg-amber-500' : 'bg-rose-500')}
                         style={{ width: `${r.battery_pct}%` }}
                       />
                     </div>
@@ -536,17 +511,16 @@ export default function OperationsPage() {
               </div>
             </div>
 
-            <div className="bg-surface border border-subtle rounded p-4 space-y-2.5">
-              <h3 className="text-sm font-semibold text-ink">Charging station availability & queues</h3>
+            <div className="bg-surface border border-surface-2 rounded-xl p-4 space-y-2.5">
+              <h3 className="text-sm font-bold text-white">Charging Station Availability & Queues</h3>
               <div className="grid grid-cols-2 gap-2 max-h-80 overflow-y-auto">
                 {batData.charging_stations.map((st, idx) => (
-                  <div key={idx} className="bg-surface-2/60 border border-subtle rounded p-2.5 text-xs">
-                    <div className="font-mono font-semibold text-ink">Pad ({st.row}, {st.col})</div>
-                    <div className="text-[11px] text-muted flex items-center gap-1.5 mt-0.5">
-                      <span className={clsx('w-1.5 h-1.5 rounded-full', st.disabled ? 'bg-danger' : st.occupied_by ? 'bg-warning' : 'bg-success')} />
-                      {st.disabled ? 'Disabled' : st.occupied_by ? `Charging R${st.occupied_by}` : 'Available'}
+                  <div key={idx} className="bg-surface-2/60 border border-gray-800 rounded-lg p-2.5 text-xs">
+                    <div className="font-mono font-bold text-indigo-300">Pad ({st.row}, {st.col})</div>
+                    <div className="text-[11px] text-gray-400 mt-0.5">
+                      {st.disabled ? '🔴 Disabled' : st.occupied_by ? `⚡ Charging R${st.occupied_by}` : '🟢 Available'}
                     </div>
-                    <div className="text-[10px] text-muted font-mono">Queue: {st.queued_count}</div>
+                    <div className="text-[10px] text-gray-500 font-mono">Queue: {st.queued_count}</div>
                   </div>
                 ))}
               </div>
@@ -558,13 +532,13 @@ export default function OperationsPage() {
       {/* ==================== TAB 4: AI TASK ALLOCATION BENCHMARK ==================== */}
       {tab === 'allocation' && (
         <div className="space-y-5">
-          <div className="bg-surface border border-subtle rounded p-5 space-y-4">
-            <h2 className="text-base font-semibold text-ink">Compare task allocation strategies</h2>
+          <div className="bg-surface border border-surface-2 rounded-xl p-5 space-y-4">
+            <h2 className="text-base font-bold text-white">Compare AI Task Allocation Strategies</h2>
             <div className="flex flex-wrap gap-2">
               {ALL_STRATEGIES.map((s) => {
                 const checked = selectedStrategies.includes(s);
                 return (
-                  <label key={s} className={clsx('px-3 py-1.5 rounded border text-xs cursor-pointer font-medium', checked ? 'bg-accent/15 border-accent text-accent' : 'bg-surface-2 border-subtle text-muted')}>
+                  <label key={s} className={clsx('px-3 py-1.5 rounded-lg border text-xs cursor-pointer font-semibold', checked ? 'bg-accent/20 border-accent text-white' : 'bg-surface-2 border-gray-700 text-gray-400')}>
                     <input
                       type="checkbox"
                       checked={checked}
@@ -583,65 +557,64 @@ export default function OperationsPage() {
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-end">
               <div>
-                <label className="text-[11px] text-muted block mb-1">Map preset</label>
-                <select value={allocPreset} onChange={(e) => setAllocPreset(e.target.value)} className="w-full bg-surface-2 text-ink text-xs rounded px-2.5 py-1.5 border border-subtle">
+                <label className="text-[11px] text-gray-400 block mb-1">Map Preset</label>
+                <select value={allocPreset} onChange={(e) => setAllocPreset(e.target.value)} className="w-full bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700">
                   <option value="warehouse">Warehouse</option>
                   <option value="congested">Congested</option>
-                  <option value="open_floor">Open floor</option>
+                  <option value="open_floor">Open Floor</option>
                 </select>
               </div>
               <div>
-                <label className="text-[11px] text-muted block mb-1">Robots</label>
-                <input type="number" min={2} max={30} value={allocRobots} onChange={(e) => setAllocRobots(Number(e.target.value))} className="w-full bg-surface-2 text-ink text-xs rounded px-2.5 py-1.5 border border-subtle font-mono" />
+                <label className="text-[11px] text-gray-400 block mb-1">Robots</label>
+                <input type="number" min={2} max={30} value={allocRobots} onChange={(e) => setAllocRobots(Number(e.target.value))} className="w-full bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700 font-mono" />
               </div>
               <div>
-                <label className="text-[11px] text-muted block mb-1">Seed</label>
-                <input type="number" value={allocSeed} onChange={(e) => setAllocSeed(Number(e.target.value))} className="w-full bg-surface-2 text-ink text-xs rounded px-2.5 py-1.5 border border-subtle font-mono" />
+                <label className="text-[11px] text-gray-400 block mb-1">Seed</label>
+                <input type="number" value={allocSeed} onChange={(e) => setAllocSeed(Number(e.target.value))} className="w-full bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700 font-mono" />
               </div>
               <button
                 type="button"
                 onClick={handleCompareAllocations}
                 disabled={comparingAlloc || selectedStrategies.length === 0}
-                className="flex items-center justify-center gap-1.5 px-4 py-2 bg-accent hover:bg-blue-500 text-white text-xs font-medium rounded disabled:opacity-50"
+                className="px-4 py-2 bg-accent hover:bg-blue-500 text-white text-xs font-bold rounded-lg disabled:opacity-50"
               >
-                <Play className="w-3.5 h-3.5" />
-                {comparingAlloc ? 'Running benchmark...' : 'Run allocation comparison'}
+                {comparingAlloc ? 'Running Benchmark...' : '⚡ Run Allocation Comparison'}
               </button>
             </div>
           </div>
 
           {allocResults && (
             <div className="space-y-5">
-              <div className="bg-surface border border-subtle rounded overflow-x-auto">
+              <div className="bg-surface border border-surface-2 rounded-xl overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="bg-surface-2 text-muted text-left border-b border-subtle">
+                    <tr className="bg-surface-2 text-gray-400 text-left border-b border-surface-2">
                       <th className="py-2.5 px-3">Strategy</th>
-                      <th className="py-2.5 px-3">Tasks completed</th>
+                      <th className="py-2.5 px-3">Tasks Completed</th>
                       <th className="py-2.5 px-3">Throughput (/100t)</th>
-                      <th className="py-2.5 px-3">Avg fulfilment</th>
-                      <th className="py-2.5 px-3">Wait ticks</th>
+                      <th className="py-2.5 px-3">Avg Fulfilment</th>
+                      <th className="py-2.5 px-3">Wait Ticks</th>
                       <th className="py-2.5 px-3">Distance</th>
                       <th className="py-2.5 px-3">Energy (Wh)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-subtle font-mono">
+                  <tbody className="divide-y divide-surface-2 font-mono">
                     {allocResults.map((r) => (
                       <tr key={r.strategy}>
-                        <td className="py-2 px-3 font-sans font-medium text-ink capitalize">{r.strategy.replace(/_/g, ' ')}</td>
-                        <td className="py-2 px-3 text-success font-semibold">{r.tasks_completed}</td>
-                        <td className="py-2 px-3 text-accent">{r.throughput}</td>
-                        <td className="py-2 px-3 text-ink">{r.avg_completion_time}t</td>
-                        <td className="py-2 px-3 text-warning">{r.total_wait_ticks}</td>
-                        <td className="py-2 px-3 text-muted">{r.total_distance}</td>
-                        <td className="py-2 px-3 text-ink">{r.total_energy_wh}</td>
+                        <td className="py-2 px-3 font-sans font-bold text-white capitalize">{r.strategy.replace(/_/g, ' ')}</td>
+                        <td className="py-2 px-3 text-emerald-400 font-bold">{r.tasks_completed}</td>
+                        <td className="py-2 px-3 text-sky-400">{r.throughput}</td>
+                        <td className="py-2 px-3 text-gray-300">{r.avg_completion_time}t</td>
+                        <td className="py-2 px-3 text-amber-300">{r.total_wait_ticks}</td>
+                        <td className="py-2 px-3 text-gray-300">{r.total_distance}</td>
+                        <td className="py-2 px-3 text-indigo-300">{r.total_energy_wh}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
 
-              <div className="bg-surface border border-subtle rounded p-4">
+              <div className="bg-surface border border-surface-2 rounded-xl p-4">
                 <ResponsiveContainer width="100%" height={260}>
                   <BarChart data={allocResults}>
                     <XAxis dataKey="strategy" tick={{ fill: '#9ca3af', fontSize: 10 }} />

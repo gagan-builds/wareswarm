@@ -8,31 +8,6 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
-import {
-  AlertTriangle,
-  Bug,
-  Download,
-  Hand,
-  HelpCircle,
-  Layers,
-  Maximize2,
-  Minimize2,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
-  Pause,
-  Play,
-  RotateCcw,
-  Route,
-  ServerOff,
-  Settings,
-  SkipBack,
-  SkipForward,
-  Wifi,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
 import { useSimWebSocket } from '../../lib/useSimWebSocket';
 import { api } from '../../lib/api';
 import WarehouseCanvas from '../../components/WarehouseCanvas';
@@ -40,8 +15,8 @@ import WarehouseCanvas from '../../components/WarehouseCanvas';
 const Warehouse3D = dynamic(() => import('../../components/Warehouse3D'), {
   ssr: false,
   loading: () => (
-    <div className="w-full h-full flex items-center justify-center text-xs text-muted font-mono">
-      Initializing 60 FPS 3D warehouse...
+    <div className="w-full h-full flex items-center justify-center text-xs text-gray-400 font-mono">
+      Initializing 60 FPS 3D Warehouse...
     </div>
   ),
 });
@@ -53,10 +28,10 @@ import clsx from 'clsx';
 import type { ManualPickDraft, ScenarioMeta, SimState } from '../../lib/types';
 
 const HEALTH_BADGE: Record<string, { dot: string; label: string; cls: string }> = {
-  healthy: { dot: 'bg-success', label: 'Connected', cls: 'text-success border-success/30 bg-success/10' },
-  checking: { dot: 'bg-warning', label: 'Connecting', cls: 'text-warning border-warning/30 bg-warning/10' },
-  waking: { dot: 'bg-warning', label: 'Waking server', cls: 'text-warning border-warning/30 bg-warning/10' },
-  unreachable: { dot: 'bg-danger', label: 'Server offline', cls: 'text-danger border-danger/30 bg-danger/10' },
+  healthy: { dot: 'bg-emerald-500', label: 'Backend Healthy', cls: 'text-emerald-300 border-emerald-700/60 bg-emerald-950/40' },
+  checking: { dot: 'bg-yellow-400 animate-pulse', label: 'Checking Backend', cls: 'text-yellow-300 border-yellow-700/60 bg-yellow-950/40' },
+  waking: { dot: 'bg-amber-400 animate-pulse', label: 'Waking Server...', cls: 'text-amber-300 border-amber-700/60 bg-amber-950/40' },
+  unreachable: { dot: 'bg-rose-500', label: 'Server Offline', cls: 'text-rose-300 border-rose-700/60 bg-rose-950/40' },
 };
 
 const MAX_REPLAY_FRAMES = 250;
@@ -103,11 +78,9 @@ export default function SimulatorPage() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const canvasBoxRef = useRef<HTMLDivElement | null>(null);
 
-  // Modals & panel visibility
+  // Modals & Inline notices
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showDevSettings, setShowDevSettings] = useState(false);
-  const [leftCollapsed, setLeftCollapsed] = useState(false);
-  const [rightCollapsed, setRightCollapsed] = useState(false);
   const [customApiInput, setCustomApiInput] = useState('');
   const [editWarning, setEditWarning] = useState<string | null>(null);
 
@@ -440,85 +413,86 @@ export default function SimulatorPage() {
 
   const m = activeState?.metrics;
   const healthMeta = isOfflineDemo
-    ? { dot: 'bg-accent', label: 'Offline demo', cls: 'text-accent border-accent/30 bg-accent/10' }
+    ? { dot: 'bg-sky-400', label: 'Offline Demo Preview', cls: 'text-sky-300 border-sky-700/60 bg-sky-950/40' }
     : HEALTH_BADGE[healthStatus] ?? HEALTH_BADGE.checking;
 
   const progressPct = Math.min(95, Math.max(12, Math.round((elapsedWaitSec / 20) * 100)));
 
   return (
-    <div className="min-h-[calc(100vh-3rem)] lg:h-[calc(100vh-3rem)] flex flex-col">
-      {/* Compact Telemetry & Utility Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-surface border-b border-subtle text-xs shrink-0">
+    <div className="min-h-[calc(100vh-4rem)] lg:h-[calc(100vh-4rem)] flex flex-col">
+      {/* Status & Key Metrics Summary Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-surface border-b border-surface-2 text-xs">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className={clsx('inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-medium', healthMeta.cls)}>
-            <span className={clsx('h-1.5 w-1.5 rounded-full', healthMeta.dot)} />
+          {/* Backend Health Indicator */}
+          <div className={clsx('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-medium', healthMeta.cls)}>
+            <span className={clsx('h-2 w-2 rounded-full', healthMeta.dot)} />
             <span>{healthMeta.label}</span>
             {latencyMs !== null && healthStatus === 'healthy' && !isOfflineDemo && (
-              <span className="text-[10px] opacity-80 font-mono">{latencyMs}ms</span>
+              <span className="text-[10px] opacity-75 font-mono">{latencyMs}ms</span>
             )}
             {status !== 'connected' && reconnectAttempt > 0 && !isOfflineDemo && (
-              <span className="text-[10px] opacity-80 font-mono">retry {reconnectAttempt}</span>
+              <span className="text-[10px] opacity-80 font-mono">· retry #{reconnectAttempt}</span>
             )}
           </div>
 
-          <span className="text-muted">
-            Tick <b className="text-ink font-mono">{activeState?.tick ?? 0}</b>
+          <span>
+            Tick: <b className="text-white font-mono">{activeState?.tick ?? 0}</b>
             {replayIndex !== null && (
-              <span className="ml-1.5 px-1.5 py-0.5 rounded-sm bg-accent/15 text-accent border border-accent/30 text-[10px] font-mono">
-                Replay
+              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-700 text-[10px] font-bold">
+                REPLAY
               </span>
             )}
           </span>
 
           <span
             className={clsx(
-              'font-mono px-1.5 py-0.5 rounded-sm text-[11px] border',
+              'font-semibold uppercase px-2 py-0.5 rounded text-[11px]',
               activeState?.coordination === 'swarm'
-                ? 'bg-accent/10 text-accent border-accent/30'
-                : 'bg-danger/10 text-danger border-danger/30'
+                ? 'bg-blue-900/40 text-blue-400 border border-blue-800'
+                : 'bg-red-900/40 text-red-400 border border-red-800'
             )}
           >
-            {activeState?.coordination === 'naive' ? 'Naive' : 'Swarm'}
+            {activeState?.coordination ?? 'SWARM'}
           </span>
 
-          <span className="text-muted text-[11px] font-mono">
-            {activeState?.running ? (activeState.paused ? 'Paused' : 'Running') : 'Stopped'}
+          <span className="font-medium text-gray-300">
+            {activeState?.running ? (activeState.paused ? '⏸ Paused' : '▶ Running') : '⏹ Stopped'}
           </span>
         </div>
 
-        {/* Inline KPI Strip & Actions */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="hidden sm:flex items-center gap-3 bg-surface-2 px-2.5 py-1 rounded border border-subtle text-[11px]">
-            <div>
-              <span className="text-muted">Deliveries </span>
-              <span className="font-mono font-medium text-success">{m?.tasks_completed ?? 0}</span>
+        {/* Highlighted Key Metrics Bar + Utility Triggers */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3 bg-surface-2/80 px-3 py-1 rounded-lg border border-gray-700/60">
+            <div className="flex items-center gap-1">
+              <span className="text-gray-400">Tasks:</span>
+              <span className="font-bold text-emerald-400 font-mono">{m?.tasks_completed ?? 0}</span>
             </div>
-            <div>
-              <span className="text-muted">Collisions </span>
-              <span className={clsx('font-mono font-medium', (m?.collision_count ?? 0) > 0 ? 'text-danger' : 'text-success')}>
+            <div className="flex items-center gap-1">
+              <span className="text-gray-400">Collisions:</span>
+              <span className={clsx('font-bold font-mono', (m?.collision_count ?? 0) > 0 ? 'text-rose-400' : 'text-emerald-400')}>
                 {m?.collision_count ?? 0}
               </span>
             </div>
-            <div>
-              <span className="text-muted">Deadlocks </span>
-              <span className="font-mono font-medium text-warning">
+            <div className="flex items-center gap-1">
+              <span className="text-gray-400">Deadlocks:</span>
+              <span className="font-bold text-amber-400 font-mono">
                 {m?.deadlocks_detected ?? 0}
-                {m && m.deadlocks_resolved > 0 && <span className="text-muted ml-0.5">({m.deadlocks_resolved})</span>}
+                {m && m.deadlocks_resolved > 0 && <span className="text-[10px] text-gray-400 ml-0.5">({m.deadlocks_resolved}✓)</span>}
               </span>
             </div>
-            <div>
-              <span className="text-muted">Dist </span>
-              <span className="font-mono font-medium text-ink">{Math.round(m?.total_distance ?? 0)}</span>
+            <div className="flex items-center gap-1">
+              <span className="text-gray-400">Dist:</span>
+              <span className="font-bold text-blue-400 font-mono">{Math.round(m?.total_distance ?? 0)}</span>
             </div>
           </div>
 
           <button
             type="button"
             onClick={() => setShowScenarios(true)}
-            title="Load one of 15 curated warehouse scenarios"
-            className="px-2.5 py-1 rounded bg-surface-2 hover:bg-gray-700 border border-subtle text-ink font-medium text-xs inline-flex items-center gap-1.5 transition-colors duration-150 whitespace-nowrap"
+            title="Launch one of 15 built-in warehouse scenarios"
+            className="px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-gray-700 border border-gray-700 text-sky-300 font-semibold text-xs flex items-center gap-1 whitespace-nowrap"
           >
-            <Layers className="w-3.5 h-3.5 text-accent" />
+            <span>📚</span>
             <span>Scenarios (15)</span>
           </button>
 
@@ -526,80 +500,67 @@ export default function SimulatorPage() {
             type="button"
             onClick={() => setShowShortcuts(true)}
             title="Keyboard shortcuts (?)"
-            aria-label="Keyboard shortcuts"
-            className="p-1.5 rounded bg-surface-2 hover:bg-gray-700 border border-subtle text-muted hover:text-ink transition-colors duration-150"
+            className="px-2 py-1 rounded-lg bg-surface-2 hover:bg-gray-700 border border-gray-700 text-gray-300 font-bold"
           >
-            <HelpCircle className="w-3.5 h-3.5" />
+            ?
           </button>
 
           <button
             type="button"
             onClick={() => setShowDevSettings(true)}
-            title="Backend connection settings"
-            aria-label="Backend connection settings"
-            className="p-1.5 rounded bg-surface-2 hover:bg-gray-700 border border-subtle text-muted hover:text-ink transition-colors duration-150"
+            title="Connection & Developer Settings"
+            className="px-2 py-1 rounded-lg bg-surface-2 hover:bg-gray-700 border border-gray-700 text-gray-300"
           >
-            <Settings className="w-3.5 h-3.5" />
+            ⚙
           </button>
         </div>
       </div>
 
-      {/* Three-Panel Industrial Workspace */}
+      {/* Main layout (stacks vertically on mobile, 3 columns on desktop) */}
       <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden gap-2 p-2">
-        {/* Left Control Panel */}
-        {!leftCollapsed && (
-          <div className="w-full lg:w-64 shrink-0 lg:h-full">
-            <ControlPanel
-              running={state?.running ?? false}
-              paused={state?.paused ?? false}
-              onStart={handleStart}
-              onPause={handlePause}
-              onResume={handleResume}
-              onStep={handleStep}
-              onReset={handleReset}
-              clickMode={clickMode}
-              setClickMode={setClickMode}
-              state={activeState}
-              selectedRobotId={selectedRobotId}
-              setSelectedRobotId={handleSelectRobotFromCanvas}
-              onManualAssign={handleManualAssign}
-              onSetPriority={handleSetPriority}
-              manualDraft={manualDraft}
-              setManualDraft={setManualDraft}
-            />
-          </div>
-        )}
+        {/* Left: control panel */}
+        <div className="w-full lg:w-64 shrink-0 lg:h-full">
+          <ControlPanel
+            running={state?.running ?? false}
+            paused={state?.paused ?? false}
+            onStart={handleStart}
+            onPause={handlePause}
+            onResume={handleResume}
+            onStep={handleStep}
+            onReset={handleReset}
+            clickMode={clickMode}
+            setClickMode={setClickMode}
+            state={activeState}
+            selectedRobotId={selectedRobotId}
+            setSelectedRobotId={handleSelectRobotFromCanvas}
+            onManualAssign={handleManualAssign}
+            onSetPriority={handleSetPriority}
+            manualDraft={manualDraft}
+            setManualDraft={setManualDraft}
+          />
+        </div>
 
-        {/* Center Interactive Viewport + Bottom Replay Timeline */}
+        {/* Centre: canvas + zoom/pan toolbar + replay timeline */}
         <div
           ref={canvasBoxRef}
-          className="flex-1 min-h-[380px] lg:min-h-0 bg-surface rounded overflow-hidden border border-subtle relative flex flex-col"
+          className="flex-1 min-h-[380px] lg:min-h-0 bg-surface rounded-xl overflow-hidden border border-surface-2 relative flex flex-col"
         >
-          {/* Segmented Viewport Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-surface-2 border-b border-subtle text-[11px] z-10">
+          {/* Floating Canvas Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-surface-2/70 border-b border-gray-800 text-[11px] z-10">
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setLeftCollapsed((c) => !c)}
-                title={leftCollapsed ? 'Show control panel' : 'Hide control panel'}
-                aria-label="Toggle left panel"
-                className="hidden lg:inline-flex p-1 rounded bg-surface hover:bg-surface-2 border border-subtle text-muted hover:text-ink transition-colors duration-150"
-              >
-                {leftCollapsed ? <PanelLeftOpen className="w-3.5 h-3.5" /> : <PanelLeftClose className="w-3.5 h-3.5" />}
-              </button>
-
-              <div className="inline-flex rounded bg-surface border border-subtle p-0.5">
+              {/* 2D / 3D Switch */}
+              <div className="inline-flex rounded bg-surface border border-gray-700 p-0.5 mr-1">
                 <button
                   type="button"
                   onClick={() => setViewMode('2d')}
-                  className={clsx('px-2 py-0.5 rounded-sm font-medium transition-colors duration-150', viewMode === '2d' ? 'bg-accent text-white' : 'text-muted hover:text-ink')}
+                  className={clsx('px-2 py-0.5 rounded font-bold', viewMode === '2d' ? 'bg-accent text-white' : 'text-gray-400 hover:text-white')}
                 >
                   2D
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode('3d')}
-                  className={clsx('px-2 py-0.5 rounded-sm font-medium transition-colors duration-150', viewMode === '3d' ? 'bg-accent text-white' : 'text-muted hover:text-ink')}
+                  className={clsx('px-2 py-0.5 rounded font-bold', viewMode === '3d' ? 'bg-indigo-600 text-white' : 'text-gray-400 hover:text-white')}
                 >
                   3D
                 </button>
@@ -607,58 +568,53 @@ export default function SimulatorPage() {
 
               {viewMode === '2d' && (
                 <>
-                  <div className="inline-flex items-center rounded bg-surface border border-subtle divide-x divide-subtle">
-                    <button
-                      type="button"
-                      onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))))}
-                      className="p-1 hover:bg-surface-2 text-muted hover:text-ink transition-colors duration-150"
-                      title="Zoom out (-)"
-                      aria-label="Zoom out"
-                    >
-                      <ZoomOut className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setZoom(1);
-                        setPan({ x: 0, y: 0 });
-                      }}
-                      className="px-2 py-0.5 hover:bg-surface-2 text-ink font-mono text-[11px]"
-                      title="Reset zoom and pan"
-                    >
-                      {Math.round(zoom * 100)}%
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))))}
-                      className="p-1 hover:bg-surface-2 text-muted hover:text-ink transition-colors duration-150"
-                      title="Zoom in (+)"
-                      aria-label="Zoom in"
-                    >
-                      <ZoomIn className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
+                  <button
+                    type="button"
+                    onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))))}
+                    className="px-2 py-0.5 rounded bg-surface hover:bg-gray-700 border border-gray-700 text-gray-200 font-bold"
+                    title="Zoom Out (-)"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setZoom(1);
+                      setPan({ x: 0, y: 0 });
+                    }}
+                    className="px-2 py-0.5 rounded bg-surface hover:bg-gray-700 border border-gray-700 text-gray-300 font-mono"
+                    title="Reset Zoom & Pan"
+                  >
+                    {Math.round(zoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))))}
+                    className="px-2 py-0.5 rounded bg-surface hover:bg-gray-700 border border-gray-700 text-gray-200 font-bold"
+                    title="Zoom In (+)"
+                  >
+                    +
+                  </button>
                   <button
                     type="button"
                     onClick={() => setPanMode((p) => !p)}
                     className={clsx(
-                      'px-2 py-1 rounded border font-medium inline-flex items-center gap-1 transition-colors duration-150',
+                      'px-2 py-0.5 rounded border font-semibold transition-colors',
                       panMode
-                        ? 'bg-accent text-white border-accent'
-                        : 'bg-surface text-muted hover:text-ink border-subtle'
+                        ? 'bg-accent text-white border-blue-400'
+                        : 'bg-surface text-gray-300 border-gray-700 hover:bg-gray-700'
                     )}
-                    title="Drag to pan canvas (or Shift + Drag)"
+                    title="Drag to pan canvas (or hold Shift + drag)"
                   >
-                    <Hand className="w-3 h-3" />
-                    <span>Pan</span>
+                    ✋ Pan
                   </button>
 
+                  {/* Congestion Heatmap Controls */}
                   <select
                     value={heatmapMode}
                     onChange={(e) => setHeatmapMode(e.target.value as any)}
-                    className="bg-surface text-ink rounded px-2 py-1 border border-subtle text-[11px]"
-                    title="Congestion heatmap overlay"
+                    className="ml-1 bg-surface text-gray-200 rounded px-2 py-0.5 border border-gray-700 text-[11px]"
+                    title="Congestion Heatmap Overlay"
                   >
                     <option value="none">Heatmap: Off</option>
                     <option value="movement">Heat: Movement</option>
@@ -675,8 +631,8 @@ export default function SimulatorPage() {
                       step={0.1}
                       value={heatmapOpacity}
                       onChange={(e) => setHeatmapOpacity(Number(e.target.value))}
-                      className="w-16 accent-accent cursor-pointer"
-                      title="Heatmap opacity"
+                      className="w-16 accent-amber-500 cursor-pointer"
+                      title="Heatmap Opacity"
                     />
                   )}
 
@@ -684,56 +640,44 @@ export default function SimulatorPage() {
                     type="button"
                     onClick={() => setShowTrail((t) => !t)}
                     className={clsx(
-                      'px-2 py-1 rounded border font-medium inline-flex items-center gap-1 transition-colors duration-150',
+                      'px-2 py-0.5 rounded border font-semibold transition-colors',
                       showTrail
-                        ? 'bg-success/15 text-success border-success/40'
-                        : 'bg-surface text-muted hover:text-ink border-subtle'
+                        ? 'bg-emerald-600/90 text-white border-emerald-400'
+                        : 'bg-surface text-gray-300 border-gray-700 hover:bg-gray-700'
                     )}
-                    title="Toggle completed path trail overlay"
+                    title="Toggle completed robot path trail overlay"
                   >
-                    <Route className="w-3 h-3" />
-                    <span>Trails</span>
+                    👣 Trails
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setShowDebugger((d) => !d)}
                     className={clsx(
-                      'px-2 py-1 rounded border font-medium inline-flex items-center gap-1 transition-colors duration-150',
+                      'px-2 py-0.5 rounded border font-semibold transition-colors',
                       showDebugger
-                        ? 'bg-accent text-white border-accent'
-                        : 'bg-surface text-muted hover:text-ink border-subtle'
+                        ? 'bg-purple-600 text-white border-purple-400'
+                        : 'bg-surface text-gray-300 border-gray-700 hover:bg-gray-700'
                     )}
-                    title="Visualize Space-Time reservations and wait-for edges"
+                    title="Visualize Space-Time reservations & wait-for conflict edges"
                   >
-                    <Bug className="w-3 h-3" />
-                    <span>Debugger</span>
+                    🔬 Debugger
                   </button>
                 </>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               {editWarning && (
-                <span className="text-warning font-medium">{editWarning}</span>
+                <span className="text-amber-400 font-semibold animate-pulse">{editWarning}</span>
               )}
               <button
                 type="button"
                 onClick={toggleFullscreen}
-                className="px-2 py-1 rounded bg-surface hover:bg-surface-2 border border-subtle text-ink font-medium inline-flex items-center gap-1 transition-colors duration-150"
-                title="Toggle fullscreen (F)"
+                className="px-2 py-0.5 rounded bg-surface hover:bg-gray-700 border border-gray-700 text-gray-200 font-semibold"
+                title="Toggle Fullscreen (F)"
               >
-                {isFullscreen ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-                <span>{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setRightCollapsed((c) => !c)}
-                title={rightCollapsed ? 'Show telemetry panel' : 'Hide telemetry panel'}
-                aria-label="Toggle right panel"
-                className="hidden lg:inline-flex p-1 rounded bg-surface hover:bg-surface-2 border border-subtle text-muted hover:text-ink transition-colors duration-150"
-              >
-                {rightCollapsed ? <PanelRightOpen className="w-3.5 h-3.5" /> : <PanelRightClose className="w-3.5 h-3.5" />}
+                {isFullscreen ? '⤢ Exit Fullscreen' : '⛶ Fullscreen'}
               </button>
             </div>
           </div>
@@ -741,64 +685,63 @@ export default function SimulatorPage() {
           {/* Canvas Area */}
           <div className="flex-1 relative overflow-hidden">
             {!activeState && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center z-20 bg-surface">
-                <div className="w-10 h-10 rounded border border-subtle bg-surface-2 flex items-center justify-center text-accent mb-3">
-                  {healthStatus === 'unreachable' ? <ServerOff className="w-5 h-5 text-danger" /> : <Wifi className="w-5 h-5" />}
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center z-20 bg-surface/95 backdrop-blur">
+                <div className="w-12 h-12 rounded-2xl bg-blue-950/70 border border-blue-700/60 flex items-center justify-center text-2xl mb-3">
+                  {healthStatus === 'unreachable' ? '🛰️' : '⚡'}
                 </div>
-                <h3 className="text-base font-medium text-ink mb-1">
+                <h3 className="text-lg font-bold text-white mb-1.5">
                   {healthStatus === 'unreachable'
-                    ? 'Simulation server unavailable'
-                    : 'Connecting to simulation engine...'}
+                    ? 'Simulation Server Currently Unavailable'
+                    : 'Waking Up Simulation Engine...'}
                 </h3>
-                <p className="text-xs text-muted max-w-md mb-4 leading-relaxed">
+                <p className="text-xs text-gray-400 max-w-md mb-4 leading-relaxed">
                   {healthStatus === 'unreachable'
-                    ? 'Background reconnection is active. Retry connection or load the local demo preview.'
-                    : `Establishing backend telemetry link${elapsedWaitSec > 3 ? ` (${elapsedWaitSec}s)` : ''}...`}
+                    ? 'Auto-reconnection is running in the background. You can retry immediately or launch the interactive offline demo preview.'
+                    : `Connecting automatically to the WareSwarm simulation backend${elapsedWaitSec > 3 ? ` (cold start: ${elapsedWaitSec}s)` : ''}...`}
                 </p>
 
-                <div className="w-full max-w-xs h-1.5 bg-surface-2 rounded-sm overflow-hidden border border-subtle mb-4">
+                {/* Startup Progress Bar */}
+                <div className="w-full max-w-xs h-2 bg-surface-2 rounded-full overflow-hidden border border-gray-700 mb-4">
                   <div
                     className={clsx(
-                      'h-full transition-all duration-300',
-                      healthStatus === 'unreachable' ? 'bg-danger' : 'bg-accent'
+                      'h-full transition-all duration-500 rounded-full',
+                      healthStatus === 'unreachable' ? 'bg-rose-500' : 'bg-gradient-to-r from-blue-500 to-emerald-400'
                     )}
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
                   <button
                     type="button"
                     onClick={retryNow}
-                    className="px-3.5 py-1.5 bg-accent hover:opacity-90 text-white text-xs font-medium rounded transition-opacity duration-150 inline-flex items-center gap-1.5"
+                    className="px-4 py-2 bg-accent hover:bg-blue-500 text-white text-xs font-bold rounded-lg transition-colors"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Retry connection</span>
+                    ↻ Retry Connection
                   </button>
                   <button
                     type="button"
                     onClick={loadOfflineDemo}
-                    className="px-3.5 py-1.5 bg-surface-2 hover:bg-gray-700 border border-subtle text-ink text-xs font-medium rounded transition-colors duration-150 inline-flex items-center gap-1.5"
+                    className="px-4 py-2 bg-surface-2 hover:bg-gray-700 border border-gray-600 text-gray-200 text-xs font-semibold rounded-lg transition-colors"
                   >
-                    <Play className="w-3.5 h-3.5" />
-                    <span>Load offline preview</span>
+                    ▶ Load Offline Demo Preview
                   </button>
                 </div>
               </div>
             )}
 
             {activeScenario && (
-              <div className="px-3 py-1.5 bg-surface-2 border-b border-subtle flex flex-wrap items-center justify-between gap-2 text-xs z-10">
+              <div className="px-3 py-1 bg-surface-2/90 border-b border-gray-700/70 flex flex-wrap items-center justify-between gap-2 text-[11px] z-10">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-1.5 py-0.5 rounded-sm bg-accent/15 border border-accent/30 text-accent font-medium text-[11px]">
+                  <span className="px-1.5 py-0.5 rounded bg-sky-950 border border-sky-500/40 text-sky-300 font-bold text-[10px]">
                     {activeScenario.title}
                   </span>
-                  <span className="text-muted text-[11px]">{activeScenario.learning_objective}</span>
+                  <span className="text-gray-300">{activeScenario.learning_objective}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveScenario(null)}
-                  className="text-muted hover:text-ink text-[11px]"
+                  className="text-gray-400 hover:text-white text-[10px] font-semibold"
                 >
                   Dismiss
                 </button>
@@ -806,43 +749,44 @@ export default function SimulatorPage() {
             )}
 
             {viewMode === '2d' && showDebugger && activeState?.debug_overlay && (
-              <div className="px-3 py-1 bg-surface-2 border-b border-subtle flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono z-10">
-                <div className="flex flex-wrap items-center gap-4 text-ink">
-                  <span className="text-accent font-medium">Algorithm debugger</span>
+              <div className="px-3 py-1 bg-purple-950/60 border-b border-purple-500/40 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono z-10">
+                <div className="flex flex-wrap items-center gap-3 text-gray-200">
+                  <span className="text-purple-300 font-bold">🔬 ALGORITHM DEBUGGER</span>
                   <span>
-                    Reservations (t..t+3): <strong>{activeState.debug_overlay.reservations.length}</strong>
+                    Space-Time Reservations (t..t+3):{' '}
+                    <strong className="text-cyan-300">{activeState.debug_overlay.reservations.length}</strong>
                   </span>
                   <span>
-                    Wait edges:{' '}
-                    <strong className={activeState.debug_overlay.wait_edges.length > 0 ? 'text-danger' : 'text-success'}>
+                    Wait-For Edges:{' '}
+                    <strong className={activeState.debug_overlay.wait_edges.length > 0 ? 'text-rose-400' : 'text-emerald-400'}>
                       {activeState.debug_overlay.wait_edges.length}
                     </strong>
                   </span>
                   <span>
-                    Expanded nodes: <strong>{activeState.debug_overlay.expanded_nodes}</strong>
+                    Tick Expanded Nodes: <strong className="text-amber-300">{activeState.debug_overlay.expanded_nodes}</strong>
                   </span>
                 </div>
                 {activeState.bottleneck_insights && activeState.bottleneck_insights.length > 0 && (
-                  <span className="text-warning">
-                    Hotspot: ({activeState.bottleneck_insights[0].row},{activeState.bottleneck_insights[0].col}) [{activeState.bottleneck_insights[0].wait_ticks}t]
+                  <span className="text-amber-300">
+                    Hotspot: ({activeState.bottleneck_insights[0].row},{activeState.bottleneck_insights[0].col}) [{activeState.bottleneck_insights[0].wait_ticks}t wait]
                   </span>
                 )}
               </div>
             )}
 
             {viewMode === '2d' && clickMode === 'assign_robot' && !isOfflineDemo && (
-              <div className="px-3 py-1.5 bg-surface-2 border-b border-accent/40 flex flex-wrap items-center justify-between gap-2 text-xs z-10">
+              <div className="px-3 py-1.5 bg-indigo-950/85 border-b border-indigo-500/40 flex flex-wrap items-center justify-between gap-2 text-[11px] z-10">
                 <div className="flex items-center gap-2">
                   <span className={clsx(
-                    'px-1.5 py-0.5 rounded-sm font-mono font-medium text-[10px]',
-                    manualDraft.step === 'pickup' ? 'bg-warning text-white' : 'bg-success text-white'
+                    'px-1.5 py-0.5 rounded font-bold text-[10px]',
+                    manualDraft.step === 'pickup' ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'
                   )}>
-                    {manualDraft.step === 'pickup' ? 'Step 1/2' : 'Step 2/2'}
+                    {manualDraft.step === 'pickup' ? 'STEP 1/2' : 'STEP 2/2'}
                   </span>
-                  <span className="text-ink text-[11px]">
+                  <span className="text-gray-200 font-medium">
                     {manualDraft.step === 'pickup'
-                      ? `Assigning R${selectedRobotId ?? activeState?.robots?.[0]?.id ?? 0}: Click Picking Station (P) or aisle cell`
-                      : `Pickup (${manualDraft.pickup?.[0]}, ${manualDraft.pickup?.[1]}) locked — click Destination (D) cell`}
+                      ? `Assigning R${selectedRobotId ?? activeState?.robots?.[0]?.id ?? 0}: Click a Picking Station (P) or cell on the warehouse grid to pick up object`
+                      : `Pickup set at (${manualDraft.pickup?.[0]}, ${manualDraft.pickup?.[1]}) for R${selectedRobotId ?? activeState?.robots?.[0]?.id ?? 0} — Now click Destination (D) cell on the grid`}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -850,9 +794,9 @@ export default function SimulatorPage() {
                     <button
                       type="button"
                       onClick={() => setManualDraft({ pickup: null, dest: null, step: 'pickup' })}
-                      className="px-2 py-0.5 rounded-sm bg-surface border border-subtle hover:bg-surface-2 text-ink text-[11px] font-medium"
+                      className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200 font-semibold"
                     >
-                      Reset pick
+                      ↺ Reset Pick
                     </button>
                   )}
                   <button
@@ -861,7 +805,7 @@ export default function SimulatorPage() {
                       setManualDraft({ pickup: null, dest: null, step: 'pickup' });
                       setClickMode('none');
                     }}
-                    className="px-2 py-0.5 rounded-sm bg-surface border border-subtle hover:bg-surface-2 text-ink text-[11px] font-medium"
+                    className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200 font-semibold"
                   >
                     Done
                   </button>
@@ -898,10 +842,12 @@ export default function SimulatorPage() {
             )}
           </div>
 
-          {/* Bottom Timeline Playback & Replay Bar */}
+          {/* Replay Timeline Bar (when snapshots are recorded & simulation is paused/stopped) */}
           {replayFrames.length > 1 && (!state?.running || state?.paused) && (
-            <div className="px-3 py-1.5 bg-surface-2 border-t border-subtle flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-medium text-muted text-[11px]">Timeline</span>
+            <div className="px-3 py-1.5 bg-surface-2/80 border-t border-gray-800 flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="font-bold text-gray-300 uppercase tracking-wider text-[10px]">
+                Replay
+              </span>
               <button
                 type="button"
                 onClick={() => {
@@ -910,11 +856,10 @@ export default function SimulatorPage() {
                     idx === null ? Math.max(0, replayFrames.length - 2) : Math.max(0, idx - 1)
                   );
                 }}
-                className="p-1 rounded bg-surface border border-subtle hover:bg-surface-2 text-ink"
-                title="Previous recorded tick (←)"
-                aria-label="Previous recorded tick"
+                className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200"
+                title="Previous Recorded Tick (←)"
               >
-                <SkipBack className="w-3.5 h-3.5" />
+                ⏮
               </button>
               <button
                 type="button"
@@ -922,10 +867,9 @@ export default function SimulatorPage() {
                   if (replayIndex === null) setReplayIndex(0);
                   setReplayPlaying((p) => !p);
                 }}
-                className="p-1 rounded bg-surface border border-subtle hover:bg-surface-2 text-ink"
-                aria-label="Play or pause replay"
+                className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200 font-semibold"
               >
-                {replayPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                {replayPlaying ? '⏸' : '▶'}
               </button>
               <button
                 type="button"
@@ -937,17 +881,16 @@ export default function SimulatorPage() {
                     return idx + 1;
                   });
                 }}
-                className="p-1 rounded bg-surface border border-subtle hover:bg-surface-2 text-ink"
-                title="Next recorded tick (→)"
-                aria-label="Next recorded tick"
+                className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200"
+                title="Next Recorded Tick (→)"
               >
-                <SkipForward className="w-3.5 h-3.5" />
+                ⏭
               </button>
               <select
                 value={replaySpeed}
                 onChange={(e) => setReplaySpeed(Number(e.target.value))}
-                className="bg-surface border border-subtle rounded px-1.5 py-0.5 text-[11px] text-ink font-mono"
-                title="Replay speed"
+                className="bg-surface border border-gray-700 rounded px-1.5 py-0.5 text-[10px] text-gray-200"
+                title="Playback Speed"
               >
                 <option value={0.5}>0.5x</option>
                 <option value={1}>1x</option>
@@ -962,7 +905,7 @@ export default function SimulatorPage() {
                   setReplayPlaying(false);
                   setReplayIndex(Number(e.target.value));
                 }}
-                className="flex-1 min-w-[100px] accent-accent cursor-pointer"
+                className="flex-1 min-w-[100px] accent-purple-500 cursor-pointer"
               />
               <button
                 type="button"
@@ -973,11 +916,10 @@ export default function SimulatorPage() {
                     setReplayIndex(idx);
                   }
                 }}
-                className="px-2 py-0.5 rounded bg-danger/10 border border-danger/30 text-danger text-[11px] font-medium inline-flex items-center gap-1"
-                title="Jump to first recorded alert"
+                className="px-2 py-0.5 rounded bg-rose-950/60 border border-rose-800 text-rose-300 text-[10px] font-semibold"
+                title="Jump to first recorded collision or deadlock"
               >
-                <AlertTriangle className="w-3 h-3" />
-                <span>Jump alert</span>
+                ⚠ Alert
               </button>
               <button
                 type="button"
@@ -990,13 +932,12 @@ export default function SimulatorPage() {
                   a.click();
                   URL.revokeObjectURL(url);
                 }}
-                className="px-2 py-0.5 rounded bg-surface border border-subtle hover:bg-surface-2 text-ink text-[11px] inline-flex items-center gap-1"
-                title="Export recording JSON"
+                className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200 text-[10px]"
+                title="Export Simulation Recording JSON"
               >
-                <Download className="w-3 h-3" />
-                <span>Export</span>
+                ↓ Export
               </button>
-              <span className="font-mono text-muted text-[11px]">
+              <span className="font-mono text-gray-400">
                 T{activeState?.tick ?? 0} ({(replayIndex ?? replayFrames.length - 1) + 1}/{replayFrames.length})
               </span>
               {replayIndex !== null && (
@@ -1006,7 +947,7 @@ export default function SimulatorPage() {
                     setReplayPlaying(false);
                     setReplayIndex(null);
                   }}
-                  className="px-2 py-0.5 rounded bg-accent text-white text-[11px] font-medium"
+                  className="px-2 py-0.5 rounded bg-purple-600 hover:bg-purple-500 text-white font-bold"
                 >
                   Live
                 </button>
@@ -1015,103 +956,101 @@ export default function SimulatorPage() {
           )}
         </div>
 
-        {/* Right Telemetry Panel */}
-        {!rightCollapsed && (
-          <div className="w-full lg:w-72 shrink-0 flex flex-col gap-2 lg:h-full">
-            <div className="flex-1 bg-surface border border-subtle rounded p-3 overflow-y-auto flex flex-col">
-              <div className="grid grid-cols-2 gap-1 bg-surface-2 p-0.5 rounded mb-3 border border-subtle">
-                <button
-                  type="button"
-                  onClick={() => setRightTab('metrics')}
-                  className={clsx(
-                    'py-1 rounded-sm text-xs font-medium transition-colors duration-150',
-                    rightTab === 'metrics' ? 'bg-accent text-white' : 'text-muted hover:text-ink'
-                  )}
-                >
-                  Fleet metrics
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRightTab('inspector')}
-                  className={clsx(
-                    'py-1 rounded-sm text-xs font-medium transition-colors duration-150',
-                    rightTab === 'inspector' ? 'bg-accent text-white' : 'text-muted hover:text-ink'
-                  )}
-                >
-                  Robot inspector
-                </button>
-              </div>
-
-              {rightTab === 'metrics' ? (
-                <MetricsPanel metrics={activeState?.metrics ?? null} />
-              ) : (
-                <RobotInspector
-                  robots={activeState?.robots ?? []}
-                  selectedRobotId={selectedRobotId}
-                  onSelectRobot={(id) => setSelectedRobotId(id)}
-                  plannerName={activeState?.config?.planner}
-                />
-              )}
+        {/* Right: Tabbed Metrics / Robot Inspector + Event Feed */}
+        <div className="w-full lg:w-72 shrink-0 flex flex-col gap-2 lg:h-full">
+          <div className="flex-1 bg-surface border border-surface-2 rounded-xl p-3 overflow-y-auto flex flex-col">
+            <div className="grid grid-cols-2 gap-1 bg-surface-2 p-1 rounded-lg mb-3 border border-gray-800">
+              <button
+                type="button"
+                onClick={() => setRightTab('metrics')}
+                className={clsx(
+                  'py-1 rounded text-xs font-bold transition-colors',
+                  rightTab === 'metrics' ? 'bg-accent text-white' : 'text-gray-400 hover:text-white'
+                )}
+              >
+                Key Metrics
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab('inspector')}
+                className={clsx(
+                  'py-1 rounded text-xs font-bold transition-colors',
+                  rightTab === 'inspector' ? 'bg-sky-600 text-white' : 'text-gray-400 hover:text-white'
+                )}
+              >
+                Robot Inspector
+              </button>
             </div>
 
-            <div className="h-48 lg:h-44">
-              <EventFeed events={activeState?.events ?? []} />
-            </div>
+            {rightTab === 'metrics' ? (
+              <MetricsPanel metrics={activeState?.metrics ?? null} />
+            ) : (
+              <RobotInspector
+                robots={activeState?.robots ?? []}
+                selectedRobotId={selectedRobotId}
+                onSelectRobot={(id) => setSelectedRobotId(id)}
+                plannerName={activeState?.config?.planner}
+              />
+            )}
           </div>
-        )}
+
+          <div className="h-48 lg:h-44">
+            <EventFeed events={activeState?.events ?? []} />
+          </div>
+        </div>
       </div>
 
       {/* 15-Scenario Library Modal */}
       {showScenarios && (
         <div
-          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setShowScenarios(false)}
         >
           <div
-            className="bg-surface border border-subtle rounded-lg max-w-4xl w-full max-h-[85vh] flex flex-col shadow-xl overflow-hidden"
+            className="bg-surface border border-surface-2 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-subtle flex items-center justify-between">
+            <div className="px-5 py-3.5 border-b border-surface-2 flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-medium text-ink">Simulation scenario library (15 presets)</h3>
-                <p className="text-xs text-muted">
-                  Deterministic warehouse configurations, fleet densities, fault injections, and objectives.
+                <h3 className="text-sm font-bold text-white">Simulation Scenario Library (15 Industrial Scenarios)</h3>
+                <p className="text-[11px] text-gray-400">
+                  1-click deterministic presets with tuned maps, fault injections, and learning objectives.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowScenarios(false)}
-                className="text-muted hover:text-ink text-sm px-2 py-1"
+                className="text-gray-400 hover:text-white text-sm px-2 py-1"
               >
-                Close
+                ✕
               </button>
             </div>
             <div className="p-4 overflow-y-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
               {scenarios.map((sc) => (
                 <div
                   key={sc.id}
-                  className="bg-surface-2/50 border border-subtle rounded p-3 flex flex-col justify-between gap-2.5"
+                  className="bg-surface-2/60 border border-gray-700/70 rounded-xl p-3 flex flex-col justify-between gap-2.5"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-ink leading-tight">{sc.title}</span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-sm bg-surface border border-subtle text-accent shrink-0">
+                      <span className="font-bold text-white leading-tight">{sc.title}</span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface border border-gray-700 text-sky-300 shrink-0">
                         {sc.difficulty}
                       </span>
                     </div>
-                    <div className="text-[11px] text-muted font-mono">
+                    <div className="text-[10px] text-gray-400 font-mono">
                       {sc.grid_width}×{sc.grid_height} · {sc.num_robots} AGVs · {sc.allocation}
                     </div>
-                    <p className="text-xs text-muted leading-snug">{sc.expected_behavior}</p>
-                    <p className="text-[11px] text-ink/90 leading-snug">Objective: {sc.learning_objective}</p>
+                    <p className="text-[11px] text-gray-300 leading-snug">{sc.expected_behavior}</p>
+                    <p className="text-[10px] text-amber-300/90 leading-snug">Objective: {sc.learning_objective}</p>
                   </div>
                   <button
                     type="button"
                     disabled={loadingScenarioId === sc.id}
                     onClick={() => handleLoadScenario(sc.id)}
-                    className="w-full py-1.5 rounded bg-accent hover:opacity-90 text-white font-medium text-xs transition-opacity duration-150 disabled:opacity-50"
+                    className="w-full py-1.5 rounded-lg bg-accent hover:bg-blue-500 text-white font-bold text-[11px] transition-colors disabled:opacity-50"
                   >
-                    {loadingScenarioId === sc.id ? 'Loading...' : 'Load scenario'}
+                    {loadingScenarioId === sc.id ? 'Loading...' : '▶ Load Scenario'}
                   </button>
                 </div>
               ))}
@@ -1122,27 +1061,26 @@ export default function SimulatorPage() {
 
       {/* Keyboard Shortcuts Modal */}
       {showShortcuts && (
-        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4" onClick={() => setShowShortcuts(false)}>
-          <div className="bg-surface border border-subtle rounded-lg max-w-sm w-full p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowShortcuts(false)}>
+          <div className="bg-surface border border-surface-2 rounded-2xl max-w-sm w-full p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-medium text-ink">Keyboard shortcuts</h3>
-              <button onClick={() => setShowShortcuts(false)} className="text-muted hover:text-ink text-xs">Close</button>
+              <h3 className="text-sm font-bold text-white">Keyboard Shortcuts</h3>
+              <button onClick={() => setShowShortcuts(false)} className="text-gray-400 hover:text-white text-sm">✕</button>
             </div>
             <div className="space-y-2 text-xs">
               {[
-                ['Space', 'Start / pause / resume simulation'],
+                ['Space', 'Start / Pause / Resume simulation'],
                 ['N', 'Step forward 1 tick (when paused)'],
-                ['R', 'Stop and reset simulation to tick 0'],
-                ['F', 'Toggle viewport fullscreen'],
+                ['R', 'Stop & Reset simulation to tick 0'],
+                ['F', 'Toggle canvas Fullscreen'],
                 ['+ / -', 'Zoom canvas in / out'],
                 ['Shift + Drag', 'Pan warehouse floor'],
-                ['Esc', 'Reset grid pick draft'],
                 ['← / →', 'Scrub replay timeline when paused'],
-                ['?', 'Toggle shortcuts dialog'],
+                ['?', 'Toggle this shortcuts panel'],
               ].map(([k, desc]) => (
-                <div key={k} className="flex items-center justify-between border-b border-subtle pb-1.5">
-                  <kbd className="px-1.5 py-0.5 rounded-sm bg-surface-2 border border-subtle font-mono text-[11px] text-accent">{k}</kbd>
-                  <span className="text-muted text-right">{desc}</span>
+                <div key={k} className="flex items-center justify-between border-b border-gray-800 pb-1.5">
+                  <kbd className="px-2 py-0.5 rounded bg-surface-2 border border-gray-700 font-mono text-[11px] text-accent">{k}</kbd>
+                  <span className="text-gray-300 text-right">{desc}</span>
                 </div>
               ))}
             </div>
@@ -1150,24 +1088,24 @@ export default function SimulatorPage() {
         </div>
       )}
 
-      {/* Developer Connection Settings Modal */}
+      {/* Developer Connection Settings Modal (Hidden from main workflow) */}
       {showDevSettings && (
-        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4" onClick={() => setShowDevSettings(false)}>
-          <div className="bg-surface border border-subtle rounded-lg max-w-md w-full p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-medium text-ink">Backend connection override</h3>
-              <button onClick={() => setShowDevSettings(false)} className="text-muted hover:text-ink text-xs">Close</button>
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowDevSettings(false)}>
+          <div className="bg-surface border border-surface-2 rounded-2xl max-w-md w-full p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-white">Developer Backend Settings</h3>
+              <button onClick={() => setShowDevSettings(false)} className="text-gray-400 hover:text-white text-sm">✕</button>
             </div>
-            <p className="text-xs text-muted mb-3">
-              Leave blank to use automatic backend resolution. Set a custom base URL only when pointing to an alternate FastAPI server.
+            <p className="text-xs text-gray-400 mb-3">
+              WareSwarm connects automatically to the deployed backend. Override below only if pointing to a custom or local FastAPI instance.
             </p>
             <form onSubmit={handleSetCustomApi} className="space-y-3">
               <input
                 type="url"
-                placeholder="Default (automatic)"
+                placeholder="Default (leave blank for automatic)"
                 value={customApiInput}
                 onChange={(e) => setCustomApiInput(e.target.value)}
-                className="w-full bg-surface-2 border border-subtle rounded px-3 py-1.5 text-xs text-ink font-mono focus:outline-none focus:border-accent"
+                className="w-full bg-surface-2 border border-gray-700 rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-accent"
               />
               <div className="flex items-center justify-end gap-2">
                 <button
@@ -1178,15 +1116,15 @@ export default function SimulatorPage() {
                     setShowDevSettings(false);
                     window.location.reload();
                   }}
-                  className="px-3 py-1.5 rounded bg-surface-2 hover:bg-gray-700 border border-subtle text-xs text-ink font-medium"
+                  className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-gray-700 text-xs text-gray-300 font-semibold"
                 >
-                  Use default
+                  Use Default
                 </button>
                 <button
                   type="submit"
-                  className="px-3.5 py-1.5 rounded bg-accent hover:opacity-90 text-xs text-white font-medium"
+                  className="px-4 py-1.5 rounded-lg bg-accent hover:bg-blue-500 text-xs text-white font-bold"
                 >
-                  Save &amp; reconnect
+                  Save & Reconnect
                 </button>
               </div>
             </form>

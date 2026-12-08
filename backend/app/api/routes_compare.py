@@ -34,6 +34,10 @@ from app.db.models import SimRun
 from app.core.simulator import Simulator, SimConfig
 from app.planning.astar import astar
 from app.planning.dijkstra import dijkstra
+from app.planning.bfs import bfs
+from app.planning.weighted_astar import weighted_astar
+from app.planning.cbs import solve_cbs, solve_prioritized_planning
+from app.planning.advanced_planners import dstar_lite, cooperative_astar, whca_star
 from app.core.map_generator import get_preset
 from app.db.models import Organization
 from app.billing.entitlements import get_current_org, require_feature, check_and_consume_sim_run
@@ -61,7 +65,30 @@ class PlannerCompareRequest(BaseModel):
     goal_col: int
     heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan"
     connectivity: Literal[4, 8] = 4
+    weighted_astar_weight: float = Field(default=1.5, ge=1.0, le=5.0)
     map_preset: Optional[str] = None
+    cells: Optional[list[list[int]]] = None
+
+
+class BatchCompareRequest(BaseModel):
+    map_preset: str = Field(default="congested")
+    num_robots: int = Field(default=10, ge=1, le=30)
+    planner: Literal["astar", "dijkstra", "space_time_astar"] = "astar"
+    heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan"
+    connectivity: Literal[4, 8] = 4
+    allocation: Literal["nearest", "hungarian"] = "nearest"
+    task_rate: float = Field(default=0.4, ge=0.0, le=1.0)
+    num_seeds: int = Field(default=3, ge=2, le=10)
+    base_seed: int = Field(default=42, ge=0)
+    max_ticks: int = Field(default=150, ge=10, le=500)
+    cells: Optional[list[list[int]]] = None
+
+
+class MAPFCompareRequest(BaseModel):
+    map_preset: str = Field(default="congested")
+    num_agents: int = Field(default=6, ge=2, le=15)
+    connectivity: Literal[4, 8] = 4
+    seed: int = Field(default=42)
     cells: Optional[list[list[int]]] = None
 
 
@@ -257,6 +284,16 @@ async def compare_planners_endpoint(req: PlannerCompareRequest, db: Session = De
 
     a_result = astar(grid, start, goal, heuristic=req.heuristic, connectivity=req.connectivity)
     d_result = dijkstra(grid, start, goal, connectivity=req.connectivity)
+    b_result = bfs(grid, start, goal, connectivity=req.connectivity)
+    w_result = weighted_astar(
+        grid,
+        start,
+        goal,
+        heuristic=req.heuristic,
+        connectivity=req.connectivity,
+        weight=req.weighted_astar_weight,
+    )
+    dl_result = dstar_lite(grid, start, goal, connectivity=req.connectivity)
 
     def fmt(r, name):
         return {
@@ -265,6 +302,7 @@ async def compare_planners_endpoint(req: PlannerCompareRequest, db: Session = De
             "cost": round(r.cost, 3) if r.cost != float("inf") else -1,
             "expanded_nodes": r.expanded_nodes,
             "explored_cells": [[row, col] for row, col in r.explored_cells],
+            "memory_kb": round((r.expanded_nodes * 128 + len(r.explored_cells) * 48) / 1024.0, 2),
             "runtime_ms": round(r.runtime_ms, 3),
             "path": [[row, col] for row, col in r.path],
             "path_length": len(r.path),
@@ -273,6 +311,9 @@ async def compare_planners_endpoint(req: PlannerCompareRequest, db: Session = De
     return {
         "astar": fmt(a_result, "astar"),
         "dijkstra": fmt(d_result, "dijkstra"),
+        "bfs": fmt(b_result, "bfs"),
+        "weighted_astar": fmt(w_result, "weighted_astar"),
+        "dstar_lite": fmt(dl_result, "dstar_lite"),
         "start": [req.start_row, req.start_col],
         "goal": [req.goal_row, req.goal_col],
         "grid": {
@@ -280,4 +321,156 @@ async def compare_planners_endpoint(req: PlannerCompareRequest, db: Session = De
             "height": grid.height,
             "cells": grid.to_list(),
         },
+    }
+
+
+@router.post("/api/compare/batch")
+async def compare_batch_seeds(
+    req: BatchCompareRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Execute multi-seed headless benchmarks for NAIVE vs SWARM coordination and
+    aggregate collision, deadlock, waiting time, throughput, and planning metrics.
+    """
+    from app.core.simulator import simulator
+    from app.core.grid import Grid
+    from app.db.models import CustomMap
+
+    custom_grid = None
+    if req.cells:
+        custom_grid = Grid(len(req.cells), len(req.cells[0]))
+        custom_grid.from_list(req.cells)
+    elif req.map_preset == "current_simulator" and simulator.grid:
+        custom_grid = simulator.grid.clone()
+    elif str(req.map_preset).startswith("custom_"):
+        cid = int(str(req.map_preset).replace("custom_", ""))
+        cm = db.query(CustomMap).filter(CustomMap.id == cid).first()
+        if cm and cm.cells:
+            custom_grid = Grid(cm.height, cm.width)
+            custom_grid.from_list(cm.cells)
+
+    seeds = [req.base_seed + i for i in range(req.num_seeds)]
+    single_req = CompareModesRequest(
+        map_preset=req.map_preset,
+        num_robots=req.num_robots,
+        planner="dijkstra" if req.planner == "dijkstra" else "astar",
+        heuristic=req.heuristic,
+        connectivity=req.connectivity,
+        allocation=req.allocation,
+        task_rate=req.task_rate,
+        max_ticks=req.max_ticks,
+        cells=req.cells,
+    )
+
+    runs_out = []
+    for s in seeds:
+        n_res = _run_headless_sim("naive", s, single_req, custom_grid=custom_grid)
+        sw_res = _run_headless_sim("swarm", s, single_req, custom_grid=custom_grid)
+        runs_out.append({
+            "seed": s,
+            "naive": n_res["metrics"],
+            "swarm": sw_res["metrics"],
+        })
+
+    def _agg(mode: str) -> dict:
+        items = [r[mode] for r in runs_out]
+        n = len(items)
+        avg = lambda k: round(sum(float(x.get(k, 0) or 0) for x in items) / n, 2)
+        return {
+            "avg_collisions": avg("collision_count"),
+            "avg_collisions_prevented": avg("collisions_prevented"),
+            "avg_deadlocks": avg("deadlocks_detected"),
+            "avg_deadlocks_resolved": avg("deadlocks_resolved"),
+            "avg_tasks_completed": avg("tasks_completed"),
+            "avg_throughput": avg("throughput"),
+            "avg_wait_ticks": avg("total_wait_ticks"),
+            "avg_distance": avg("total_distance"),
+            "avg_planning_time_ms": avg("avg_planning_time_ms"),
+            "avg_replan_count": avg("replan_count"),
+        }
+
+    return {
+        "map_preset": req.map_preset,
+        "num_robots": req.num_robots,
+        "max_ticks": req.max_ticks,
+        "seeds": seeds,
+        "per_seed": runs_out,
+        "summary": {
+            "naive": _agg("naive"),
+            "swarm": _agg("swarm"),
+        },
+    }
+
+
+@router.post("/api/compare/mapf")
+async def compare_mapf_solvers(
+    req: MAPFCompareRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Compare multi-agent pathfinding solvers (Conflict-Based Search vs Prioritized Space-Time A*)
+    on sampled conflict-prone start/goal pairs.
+    """
+    from app.core.simulator import simulator
+    from app.core.grid import Grid
+    from app.db.models import CustomMap
+
+    if req.cells:
+        grid = Grid(len(req.cells), len(req.cells[0]))
+        grid.from_list(req.cells)
+    elif req.map_preset == "current_simulator" and simulator.grid:
+        grid = simulator.grid.clone()
+    elif str(req.map_preset).startswith("custom_"):
+        cid = int(str(req.map_preset).replace("custom_", ""))
+        cm = db.query(CustomMap).filter(CustomMap.id == cid).first()
+        if not cm:
+            raise HTTPException(404, f"Custom map ID {cid} not found")
+        grid = Grid(cm.height, cm.width)
+        grid.from_list(cm.cells)
+    else:
+        try:
+            grid = get_preset(req.map_preset)
+        except KeyError:
+            raise HTTPException(400, f"Unknown map preset '{req.map_preset}'")
+
+    free_cells = [
+        (r, c)
+        for r in range(grid.height)
+        for c in range(grid.width)
+        if grid.is_traversable(r, c)
+    ]
+    if len(free_cells) < req.num_agents * 2:
+        raise HTTPException(400, "Not enough traversable cells for requested agent count")
+
+    rng = random.Random(req.seed)
+    sampled = rng.sample(free_cells, req.num_agents * 2)
+    starts = sampled[: req.num_agents]
+    goals = sampled[req.num_agents :]
+
+    cbs_res = solve_cbs(grid, starts, goals, connectivity=req.connectivity)
+    prio_res = solve_prioritized_planning(grid, starts, goals, connectivity=req.connectivity)
+    coop_res = cooperative_astar(grid, starts, goals, connectivity=req.connectivity)
+    whca_res = whca_star(grid, starts, goals, connectivity=req.connectivity)
+
+    def _fmt(res):
+        return {
+            "planner": res.planner,
+            "success": res.success,
+            "sum_of_costs": res.sum_of_costs,
+            "makespan": res.makespan,
+            "conflicts_resolved": res.conflicts_resolved,
+            "expanded_nodes": res.expanded_nodes,
+            "ct_nodes_expanded": res.ct_nodes_expanded,
+            "runtime_ms": res.runtime_ms,
+        }
+
+    return {
+        "map_preset": req.map_preset,
+        "num_agents": req.num_agents,
+        "seed": req.seed,
+        "cbs": _fmt(cbs_res),
+        "prioritized_sta": _fmt(prio_res),
+        "cooperative_astar": _fmt(coop_res),
+        "whca_star": _fmt(whca_res),
     }

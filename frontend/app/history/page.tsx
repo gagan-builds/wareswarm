@@ -82,29 +82,29 @@ export default function HistoryPage() {
       <p className="text-gray-400 text-sm mb-6">Browse saved simulation runs, compare metrics, export data.</p>
 
       {/* Save current run */}
-      <div className="bg-surface border border-surface-2 rounded-xl p-4 mb-6 flex gap-3 items-end">
-        <div className="flex-1">
+      <div className="bg-surface border border-surface-2 rounded-xl p-4 mb-6 flex flex-wrap gap-3 items-end">
+        <div className="flex-1 min-w-[200px]">
           <label className="text-xs text-gray-400 block mb-1">Notes (optional)</label>
           <input className="w-full bg-surface-2 text-white text-sm rounded px-3 py-2 border border-gray-700"
             value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. SWARM congested seed=42" />
         </div>
         <button onClick={saveRun} disabled={saving}
-          className="px-5 py-2 bg-accent text-white text-sm font-semibold rounded hover:bg-blue-500 disabled:opacity-50">
+          className="px-4 py-2 bg-accent text-white text-xs sm:text-sm font-semibold rounded hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap">
           {saving ? 'Saving...' : '💾 Save Current Run'}
         </button>
         <button onClick={() => downloadCSV(runs)}
-          className="px-4 py-2 bg-surface-2 text-gray-300 text-sm rounded hover:bg-gray-700">
+          className="px-3.5 py-2 bg-surface-2 text-gray-300 text-xs sm:text-sm rounded hover:bg-gray-700 whitespace-nowrap">
           ↓ CSV
         </button>
         <button onClick={() => downloadJSON(runs, 'wareswarm_runs.json')}
-          className="px-4 py-2 bg-surface-2 text-gray-300 text-sm rounded hover:bg-gray-700">
+          className="px-3.5 py-2 bg-surface-2 text-gray-300 text-xs sm:text-sm rounded hover:bg-gray-700 whitespace-nowrap">
           ↓ JSON
         </button>
       </div>
 
-      <div className="flex gap-4">
+      <div className="flex flex-col lg:flex-row gap-4">
         {/* Table */}
-        <div className="flex-1 bg-surface border border-surface-2 rounded-xl overflow-auto">
+        <div className="flex-1 bg-surface border border-surface-2 rounded-xl overflow-x-auto">
           <div className="p-3 border-b border-surface-2">
             <input className="bg-surface-2 text-white text-xs rounded px-3 py-1.5 border border-gray-700 w-64"
               placeholder="Filter by preset, mode, planner..." value={filter}
@@ -150,8 +150,11 @@ export default function HistoryPage() {
 
         {/* Detail panel */}
         {selected && (
-          <div className="w-72 bg-surface border border-surface-2 rounded-xl p-4 text-xs overflow-y-auto">
-            <h3 className="text-white font-bold mb-3">Run #{selected.id}</h3>
+          <div className="w-full lg:w-72 shrink-0 bg-surface border border-surface-2 rounded-xl p-4 text-xs overflow-y-auto">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-white font-bold">Run #{selected.id}</h3>
+              <button onClick={() => setSelected(null)} className="text-gray-400 hover:text-white">✕</button>
+            </div>
             {selected.notes && <p className="text-accent mb-3 italic">{selected.notes}</p>}
             <div className="space-y-2 text-gray-300">
               <div><b className="text-gray-400">Map:</b> {selected.map_preset}</div>
@@ -166,9 +169,9 @@ export default function HistoryPage() {
                 <hr className="border-surface-2 my-3" />
                 <h4 className="text-gray-400 font-semibold mb-2">Metrics</h4>
                 {Object.entries(selected.metrics as unknown as Record<string, unknown>).map(([k, v]) => (
-                  <div key={k} className="flex justify-between text-gray-300 mb-1">
-                    <span className="text-gray-500">{k}</span>
-                    <span>{String(v)}</span>
+                  <div key={k} className="flex justify-between text-gray-300 mb-1 gap-2">
+                    <span className="text-gray-400 capitalize">{k.replace(/_/g, ' ')}</span>
+                    <span className="font-mono">{String(v)}</span>
                   </div>
                 ))}
               </>

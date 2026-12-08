@@ -1,0 +1,163 @@
+"""
+test_platform_upgrades.py - Verification Suite for Phases 2 through 8 Upgrades.
+
+Tests battery & charging, 8 AI task allocation strategies, order & inventory integration,
+D* Lite, Cooperative A*, WHCA*, Fleet Optimizer, Layout Optimizer, Stress Lab, Cost Estimator,
+and Context-Aware AI Warehouse Assistant.
+"""
+
+from app.core.grid import Grid, CellType
+from app.core.robot import Robot, RobotState
+from app.core.task import Task, TaskStatus
+from app.core.simulator import Simulator, SimConfig
+from app.core.operations import InventoryManager
+from app.swarm.task_allocator import ALLOCATION_STRATEGIES, allocate_tasks
+from app.planning.advanced_planners import dstar_lite, cooperative_astar, whca_star
+from app.api.routes_lab import (
+    FleetOptimizerRequest,
+    LayoutOptimizerRequest,
+    StressInjectRequest,
+    CostEstimateRequest,
+    AssistantAskRequest,
+    run_fleet_optimizer,
+    optimize_warehouse_layout,
+    inject_stress_disruption,
+    get_resilience_report,
+    estimate_operational_cost,
+)
+from app.api.routes_operations import (
+    OrderCreateRequest,
+    BulkOrdersRequest,
+    CompareAllocationsRequest,
+    list_orders,
+    create_order,
+    create_bulk_orders,
+    list_inventory,
+    get_battery_analytics,
+    compare_allocation_strategies,
+)
+
+
+def test_battery_consumption_and_charging_cycle():
+    sim = Simulator()
+    cfg = SimConfig(
+        num_robots=2,
+        coordination="swarm",
+        auto_assign_tasks=False,
+        battery_enabled=True,
+        battery_capacity_wh=50.0,
+        low_battery_threshold=25.0,
+        charging_speed_pct=20.0,
+        seed=42,
+    )
+    sim.configure(cfg)
+    sim.reset()
+
+    r0 = sim.robots[0]
+    r0.battery_pct = 15.0  # Below threshold -> triggers charging
+    sim._tick_once()
+    assert r0.state == RobotState.CHARGING
+    prev_bat = r0.battery_pct
+    sim._tick_once()
+    assert r0.battery_pct > prev_bat
+
+
+def test_all_eight_task_allocation_strategies():
+    robots = [
+        Robot(robot_id=1, row=0, col=0, battery_pct=90.0, tasks_done=2),
+        Robot(robot_id=2, row=0, col=8, battery_pct=30.0, tasks_done=0),
+        Robot(robot_id=3, row=5, col=5, battery_pct=85.0, tasks_done=1),
+    ]
+    tasks = [
+        Task(task_id=1, pickup_row=0, pickup_col=1, dropoff_row=4, dropoff_col=4, priority_level="urgent", weight_kg=4.0),
+        Task(task_id=2, pickup_row=5, pickup_col=6, dropoff_row=1, dropoff_col=1, priority_level="low", weight_kg=1.0),
+    ]
+    for strat in ALLOCATION_STRATEGIES:
+        pairs = allocate_tasks(strat, robots, tasks, all_robots=robots)
+        assert len(pairs) == 2
+        assigned_robots = {r.robot_id for r, _ in pairs}
+        assigned_tasks = {t.task_id for _, t in pairs}
+        assert len(assigned_robots) == 2
+        assert len(assigned_tasks) == 2
+
+
+def test_inventory_reservation_and_fulfilment():
+    inv = InventoryManager()
+    inv.seed_from_grid([(2, 4), (3, 4)])
+    item = inv.items["SKU-101"]
+    orig = item.available_stock
+    inv.reserve_for_order("SKU-101", 3, "ORD-001")
+    assert item.available_stock == orig - 3
+    assert item.reserved_stock == 3
+
+    task = Task(task_id=1, pickup_row=2, pickup_col=4, dropoff_row=10, dropoff_col=4, product_id="SKU-101", quantity=3)
+    inv.complete_order(task)
+    assert item.reserved_stock == 0
+
+
+def test_dstar_lite_and_mapf_solvers(small_grid):
+    small_grid.set_cell(1, 2, CellType.OBSTACLE)
+    small_grid.set_cell(2, 2, CellType.OBSTACLE)
+    res = dstar_lite(small_grid, (0, 0), (4, 4), connectivity=4)
+    assert res.success is True
+    assert res.planner == "dstar_lite"
+    assert len(res.path) == 8
+
+    coop = cooperative_astar(small_grid, [(0, 0), (4, 0)], [(4, 4), (0, 4)], max_time=40)
+    assert coop.success is True
+
+    whca = whca_star(small_grid, [(0, 0), (4, 0)], [(4, 4), (0, 4)], window=6, max_time=40)
+    assert whca.success is True
+
+
+def _run_coro(coro):
+    try:
+        coro.send(None)
+    except StopIteration as exc:
+        return exc.value
+    finally:
+        coro.close()
+
+
+def test_operations_and_lab_endpoints():
+    # Orders & Inventory
+    created = _run_coro(create_order(OrderCreateRequest(product_id="SKU-101", quantity=1, priority_level="high")))
+    assert created["status"] == "created"
+    bulk = _run_coro(create_bulk_orders(BulkOrdersRequest(count=3)))
+    assert bulk["count"] == 3
+    orders = _run_coro(list_orders())
+    assert orders["analytics"]["total"] >= 4
+    inv = _run_coro(list_inventory())
+    assert inv["summary"]["total_skus"] >= 10
+    bat = _run_coro(get_battery_analytics())
+    assert len(bat["robots"]) >= 1
+
+    # Allocation comparison
+    alloc_cmp = _run_coro(compare_allocation_strategies(
+        CompareAllocationsRequest(strategies=["nearest", "hungarian"], num_robots=4, max_ticks=30)
+    ))
+    assert len(alloc_cmp["results"]) == 2
+
+    # Fleet Optimizer
+    fleet = _run_coro(run_fleet_optimizer(
+        FleetOptimizerRequest(min_robots=2, max_robots=6, num_orders=10, duration_ticks=40)
+    ))
+    assert 2 <= fleet["recommended_robots"] <= 6
+    assert len(fleet["results"]) >= 2
+
+    # Layout Optimizer
+    layout = _run_coro(optimize_warehouse_layout(
+        LayoutOptimizerRequest(map_preset="warehouse", num_robots=4, generations=2)
+    ))
+    assert layout["validated"] is True
+
+    # Stress Lab
+    inj = _run_coro(inject_stress_disruption(StressInjectRequest(disruption_type="robot_breakdown")))
+    assert inj["status"] == "injected"
+    rep = _run_coro(get_resilience_report())
+    assert rep["failed_robots"] >= 1
+    _run_coro(inject_stress_disruption(StressInjectRequest(disruption_type="restore_robot")))
+
+    # Cost Estimator
+    cost = _run_coro(estimate_operational_cost(CostEstimateRequest()))
+    assert cost["estimated_costs_usd"]["daily_total_opex"] > 0

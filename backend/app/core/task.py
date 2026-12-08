@@ -61,6 +61,16 @@ class Task:
     created_tick: int = 0
     assigned_tick: int | None = None
     completed_tick: int | None = None
+    order_code: str = ""
+    product_id: str | None = None
+    product_name: str | None = None
+    quantity: int = 1
+    weight_kg: float = 2.0
+    priority_level: str = "normal"  # low | normal | high | urgent
+
+    def __post_init__(self) -> None:
+        if not self.order_code:
+            self.order_code = f"ORD-{self.task_id:03d}"
 
     @property
     def completion_time(self) -> int | None:
@@ -72,6 +82,7 @@ class Task:
     def to_dict(self) -> dict:
         return {
             "task_id": self.task_id,
+            "order_code": self.order_code,
             "pickup": [self.pickup_row, self.pickup_col],
             "dropoff": [self.dropoff_row, self.dropoff_col],
             "status": self.status.value,
@@ -80,6 +91,11 @@ class Task:
             "assigned_tick": self.assigned_tick,
             "completed_tick": self.completed_tick,
             "completion_time": self.completion_time,
+            "product_id": self.product_id,
+            "product_name": self.product_name,
+            "quantity": self.quantity,
+            "weight_kg": self.weight_kg,
+            "priority_level": self.priority_level,
         }
 
 
@@ -96,6 +112,12 @@ class TaskQueue:
         dropoff_row: int, dropoff_col: int,
         created_tick: int = 0,
         priority: bool = False,
+        priority_level: str = "normal",
+        quantity: int = 1,
+        weight_kg: float = 2.0,
+        product_id: str | None = None,
+        product_name: str | None = None,
+        order_code: str = "",
     ) -> Task:
         """Create and enqueue a new task, optionally at the head of the queue."""
         task = Task(
@@ -105,6 +127,12 @@ class TaskQueue:
             dropoff_row=dropoff_row,
             dropoff_col=dropoff_col,
             created_tick=created_tick,
+            priority_level=priority_level,
+            quantity=max(1, int(quantity)),
+            weight_kg=max(0.1, float(weight_kg)),
+            product_id=product_id,
+            product_name=product_name,
+            order_code=order_code,
         )
         self._next_id += 1
         if priority:

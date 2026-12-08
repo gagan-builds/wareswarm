@@ -1,51 +1,120 @@
 /*
- * Purpose: Global stylesheet and theme definitions for the WareSwarm web application.
- * Role in the project: Injects Tailwind base styles, defines CSS custom properties, scrollbar styling, and canvas pixelation rules.
- * Key contents: CSS variables, custom dark scrollbar, pixelated canvas rendering, KPI card glow effects, event text colors.
- * Talks to: frontend/app/layout.tsx and all components rendering HTML elements.
+ * Purpose: Global stylesheet and industrial 60/30/10 theme tokens for WareSwarm.
  */
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Theme CSS custom property color tokens */
 :root {
-  --background: #0a0e1a;
-  --surface: #111827;
-  --surface-2: #1f2937;
-  --accent: #3b82f6;
+  color-scheme: dark;
+  --background: #090b10;
+  --surface: #11141c;
+  --surface-2: #191e29;
+  --border-subtle: #242b3b;
+  --accent: #06b6d4;
+  --accent-2: #8b5cf6;
   --success: #10b981;
   --warning: #f59e0b;
   --danger: #ef4444;
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
 }
+
+html.light {
+  color-scheme: light;
+  --background: #f1f5f9;
+  --surface: #ffffff;
+  --surface-2: #e2e8f0;
+  --border-subtle: #cbd5e1;
+  --accent: #0891b2;
+  --accent-2: #7c3aed;
+  --success: #059669;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --text-main: #0f172a;
+  --text-muted: #475569;
+}
+
+html.light .text-white { color: var(--text-main) !important; }
+html.light .text-white[class*="bg-accent"]:not([class*="bg-accent/"]),
+html.light .text-white[class*="-500"]:not([class*="-500/"]),
+html.light .text-white[class*="-600"]:not([class*="-600/"]),
+html.light .text-white[class*="-700"]:not([class*="-700/"]),
+html.light .text-white[class*="bg-gradient"],
+html.light .text-white[class*="bg-sky-600/"],
+html.light [class*="bg-accent"]:not([class*="bg-accent/"]) .text-white,
+html.light [class*="-600"]:not([class*="-600/"]) .text-white,
+html.light [class*="bg-gradient"] .text-white {
+  color: #ffffff !important;
+}
+html.light .hover\:text-white:hover { color: var(--text-main) !important; }
+html.light .text-gray-100,
+html.light .text-slate-100,
+html.light .text-gray-200,
+html.light .text-slate-200 { color: #1e293b !important; }
+html.light .text-gray-300,
+html.light .text-slate-300 { color: #334155 !important; }
+html.light .text-gray-400,
+html.light .text-slate-400 { color: var(--text-muted) !important; }
+html.light .border-surface-2,
+html.light .border-gray-700,
+html.light .border-gray-800,
+html.light .border-slate-700,
+html.light .border-slate-800 { border-color: var(--border-subtle) !important; }
+html.light .bg-gray-800,
+html.light .bg-gray-900,
+html.light .bg-slate-900 { background-color: var(--surface-2) !important; }
+html.light .hover\:bg-gray-700:hover,
+html.light .hover\:bg-gray-800:hover { background-color: #cbd5e1 !important; }
+html.light [class*="bg-[#0a0e1a]"] { background-color: var(--background) !important; }
+html.light [class*="bg-blue-950"] { background-color: rgba(37, 99, 235, 0.1) !important; }
+html.light [class*="bg-sky-950"] { background-color: rgba(2, 132, 199, 0.1) !important; }
+html.light [class*="bg-emerald-950"] { background-color: rgba(5, 150, 105, 0.1) !important; }
+html.light [class*="bg-rose-950"] { background-color: rgba(225, 29, 72, 0.1) !important; }
+html.light [class*="bg-amber-950"] { background-color: rgba(217, 119, 6, 0.12) !important; }
+html.light [class*="bg-indigo-950"] { background-color: rgba(79, 70, 229, 0.1) !important; }
+html.light [class*="bg-purple-950"] { background-color: rgba(147, 51, 234, 0.1) !important; }
+html.light [class*="bg-cyan-950"] { background-color: rgba(8, 145, 178, 0.1) !important; }
+html.light .text-emerald-300, html.light .text-emerald-400 { color: #047857 !important; }
+html.light .text-sky-300, html.light .text-sky-400 { color: #0369a1 !important; }
+html.light .text-blue-300, html.light .text-blue-400 { color: #1d4ed8 !important; }
+html.light .text-amber-300, html.light .text-amber-400 { color: #b45309 !important; }
+html.light .text-rose-300, html.light .text-rose-400 { color: #be123c !important; }
+html.light .text-indigo-300, html.light .text-indigo-400 { color: #4338ca !important; }
+html.light .text-purple-300, html.light .text-purple-400 { color: #7e22ce !important; }
+html.light .text-cyan-300, html.light .text-cyan-400 { color: #0e7490 !important; }
 
 body {
   background-color: var(--background);
-  color: #f3f4f6;
+  color: var(--text-main);
 }
 
-/* Custom dark scrollbar styling for scrollable sidebars and event log feeds */
+/* Tabular numerals for live KPI counters and tables */
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom scrollbar */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--surface); }
-::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: var(--border-subtle); border-radius: 3px; }
 
-/* Crisp canvas pixel rendering without blur when scaling warehouse grid */
+/* Crisp canvas rendering */
 canvas { image-rendering: pixelated; }
 
-/* KPI metric card hover glow effect */
+/* KPI metric card */
 .kpi-card {
   background: var(--surface);
-  border: 1px solid #1f2937;
+  border: 1px solid var(--border-subtle);
   border-radius: 0.75rem;
   padding: 1rem 1.25rem;
   transition: border-color 0.2s;
 }
 .kpi-card:hover { border-color: var(--accent); }
 
-/* Live event log text colors matching simulation severity */
-.event-collision { color: #ef4444; }
-.event-deadlock_resolved { color: #f59e0b; }
-.event-task_completed { color: #10b981; }
-.event-replan { color: #8b5cf6; }
-.event-conflict_resolved { color: #3b82f6; }
+.event-collision { color: var(--danger); }
+.event-deadlock_resolved { color: var(--warning); }
+.event-task_completed { color: var(--success); }
+.event-replan { color: var(--accent-2); }
+.event-conflict_resolved { color: var(--accent); }

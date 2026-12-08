@@ -34,17 +34,18 @@ class RobotState(str, Enum):
     WAITING            = "waiting"
     REPLANNING         = "replanning"
     BLOCKED            = "blocked"
+    CHARGING           = "charging"
     DONE               = "done"
 
 
-# Colour palette (used by the frontend renderer)
+# High-contrast, color-blind-friendly robot palette (no washed-out whites/pastels)
 ROBOT_COLORS = [
-    "#FF6B6B", "#4ECDC4", "#45B7D1", "#FFA07A", "#98D8C8",
-    "#F7DC6F", "#BB8FCE", "#85C1E9", "#82E0AA", "#F1948A",
-    "#AED6F1", "#A9DFBF", "#FAD7A0", "#D2B4DE", "#A3E4D7",
-    "#FDEBD0", "#D5DBDB", "#ABB2B9", "#F9E79F", "#A9CCE3",
-    "#D7BDE2", "#A9DFBF", "#F5CBA7", "#AED6F1", "#A3E4D7",
-    "#F1948A", "#FDFEFE", "#EAFAF1", "#EAF2F8", "#FDF2E9",
+    "#06b6d4", "#f59e0b", "#a855f7", "#ec4899", "#38bdf8",
+    "#14b8a6", "#f97316", "#6366f1", "#eab308", "#3b82f6",
+    "#d946ef", "#0ea5e9", "#fb7185", "#22d3ee", "#84cc16",
+    "#c084fc", "#f43f5e", "#2dd4bf", "#fbbf24", "#818cf8",
+    "#0284c7", "#db2777", "#0d9488", "#ea580c", "#7c3aed",
+    "#2563eb", "#ca8a04", "#e11d48", "#059669", "#4f46e5",
 ]
 
 
@@ -95,6 +96,32 @@ class Robot:
     total_moving: int = 0
     tasks_done: int = 0
     start_task_tick: int | None = None
+    # Battery & Industrial Telemetry (Phase 2)
+    name: str = ""
+    battery_pct: float = 100.0
+    battery_capacity_wh: float = 100.0
+    energy_consumed_wh: float = 0.0
+    battery_health_pct: float = 100.0
+    payload_weight_kg: float = 0.0
+    charging_target: tuple[int, int] | None = None
+    battery_depleted: bool = False
+    failed: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.name:
+            self.name = f"AGV-{self.robot_id:02d}"
+
+    def consume_energy(self, wh: float) -> None:
+        """Deduct energy in Wh and update remaining battery percentage."""
+        if wh <= 0:
+            return
+        self.energy_consumed_wh += wh
+        cap = max(1.0, self.battery_capacity_wh)
+        self.battery_pct = max(0.0, self.battery_pct - (wh / cap) * 100.0)
+
+    def charge_tick(self, charge_pct: float) -> None:
+        """Recharge battery by charge_pct percent (clamped to 100%)."""
+        self.battery_pct = min(100.0, self.battery_pct + max(0.0, charge_pct))
 
     def assign_task(self, task_id: int, tick: int) -> None:
         """Mark this robot as assigned to a task."""
@@ -121,16 +148,24 @@ class Robot:
         self.total_moving += 1
         self.row, self.col = nr, nc
         self.waiting_ticks = 0
+        # Energy model: base drive drain + diagonal factor + payload weight penalty
+        base_wh = 0.45 * dist
+        weight_wh = (0.04 * self.payload_weight_kg * dist) if self.carrying_task else 0.0
+        self.consume_energy(base_wh + weight_wh)
         return nr, nc
 
     def wait(self) -> None:
         """Increment wait counters."""
         self.waiting_ticks += 1
         self.total_wait += 1
+        self.consume_energy(0.05)
 
     def to_dict(self) -> dict:
+        active_ticks = self.total_moving + self.total_wait
+        util_pct = round((self.total_moving / active_ticks) * 100.0, 1) if active_ticks > 0 else 0.0
         return {
             "id": self.robot_id,
+            "name": self.name,
             "x": self.col,
             "y": self.row,
             "row": self.row,
@@ -146,10 +181,18 @@ class Robot:
             "target_destination": list(self.target_destination) if self.target_destination else None,
             "waiting_ticks": self.waiting_ticks,
             "replan_count": self.replan_count,
+            "battery_pct": round(self.battery_pct, 1),
+            "battery_capacity_wh": self.battery_capacity_wh,
+            "energy_consumed_wh": round(self.energy_consumed_wh, 2),
+            "battery_health_pct": round(self.battery_health_pct, 1),
+            "payload_weight_kg": self.payload_weight_kg,
+            "charging_target": list(self.charging_target) if self.charging_target else None,
+            "failed": self.failed,
             "metrics": {
                 "total_distance": round(self.total_distance, 2),
                 "total_wait": self.total_wait,
                 "total_moving": self.total_moving,
                 "tasks_done": self.tasks_done,
+                "utilization_pct": util_pct,
             },
         }

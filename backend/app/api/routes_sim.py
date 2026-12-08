@@ -82,7 +82,16 @@ class SimConfigRequest(BaseModel):
 
     coordination: Literal["swarm", "naive"] = "swarm"
 
-    allocation: Literal["nearest", "hungarian"] = "nearest"
+    allocation: Literal[
+        "nearest",
+        "fcfs",
+        "round_robin",
+        "hungarian",
+        "priority",
+        "battery_aware",
+        "congestion_aware",
+        "cost_optimized",
+    ] = "nearest"
 
     task_rate: float = Field(default=0.0, ge=0.0, le=1.0)
 
@@ -97,6 +106,14 @@ class SimConfigRequest(BaseModel):
     grid_width: int = Field(default=30, ge=5, le=60)
 
     grid_height: int = Field(default=20, ge=5, le=40)
+
+    battery_enabled: Optional[bool] = True
+
+    battery_capacity_wh: Optional[float] = Field(default=100.0, ge=10.0, le=1000.0)
+
+    low_battery_threshold: Optional[float] = Field(default=20.0, ge=5.0, le=50.0)
+
+    charging_speed_pct: Optional[float] = Field(default=8.0, ge=1.0, le=50.0)
 
     preserve_grid: Optional[bool] = False
 
@@ -312,6 +329,14 @@ async def get_config():
         "grid_width": cfg.grid_width,
 
         "grid_height": cfg.grid_height,
+
+        "battery_enabled": getattr(cfg, "battery_enabled", True),
+
+        "battery_capacity_wh": getattr(cfg, "battery_capacity_wh", 100.0),
+
+        "low_battery_threshold": getattr(cfg, "low_battery_threshold", 20.0),
+
+        "charging_speed_pct": getattr(cfg, "charging_speed_pct", 8.0),
 
     }
 

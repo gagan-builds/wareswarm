@@ -1,64 +1,26 @@
-# ⬡ WareSwarm – AI Multi-Robot Fleet Software & Subscription SaaS
+# ⬡ WareSwarm – AI-Powered Multi-Agent Warehouse Robotics Simulation & Optimization Platform
 
-> **Multi-Tier Subscription SaaS Platform & Autonomous Robot Fleet Simulator**  
-> AI path planning, Space-Time reservation swarm coordination, multi-tenant billing, and headless automation.
-
----
-
-## Table of Contents
-
-1. [Overview](#overview)
-2. [Multi-Tier Subscription Plans](#multi-tier-subscription-plans)
-3. [Architecture & Non-Negotiable Rules](#architecture--non-negotiable-rules)
-4. [Tech Stack](#tech-stack)
-5. [Quickstart: How to Run](#quickstart-how-to-run)
-6. [Preloaded Demo Accounts](#preloaded-demo-accounts)
-7. [Testing & Verification](#testing--verification)
-8. [Public REST API v1](#public-rest-api-v1)
-9. [5-Minute Demo Script (Viva / Presentation)](#5-minute-demo-script-viva--presentation)
+> **Autonomous Warehouse Robot Fleet Simulation, MAPF Research Lab & Operations Platform**  
+> 2D/3D Simulation · Space-Time A\* `(x, y, t)` · Conflict-Based Search (CBS) · D\* Lite · WHCA\* · Battery & Charging · Order/Inventory Sync · Fleet & Layout Optimizers · Stress Lab · Analytics & Cost Modeling
 
 ---
 
-## Overview
+## Core Capabilities
 
-**WareSwarm** is a commercial-grade, multi-tenant SaaS application that coordinates autonomous warehouse robot fleets operating in high-density grid environments without collisions or deadlocks.
-
-- **Simulation Core (Backend in Python):** Space-Time A\* (4D MAPF), dynamic priority scoring, 4D reservation table, wait-for cycle deadlock resolution, and Hungarian task allocation.
-- **SaaS Business Layer:** 4 subscription tiers (**Free**, **Pro** at \$29/mo, **Team** at \$99/mo, **Enterprise**), 14-day free Pro trial, 7-day past-due grace periods, multi-tenant organization workspaces, seat limits, promo coupons, usage meters, hashed API keys, and platform admin MRR telemetry.
-- **Test Mode Payments:** Runs completely in **TEST MODE** with built-in instant mock fulfillment (or Stripe Test Mode), zero card storage, and on-screen test-mode notices.
-
----
-
-## Multi-Tier Subscription Plans
-
-All limits and features are defined centrally in `backend/app/billing/plans.py` and strictly enforced on the Python backend:
-
-| Capability | Free ($0) | Pro ($29/mo, $290/yr) | Team ($99/mo, $990/yr) | Enterprise (Custom) |
-|---|---|---|---|---|
-| **Max Robots** | Up to 5 | Up to 20 | Up to 30 | 100+ |
-| **Grid Size** | 30×20 | 60×40 | 100×60 | Unlimited |
-| **Planners** | A\* only | A\*, Dijkstra, Space-Time A\* | All Planners | All + Custom |
-| **Coordination** | Basic SWARM | NAIVE vs SWARM compare | All + Priority Tuning | Full Custom |
-| **Monthly Runs** | 50 | 1,000 | 10,000 | Unlimited |
-| **Saved Maps** | 1 | 20 | 200 | Unlimited |
-| **Team Seats** | 1 seat | 1 seat | 10 seats | Unlimited |
-| **API Keys** | Locked | Read-Only (60 req/min) | Read + Write (300 req/min) | Unlimited |
-| **Watermark** | Yes | None | None | None |
-
----
-
-## Architecture & Non-Negotiable Rules
-
-1. **All Planning & Coordination in Python:** Every pathfinding algorithm (A\*, Dijkstra, Space-Time A\*), reservation table entry, deadlock resolution cycle, and fleet task assignment runs exclusively on the Python backend. The frontend only displays graphics and calls REST/WebSocket APIs.
-2. **Never Trust the Frontend for Plan Checks:** Every endpoint validates user entitlements via FastAPI dependencies. Exceeding limits returns HTTP `402 Payment Required` or `403 Forbidden` with structured JSON payloads (`PLAN_LIMIT` or `FEATURE_LOCKED`), triggering the on-screen upgrade modal.
-3. **Single Product Name Constant:** Driven by `PRODUCT_NAME = "WareSwarm"` in `backend/app/config.py`.
+- **2D & 3D Fleet Simulator (`/simulator`)**: 60 FPS LERP 2D Canvas + synchronized Three.js 3D warehouse view, zoom/pan/fullscreen, individual Robot Inspector, real-time Congestion Heatmaps, and simulation Replay timeline with jump-to-alert & JSON recording export.
+- **Battery & Charging Management**: Per-robot Wh consumption (drive + payload weight + idle drain), configurable capacity/threshold/charge speed, automatic low-battery charger routing & queueing, and task reassignment during charging.
+- **Warehouse Operations (`/operations`)**: Order lifecycle CRUD, bulk creation, CSV import/export, SKU inventory reservation/auto-deduction, and 8 AI task allocation strategies (`nearest`, `fcfs`, `round_robin`, `hungarian`, `priority`, `battery_aware`, `congestion_aware`, `cost_optimized`).
+- **Algorithm Research Lab (`/compare`)**: Side-by-side single-agent benchmarks (A\*, Dijkstra, BFS, Weighted A\*, D\* Lite), multi-agent MAPF solvers (CBS, Prioritized STA\*, Cooperative A\*, WHCA\*), and multi-seed NAIVE vs SWARM experiments.
+- **Fleet & Layout Optimizers (`/optimizer`)**: Empirical fleet-size sweeping across objectives plus evolutionary Genetic Algorithm layout optimization with BFS reachability validation.
+- **Stress Testing Lab (`/stress-lab`)**: Live fault injection (robot breakdowns, aisle blockades, charger failures, order surges, comms interruptions) with resilience telemetry.
+- **Analytics, Reports & AI Assistant (`/dashboard`, `/reports`, `/assistant`)**: Time-series performance charts, Operational Cost Estimator, PDF/CSV/Excel/JSON research reports, and context-aware telemetry AI assistant.
 
 ---
 
 ## Tech Stack
 
-- **Backend:** Python 3.11 / 3.14, FastAPI, SQLAlchemy ORM, Alembic migrations, Pydantic v2, Pytest (384 tests).
-- **Frontend:** Next.js 14 (App Router), TypeScript, Tailwind CSS, HTML5 Canvas (60 FPS rendering), Recharts.
+- **Backend:** Python 3.11 / 3.14, FastAPI, SQLAlchemy ORM, Alembic migrations, Pydantic v2, SciPy, Pytest.
+- **Frontend:** Next.js 14 (App Router), TypeScript, Tailwind CSS, HTML5 Canvas, Three.js, Recharts.
 - **Database:** SQLite (default `wareswarm.db`) or PostgreSQL via `DATABASE_URL`.
 
 ---

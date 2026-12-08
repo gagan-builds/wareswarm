@@ -55,6 +55,11 @@ class MetricsSnapshot:
     total_distance: float = 0.0
     total_wait_ticks: int = 0
     total_move_ticks: int = 0
+    # Battery & energy analytics
+    total_energy_wh: float = 0.0
+    avg_battery_pct: float = 100.0
+    charging_robots: int = 0
+    failed_robots: int = 0
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -109,6 +114,13 @@ class MetricsCollector:
         total_wait = sum(r.total_wait for r in robots)
         total_idle = max(0, total_ticks - total_move - total_wait)
 
+        total_energy = round(sum(getattr(r, "energy_consumed_wh", 0.0) for r in robots), 2)
+        avg_bat = round(
+            sum(getattr(r, "battery_pct", 100.0) for r in robots) / len(robots), 1
+        ) if robots else 100.0
+        charging_cnt = sum(1 for r in robots if r.state == RobotState.CHARGING)
+        failed_cnt = sum(1 for r in robots if getattr(r, "failed", False) or getattr(r, "battery_depleted", False))
+
         return MetricsSnapshot(
             tick=tick,
             tasks_completed=self.tasks_completed,
@@ -135,4 +147,8 @@ class MetricsCollector:
             total_distance=round(sum(r.total_distance for r in robots), 2),
             total_wait_ticks=total_wait,
             total_move_ticks=total_move,
+            total_energy_wh=total_energy,
+            avg_battery_pct=avg_bat,
+            charging_robots=charging_cnt,
+            failed_robots=failed_cnt,
         )

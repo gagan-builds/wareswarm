@@ -18,6 +18,7 @@ out/
 build/
 dist/
 *.egg-info/
+*.tsbuildinfo
 
 # Databases & local state
 *.db

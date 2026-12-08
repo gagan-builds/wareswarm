@@ -47,7 +47,7 @@ from app.planning.replanner import replan
 from app.swarm.reservation_table import ReservationTable
 from app.swarm.priority import compute_priority
 from app.swarm.deadlock import detect_and_resolve_deadlocks
-from app.swarm.task_allocator import assign_nearest, assign_hungarian
+from app.swarm.task_allocator import allocate_tasks, assign_nearest, assign_hungarian
 from app.config import settings
 
 
@@ -80,6 +80,10 @@ class SwarmCoordinator:
         connectivity: int = 4,
         allocation: str = "nearest",
         auto_assign_tasks: bool = False,
+        battery_enabled: bool = True,
+        low_battery_threshold: float = 20.0,
+        charging_speed_pct: float = 8.0,
+        disabled_chargers: set[tuple[int, int]] | None = None,
     ) -> None:
         self.grid = grid
         self.robots = robots
@@ -91,6 +95,10 @@ class SwarmCoordinator:
         self.connectivity = connectivity
         self.allocation = allocation
         self.auto_assign_tasks = auto_assign_tasks
+        self.battery_enabled = battery_enabled
+        self.low_battery_threshold = low_battery_threshold
+        self.charging_speed_pct = charging_speed_pct
+        self.disabled_chargers: set[tuple[int, int]] = disabled_chargers if disabled_chargers is not None else set()
         self.events: list[dict] = []
 
     # ------------------------------------------------------------------
@@ -104,6 +112,9 @@ class SwarmCoordinator:
         Returns the list of events generated this tick.
         """
         self.events = []
+
+        # 0. Battery, failure, & charging management
+        self._manage_batteries_and_charging(current_tick)
 
         # 1. Allocate pending tasks to idle robots (if auto_assign_tasks enabled)
         if self.auto_assign_tasks:
@@ -128,6 +139,106 @@ class SwarmCoordinator:
         return self.events
 
     # ------------------------------------------------------------------
+    # Battery & Charging management
+    # ------------------------------------------------------------------
+
+    def _manage_batteries_and_charging(self, tick: int) -> None:
+        if not self.battery_enabled:
+            return
+
+        charging_pads = [
+            pos for pos in self.grid.find_cells(CellType.CHARGING)
+            if pos not in self.disabled_chargers
+        ]
+
+        # Count robots currently claiming each charging pad (charging queue / occupancy)
+        pad_load: dict[tuple[int, int], int] = {p: 0 for p in charging_pads}
+        for r in self.robots:
+            if r.charging_target in pad_load:
+                pad_load[r.charging_target] += 1
+            elif (r.row, r.col) in pad_load and r.state == RobotState.CHARGING:
+                pad_load[(r.row, r.col)] += 1
+
+        for robot in self.robots:
+            if robot.failed:
+                robot.state = RobotState.BLOCKED
+                robot.path = []
+                continue
+
+            if robot.battery_pct <= 0.0:
+                if not robot.battery_depleted:
+                    robot.battery_depleted = True
+                    robot.state = RobotState.BLOCKED
+                    robot.path = []
+                    self._release_task_for_reassignment(robot)
+                    self.events.append({
+                        "type": "battery_depleted",
+                        "tick": tick,
+                        "robot_id": robot.robot_id,
+                    })
+                continue
+
+            # Currently docked at charging station
+            if robot.state == RobotState.CHARGING:
+                if (robot.row, robot.col) in self.disabled_chargers:
+                    robot.state = RobotState.IDLE
+                    robot.charging_target = None
+                else:
+                    robot.charge_tick(self.charging_speed_pct)
+                    if robot.battery_pct >= 95.0:
+                        robot.state = RobotState.IDLE
+                        robot.charging_target = None
+                        self.events.append({
+                            "type": "charging_completed",
+                            "tick": tick,
+                            "robot_id": robot.robot_id,
+                        })
+                continue
+
+            # Needs charging when below threshold
+            if charging_pads and robot.battery_pct <= self.low_battery_threshold:
+                # Reassign un-picked-up task immediately so orders aren't starved
+                if robot.task_id and not robot.carrying_task:
+                    self._release_task_for_reassignment(robot)
+
+                # Already standing on an active charger and not carrying cargo
+                if (robot.row, robot.col) in pad_load and not robot.carrying_task:
+                    robot.state = RobotState.CHARGING
+                    robot.path = []
+                    robot.goal = None
+                    robot.charging_target = (robot.row, robot.col)
+                    self.events.append({
+                        "type": "charging_started",
+                        "tick": tick,
+                        "robot_id": robot.robot_id,
+                    })
+                    continue
+
+                if not robot.carrying_task and robot.charging_target is None:
+                    # Prefer least-loaded then nearest charging station
+                    best_pad = min(
+                        charging_pads,
+                        key=lambda p: (pad_load[p], abs(robot.row - p[0]) + abs(robot.col - p[1])),
+                    )
+                    robot.charging_target = best_pad
+                    pad_load[best_pad] += 1
+                    if self._plan_for_robot(robot, best_pad, tick):
+                        robot.state = RobotState.MOVING_TO_DROPOFF
+
+    def _release_task_for_reassignment(self, robot: Robot) -> None:
+        if not robot.task_id:
+            return
+        task = self.task_queue.get_by_id(robot.task_id)
+        if task and task.status in (TaskStatus.ASSIGNED, TaskStatus.IN_FLIGHT):
+            task.status = TaskStatus.PENDING
+            task.assigned_robot_id = None
+        robot.task_id = None
+        robot.carrying_task = False
+        robot.payload_weight_kg = 0.0
+        robot.goal = None
+        robot.path = []
+
+    # ------------------------------------------------------------------
     # Task allocation
     # ------------------------------------------------------------------
 
@@ -137,16 +248,14 @@ class SwarmCoordinator:
         if not idle or not pending:
             return
 
-        if self.allocation == "hungarian":
-            pairs = assign_hungarian(idle, pending)
-        else:
-            pairs = assign_nearest(idle, pending)
+        pairs = allocate_tasks(self.allocation, idle, pending, all_robots=self.robots)
 
         for robot, task in pairs:
             task.status = TaskStatus.ASSIGNED
             task.assigned_robot_id = robot.robot_id
             task.assigned_tick = tick
             robot.assign_task(task.task_id, tick)
+            robot.payload_weight_kg = getattr(task, "weight_kg", 2.0)
             self.events.append({
                 "type": "task_assigned",
                 "tick": tick,
@@ -284,7 +393,9 @@ class SwarmCoordinator:
         }
 
         for robot in ordered:
-            if robot.state in (RobotState.IDLE, RobotState.DONE, RobotState.BLOCKED) and not robot.path:
+            if robot.state in (RobotState.IDLE, RobotState.DONE, RobotState.BLOCKED, RobotState.CHARGING) and not robot.path:
+                if robot.state == RobotState.IDLE and self.battery_enabled:
+                    robot.consume_energy(0.05)
                 continue
 
             if not robot.path:
@@ -388,6 +499,17 @@ class SwarmCoordinator:
 
     def _handle_arrival(self, robot: Robot, tick: int, occupied: dict) -> None:
         """Called when a robot has reached the end of its current path."""
+        if robot.charging_target and (robot.row, robot.col) == robot.charging_target and not robot.carrying_task:
+            robot.state = RobotState.CHARGING
+            robot.goal = None
+            robot.path = []
+            self.events.append({
+                "type": "charging_started",
+                "tick": tick,
+                "robot_id": robot.robot_id,
+            })
+            return
+
         task = self.task_queue.get_by_id(robot.task_id) if robot.task_id else None
         if not task:
             robot.state = RobotState.IDLE
@@ -411,6 +533,7 @@ class SwarmCoordinator:
         elif robot.state in (RobotState.MOVING_TO_DROPOFF, RobotState.CARRYING) and robot.carrying_task:
             # Arrived at dropoff
             robot.carrying_task = False
+            robot.payload_weight_kg = 0.0
             robot.state = RobotState.IDLE
             task.status = TaskStatus.DONE
             task.completed_tick = tick

@@ -1,61 +1,139 @@
 /**
  * Purpose: Main live warehouse simulation view and interactive orchestration console.
- * Role in the project: Connects the live WebSocket stream to the canvas renderer, control panel, metrics HUD, and event feed.
- * Key contents: SimulatorPage component, Auth gate unlock handler, keyboard shortcut listeners (Space, N, R), cell click dispatcher.
- * Talks to: frontend/lib/useSimWebSocket.ts, frontend/lib/useAuth.ts, frontend/lib/api.ts, frontend/components/*.
+ * Role in the project: Connects the live WebSocket stream to the canvas renderer, control panel,
+ * robot inspector, replay timeline, metrics HUD, and event feed.
  */
 
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
-import Link from 'next/link';
-import { useAuth } from '../../lib/useAuth';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useSimWebSocket } from '../../lib/useSimWebSocket';
 import { api } from '../../lib/api';
 import WarehouseCanvas from '../../components/WarehouseCanvas';
+import Warehouse3D from '../../components/Warehouse3D';
 import ControlPanel from '../../components/ControlPanel';
 import MetricsPanel from '../../components/MetricsPanel';
 import EventFeed from '../../components/EventFeed';
+import RobotInspector from '../../components/RobotInspector';
 import clsx from 'clsx';
 import type { SimState } from '../../lib/types';
 
-const STATUS_DOT: Record<string, string> = {
-  connected: 'bg-green-500',
-  connecting: 'bg-yellow-500 animate-pulse',
-  disconnected: 'bg-red-500',
-  error: 'bg-red-500',
+const HEALTH_BADGE: Record<string, { dot: string; label: string; cls: string }> = {
+  healthy: { dot: 'bg-emerald-500', label: 'Backend Healthy', cls: 'text-emerald-300 border-emerald-700/60 bg-emerald-950/40' },
+  checking: { dot: 'bg-yellow-400 animate-pulse', label: 'Checking Backend', cls: 'text-yellow-300 border-yellow-700/60 bg-yellow-950/40' },
+  waking: { dot: 'bg-amber-400 animate-pulse', label: 'Waking Server...', cls: 'text-amber-300 border-amber-700/60 bg-amber-950/40' },
+  unreachable: { dot: 'bg-rose-500', label: 'Server Offline', cls: 'text-rose-300 border-rose-700/60 bg-rose-950/40' },
 };
 
-/**
- * Primary simulation workspace component.
- * Mounts the warehouse canvas, control sidebar, live metrics banner, and event feed.
- * Listens for global keyboard shortcuts (Space=Start/Pause, N=Step, R=Reset) and handles cell click modes.
- */
+const MAX_REPLAY_FRAMES = 250;
+
 export default function SimulatorPage() {
-  const { user, isAuthenticated, loading: authLoading, demoLogin } = useAuth();
-  const [demoLoggingIn, setDemoLoggingIn] = useState(false);
-  const { state, status, refresh, setState } = useSimWebSocket();
+  const {
+    state,
+    status,
+    healthStatus,
+    latencyMs,
+    reconnectAttempt,
+    elapsedWaitSec,
+    isOfflineDemo,
+    refresh,
+    retryNow,
+    loadOfflineDemo,
+    setState,
+  } = useSimWebSocket();
+
   const [clickMode, setClickMode] = useState<string>('none');
   const [selectedRobotId, setSelectedRobotId] = useState<number | null>(null);
-  const [taskPickup, setTaskPickup] = useState<[number, number] | null>(null);
+  const [rightTab, setRightTab] = useState<'metrics' | 'inspector'>('metrics');
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
+  const [heatmapMode, setHeatmapMode] = useState<'none' | 'movement' | 'waiting' | 'deadlock' | 'energy'>('none');
+  const [heatmapOpacity, setHeatmapOpacity] = useState(0.6);
+
+  // Canvas Zoom, Pan, Fullscreen
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [panMode, setPanMode] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const canvasBoxRef = useRef<HTMLDivElement | null>(null);
+
+  // Modals & Inline notices
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showDevSettings, setShowDevSettings] = useState(false);
   const [customApiInput, setCustomApiInput] = useState('');
-  const [isConnectingCustom, setIsConnectingCustom] = useState(false);
+  const [editWarning, setEditWarning] = useState<string | null>(null);
+
+  // Replay timeline state
+  const [replayFrames, setReplayFrames] = useState<SimState[]>([]);
+  const [replayIndex, setReplayIndex] = useState<number | null>(null);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState(1);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('wareswarm_api_url') || '';
-      setCustomApiInput(saved);
+      setCustomApiInput(localStorage.getItem('wareswarm_api_url') || '');
     }
   }, []);
 
+  // Capture state snapshots for replay timeline
+  useEffect(() => {
+    if (!state || replayIndex !== null) return;
+    setReplayFrames((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.tick === state.tick && last.robots.length === state.robots.length) {
+        return prev;
+      }
+      const next = [...prev, state];
+      return next.length > MAX_REPLAY_FRAMES ? next.slice(next.length - MAX_REPLAY_FRAMES) : next;
+    });
+  }, [state, replayIndex]);
+
+  // Replay auto-advance when user clicks Play in replay mode
+  useEffect(() => {
+    if (!replayPlaying || replayIndex === null) return;
+    const id = setInterval(() => {
+      setReplayIndex((idx) => {
+        if (idx === null) return null;
+        if (idx >= replayFrames.length - 1) {
+          setReplayPlaying(false);
+          return idx;
+        }
+        return idx + 1;
+      });
+    }, Math.max(80, Math.round(300 / replaySpeed)));
+    return () => clearInterval(id);
+  }, [replayPlaying, replayIndex, replayFrames.length, replaySpeed]);
+
+  const activeState = replayIndex !== null ? replayFrames[replayIndex] ?? state : state;
+
   // Default selected robot if not set
   useEffect(() => {
-    if (state?.robots && state.robots.length > 0) {
-      if (selectedRobotId === null || !state.robots.some((r) => r.id === selectedRobotId)) {
-        setSelectedRobotId(state.robots[0].id);
+    if (activeState?.robots && activeState.robots.length > 0) {
+      if (selectedRobotId === null || !activeState.robots.some((r) => r.id === selectedRobotId)) {
+        setSelectedRobotId(activeState.robots[0].id);
       }
     }
-  }, [state?.robots, selectedRobotId]);
+  }, [activeState?.robots, selectedRobotId]);
+
+  const toggleFullscreen = useCallback(() => {
+    const el = canvasBoxRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      el.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
+    } else {
+      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  const handleSelectRobotFromCanvas = useCallback((id: number | null) => {
+    setSelectedRobotId(id);
+    if (id !== null) setRightTab('inspector');
+  }, []);
 
   const handleManualAssign = async (params: {
     robot_id: number;
@@ -84,25 +162,19 @@ export default function SimulatorPage() {
 
   const handleSetCustomApi = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customApiInput.trim()) return;
     const clean = customApiInput.trim().replace(/\/+$/, '');
-    localStorage.setItem('wareswarm_api_url', clean);
-    setIsConnectingCustom(true);
+    if (clean) {
+      localStorage.setItem('wareswarm_api_url', clean);
+    } else {
+      localStorage.removeItem('wareswarm_api_url');
+    }
+    setShowDevSettings(false);
     window.location.reload();
   };
 
-  const handleDemoUnlock = async () => {
-    setDemoLoggingIn(true);
-    try {
-      await demoLogin();
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setDemoLoggingIn(false);
-    }
-  };
-
   const handleStart = async () => {
+    setReplayIndex(null);
+    setReplayPlaying(false);
     try {
       await api.start();
       await refresh();
@@ -121,6 +193,8 @@ export default function SimulatorPage() {
   };
 
   const handleResume = async () => {
+    setReplayIndex(null);
+    setReplayPlaying(false);
     try {
       await api.resume();
       await refresh();
@@ -130,6 +204,7 @@ export default function SimulatorPage() {
   };
 
   const handleStep = async () => {
+    setReplayIndex(null);
     try {
       const s = await api.step();
       if (s) setState(s as SimState);
@@ -139,6 +214,9 @@ export default function SimulatorPage() {
   };
 
   const handleReset = async (newConfig?: Record<string, unknown>) => {
+    setReplayIndex(null);
+    setReplayPlaying(false);
+    setReplayFrames([]);
     try {
       if (newConfig) {
         await api.configure(newConfig);
@@ -151,7 +229,7 @@ export default function SimulatorPage() {
     }
   };
 
-  // Global Keyboard shortcuts: Space = Start/Pause, N = Step, R = Reset
+  // Global Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -159,27 +237,54 @@ export default function SimulatorPage() {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        if (!state?.running) {
-          handleStart();
-        } else if (state.paused) {
-          handleResume();
-        } else {
-          handlePause();
-        }
+        if (!state?.running) handleStart();
+        else if (state.paused) handleResume();
+        else handlePause();
       } else if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
         handleStep();
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         handleReset();
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShowShortcuts((s) => !s);
+      } else if (e.key === '=' || e.key === '+') {
+        e.preventDefault();
+        setZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))));
+      } else if (e.key === '-') {
+        e.preventDefault();
+        setZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))));
+      } else if (e.key === 'ArrowLeft' && (!state?.running || state?.paused) && replayFrames.length > 0) {
+        e.preventDefault();
+        setReplayPlaying(false);
+        setReplayIndex((idx) => (idx === null ? Math.max(0, replayFrames.length - 2) : Math.max(0, idx - 1)));
+      } else if (e.key === 'ArrowRight' && replayIndex !== null) {
+        e.preventDefault();
+        setReplayPlaying(false);
+        setReplayIndex((idx) => {
+          if (idx === null) return null;
+          if (idx >= replayFrames.length - 1) return null;
+          return idx + 1;
+        });
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [state?.running, state?.paused]);
+  }, [state?.running, state?.paused, replayFrames.length, replayIndex, toggleFullscreen]);
 
   const handleCellClick = useCallback(async (row: number, col: number) => {
+    const editModes = new Set(['obstacle', 'robot', 'task_pickup', 'dropoff', 'free']);
+    if (editModes.has(clickMode) && state?.running && !state?.paused) {
+      setEditWarning('Pause the simulation before editing grid cells.');
+      setTimeout(() => setEditWarning(null), 3000);
+      return;
+    }
+
     try {
       if (clickMode === 'obstacle') {
         if (state?.grid?.cells) {
@@ -193,7 +298,6 @@ export default function SimulatorPage() {
         await api.addRobot(row, col);
         await refresh();
       } else if (clickMode === 'task_pickup') {
-        // Optimistic instant visual update: toggle to 2 (Pickup) or back to 0 if already 2
         if (state?.grid?.cells) {
           const newCells = state.grid.cells.map(r => [...r]);
           newCells[row][col] = newCells[row][col] === 2 ? 0 : 2;
@@ -232,85 +336,105 @@ export default function SimulatorPage() {
     }
   }, [clickMode, refresh, state, setState, selectedRobotId]);
 
-  const m = state?.metrics;
+  const m = activeState?.metrics;
+  const healthMeta = isOfflineDemo
+    ? { dot: 'bg-sky-400', label: 'Offline Demo Preview', cls: 'text-sky-300 border-sky-700/60 bg-sky-950/40' }
+    : HEALTH_BADGE[healthStatus] ?? HEALTH_BADGE.checking;
+
+  const progressPct = Math.min(95, Math.max(12, Math.round((elapsedWaitSec / 20) * 100)));
 
   return (
-    <div className="h-[calc(100vh-4rem)] flex flex-col">
+    <div className="min-h-[calc(100vh-4rem)] lg:h-[calc(100vh-4rem)] flex flex-col">
       {/* Status & Key Metrics Summary Bar */}
-      <div className="flex flex-wrap items-center justify-between px-4 py-2 bg-surface border-b border-surface-2 text-xs">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className={clsx('h-2.5 w-2.5 rounded-full', STATUS_DOT[status])} />
-            <span className="font-medium text-gray-300 capitalize">{status}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-surface border-b border-surface-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Backend Health Indicator */}
+          <div className={clsx('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-medium', healthMeta.cls)}>
+            <span className={clsx('h-2 w-2 rounded-full', healthMeta.dot)} />
+            <span>{healthMeta.label}</span>
+            {latencyMs !== null && healthStatus === 'healthy' && !isOfflineDemo && (
+              <span className="text-[10px] opacity-75 font-mono">{latencyMs}ms</span>
+            )}
+            {status !== 'connected' && reconnectAttempt > 0 && !isOfflineDemo && (
+              <span className="text-[10px] opacity-80 font-mono">· retry #{reconnectAttempt}</span>
+            )}
           </div>
 
-          <span className="text-gray-600">|</span>
-
           <span>
-            Tick: <b className="text-white font-mono">{state?.tick ?? 0}</b>
+            Tick: <b className="text-white font-mono">{activeState?.tick ?? 0}</b>
+            {replayIndex !== null && (
+              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-700 text-[10px] font-bold">
+                REPLAY
+              </span>
+            )}
           </span>
-
-          <span className="text-gray-600">|</span>
 
           <span
             className={clsx(
               'font-semibold uppercase px-2 py-0.5 rounded text-[11px]',
-              state?.coordination === 'swarm'
+              activeState?.coordination === 'swarm'
                 ? 'bg-blue-900/40 text-blue-400 border border-blue-800'
                 : 'bg-red-900/40 text-red-400 border border-red-800'
             )}
           >
-            {state?.coordination ?? 'SWARM'}
+            {activeState?.coordination ?? 'SWARM'}
           </span>
-
-          <span className="text-gray-600">|</span>
 
           <span className="font-medium text-gray-300">
-            {state?.running ? (state.paused ? '⏸ Paused' : '▶ Running') : '⏹ Stopped'}
+            {activeState?.running ? (activeState.paused ? '⏸ Paused' : '▶ Running') : '⏹ Stopped'}
           </span>
-
-          {clickMode === 'task_dropoff' && (
-            <span className="ml-3 text-yellow-400 font-medium animate-pulse">
-              📦 Step 2: Click any DROPOFF cell on the map
-            </span>
-          )}
         </div>
 
-        {/* Highlighted Key Metrics Bar */}
-        <div className="flex items-center gap-4 bg-surface-2/80 px-3 py-1 rounded-lg border border-gray-700/60">
-          <div className="flex items-center gap-1.5">
-            <span className="text-gray-400">Tasks:</span>
-            <span className="font-bold text-emerald-400 font-mono">{m?.tasks_completed ?? 0}</span>
+        {/* Highlighted Key Metrics Bar + Utility Triggers */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3 bg-surface-2/80 px-3 py-1 rounded-lg border border-gray-700/60">
+            <div className="flex items-center gap-1">
+              <span className="text-gray-400">Tasks:</span>
+              <span className="font-bold text-emerald-400 font-mono">{m?.tasks_completed ?? 0}</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="text-gray-400">Collisions:</span>
+              <span className={clsx('font-bold font-mono', (m?.collision_count ?? 0) > 0 ? 'text-rose-400' : 'text-emerald-400')}>
+                {m?.collision_count ?? 0}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="text-gray-400">Deadlocks:</span>
+              <span className="font-bold text-amber-400 font-mono">
+                {m?.deadlocks_detected ?? 0}
+                {m && m.deadlocks_resolved > 0 && <span className="text-[10px] text-gray-400 ml-0.5">({m.deadlocks_resolved}✓)</span>}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="text-gray-400">Dist:</span>
+              <span className="font-bold text-blue-400 font-mono">{Math.round(m?.total_distance ?? 0)}</span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-gray-400">Collisions:</span>
-            <span className={clsx('font-bold font-mono', (m?.collision_count ?? 0) > 0 ? 'text-rose-400' : 'text-emerald-400')}>
-              {m?.collision_count ?? 0}
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowShortcuts(true)}
+            title="Keyboard shortcuts (?)"
+            className="px-2 py-1 rounded-lg bg-surface-2 hover:bg-gray-700 border border-gray-700 text-gray-300 font-bold"
+          >
+            ?
+          </button>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-gray-400">Deadlocks:</span>
-            <span className="font-bold text-amber-400 font-mono">
-              {m?.deadlocks_detected ?? 0}
-              {m && m.deadlocks_resolved > 0 && <span className="text-[10px] text-gray-400 ml-0.5">({m.deadlocks_resolved}✓)</span>}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-gray-400">Total Distance:</span>
-            <span className="font-bold text-blue-400 font-mono">
-              {Math.round(m?.total_distance ?? 0)} <span className="text-[10px] text-gray-400 font-normal">cells</span>
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowDevSettings(true)}
+            title="Connection & Developer Settings"
+            className="px-2 py-1 rounded-lg bg-surface-2 hover:bg-gray-700 border border-gray-700 text-gray-300"
+          >
+            ⚙
+          </button>
         </div>
       </div>
 
-      {/* Main layout */}
-      <div className="flex flex-1 overflow-hidden gap-2 p-2">
+      {/* Main layout (stacks vertically on mobile, 3 columns on desktop) */}
+      <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden gap-2 p-2">
         {/* Left: control panel */}
-        <div className="w-64 shrink-0">
+        <div className="w-full lg:w-64 shrink-0 lg:h-full">
           <ControlPanel
             running={state?.running ?? false}
             paused={state?.paused ?? false}
@@ -321,66 +445,429 @@ export default function SimulatorPage() {
             onReset={handleReset}
             clickMode={clickMode}
             setClickMode={setClickMode}
-            state={state}
+            state={activeState}
             selectedRobotId={selectedRobotId}
-            setSelectedRobotId={setSelectedRobotId}
+            setSelectedRobotId={handleSelectRobotFromCanvas}
             onManualAssign={handleManualAssign}
             onSetPriority={handleSetPriority}
           />
         </div>
 
-        {/* Centre: canvas */}
-        <div className="flex-1 bg-surface rounded-xl overflow-hidden border border-surface-2 relative">
-          {!state && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center z-10 bg-surface/90">
-              <span className="text-3xl mb-3">🔌</span>
-              <h3 className="text-lg font-bold text-white mb-2">Connecting to Backend Simulator...</h3>
-              <p className="text-sm text-gray-400 max-w-md mb-4">
-                Enter your live Render backend URL or start the local Python server.
-              </p>
-              
-              <form onSubmit={handleSetCustomApi} className="flex flex-col sm:flex-row items-center gap-2 max-w-md w-full mb-4">
-                <input
-                  type="url"
-                  placeholder="https://your-backend.onrender.com"
-                  value={customApiInput}
-                  onChange={(e) => setCustomApiInput(e.target.value)}
-                  className="bg-surface-2 border border-gray-600 rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 flex-1 w-full focus:outline-none focus:border-accent"
-                />
+        {/* Centre: canvas + zoom/pan toolbar + replay timeline */}
+        <div
+          ref={canvasBoxRef}
+          className="flex-1 min-h-[380px] lg:min-h-0 bg-surface rounded-xl overflow-hidden border border-surface-2 relative flex flex-col"
+        >
+          {/* Floating Canvas Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-surface-2/70 border-b border-gray-800 text-[11px] z-10">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* 2D / 3D Switch */}
+              <div className="inline-flex rounded bg-surface border border-gray-700 p-0.5 mr-1">
                 <button
-                  type="submit"
-                  disabled={isConnectingCustom}
-                  className="px-4 py-2 bg-accent hover:bg-accent-hover text-black font-semibold text-xs rounded-lg transition-colors shrink-0"
+                  type="button"
+                  onClick={() => setViewMode('2d')}
+                  className={clsx('px-2 py-0.5 rounded font-bold', viewMode === '2d' ? 'bg-accent text-white' : 'text-gray-400 hover:text-white')}
                 >
-                  {isConnectingCustom ? 'Connecting...' : 'Connect Backend'}
+                  2D
                 </button>
-              </form>
-
-              <div className="text-[11px] text-gray-400 mb-1.5">Or for local development:</div>
-              <div className="bg-surface-2 border border-gray-700 rounded-lg p-2.5 text-xs font-mono text-accent select-all">
-                cd wareswarm/backend && python -m uvicorn app.main:app --port 8000
+                <button
+                  type="button"
+                  onClick={() => setViewMode('3d')}
+                  className={clsx('px-2 py-0.5 rounded font-bold', viewMode === '3d' ? 'bg-indigo-600 text-white' : 'text-gray-400 hover:text-white')}
+                >
+                  3D
+                </button>
               </div>
+
+              {viewMode === '2d' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))))}
+                    className="px-2 py-0.5 rounded bg-surface hover:bg-gray-700 border border-gray-700 text-gray-200 font-bold"
+                    title="Zoom Out (-)"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setZoom(1);
+                      setPan({ x: 0, y: 0 });
+                    }}
+                    className="px-2 py-0.5 rounded bg-surface hover:bg-gray-700 border border-gray-700 text-gray-300 font-mono"
+                    title="Reset Zoom & Pan"
+                  >
+                    {Math.round(zoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))))}
+                    className="px-2 py-0.5 rounded bg-surface hover:bg-gray-700 border border-gray-700 text-gray-200 font-bold"
+                    title="Zoom In (+)"
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPanMode((p) => !p)}
+                    className={clsx(
+                      'px-2 py-0.5 rounded border font-semibold transition-colors',
+                      panMode
+                        ? 'bg-accent text-white border-blue-400'
+                        : 'bg-surface text-gray-300 border-gray-700 hover:bg-gray-700'
+                    )}
+                    title="Drag to pan canvas (or hold Shift + drag)"
+                  >
+                    ✋ Pan
+                  </button>
+
+                  {/* Congestion Heatmap Controls */}
+                  <select
+                    value={heatmapMode}
+                    onChange={(e) => setHeatmapMode(e.target.value as any)}
+                    className="ml-1 bg-surface text-gray-200 rounded px-2 py-0.5 border border-gray-700 text-[11px]"
+                    title="Congestion Heatmap Overlay"
+                  >
+                    <option value="none">Heatmap: Off</option>
+                    <option value="movement">Heat: Movement</option>
+                    <option value="waiting">Heat: Waiting</option>
+                    <option value="deadlock">Heat: Deadlocks</option>
+                    <option value="energy">Heat: Energy</option>
+                  </select>
+                  {heatmapMode !== 'none' && (
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={0.9}
+                      step={0.1}
+                      value={heatmapOpacity}
+                      onChange={(e) => setHeatmapOpacity(Number(e.target.value))}
+                      className="w-16 accent-amber-500 cursor-pointer"
+                      title="Heatmap Opacity"
+                    />
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {editWarning && (
+                <span className="text-amber-400 font-semibold animate-pulse">{editWarning}</span>
+              )}
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="px-2 py-0.5 rounded bg-surface hover:bg-gray-700 border border-gray-700 text-gray-200 font-semibold"
+                title="Toggle Fullscreen (F)"
+              >
+                {isFullscreen ? '⤢ Exit Fullscreen' : '⛶ Fullscreen'}
+              </button>
+            </div>
+          </div>
+
+          {/* Canvas Area */}
+          <div className="flex-1 relative overflow-hidden">
+            {!activeState && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center z-20 bg-surface/95 backdrop-blur">
+                <div className="w-12 h-12 rounded-2xl bg-blue-950/70 border border-blue-700/60 flex items-center justify-center text-2xl mb-3">
+                  {healthStatus === 'unreachable' ? '🛰️' : '⚡'}
+                </div>
+                <h3 className="text-lg font-bold text-white mb-1.5">
+                  {healthStatus === 'unreachable'
+                    ? 'Simulation Server Currently Unavailable'
+                    : 'Waking Up Simulation Engine...'}
+                </h3>
+                <p className="text-xs text-gray-400 max-w-md mb-4 leading-relaxed">
+                  {healthStatus === 'unreachable'
+                    ? 'Auto-reconnection is running in the background. You can retry immediately or launch the interactive offline demo preview.'
+                    : `Connecting automatically to the WareSwarm simulation backend${elapsedWaitSec > 3 ? ` (cold start: ${elapsedWaitSec}s)` : ''}...`}
+                </p>
+
+                {/* Startup Progress Bar */}
+                <div className="w-full max-w-xs h-2 bg-surface-2 rounded-full overflow-hidden border border-gray-700 mb-4">
+                  <div
+                    className={clsx(
+                      'h-full transition-all duration-500 rounded-full',
+                      healthStatus === 'unreachable' ? 'bg-rose-500' : 'bg-gradient-to-r from-blue-500 to-emerald-400'
+                    )}
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={retryNow}
+                    className="px-4 py-2 bg-accent hover:bg-blue-500 text-white text-xs font-bold rounded-lg transition-colors"
+                  >
+                    ↻ Retry Connection
+                  </button>
+                  <button
+                    type="button"
+                    onClick={loadOfflineDemo}
+                    className="px-4 py-2 bg-surface-2 hover:bg-gray-700 border border-gray-600 text-gray-200 text-xs font-semibold rounded-lg transition-colors"
+                  >
+                    ▶ Load Offline Demo Preview
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {viewMode === '3d' ? (
+              <Warehouse3D
+                state={activeState}
+                selectedRobotId={selectedRobotId}
+                onSelectRobot={(id) => handleSelectRobotFromCanvas(id)}
+              />
+            ) : (
+              <WarehouseCanvas
+                state={activeState}
+                onCellClick={handleCellClick}
+                clickMode={clickMode}
+                selectedRobotId={selectedRobotId}
+                onSelectRobot={handleSelectRobotFromCanvas}
+                zoom={zoom}
+                pan={pan}
+                onZoomChange={setZoom}
+                onPanChange={setPan}
+                panMode={panMode}
+                heatmapMode={heatmapMode}
+                heatmapOpacity={heatmapOpacity}
+              />
+            )}
+          </div>
+
+          {/* Replay Timeline Bar (when snapshots are recorded & simulation is paused/stopped) */}
+          {replayFrames.length > 1 && (!state?.running || state?.paused) && (
+            <div className="px-3 py-1.5 bg-surface-2/80 border-t border-gray-800 flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="font-bold text-gray-300 uppercase tracking-wider text-[10px]">
+                Replay
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setReplayPlaying(false);
+                  setReplayIndex((idx) =>
+                    idx === null ? Math.max(0, replayFrames.length - 2) : Math.max(0, idx - 1)
+                  );
+                }}
+                className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200"
+                title="Previous Recorded Tick (←)"
+              >
+                ⏮
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (replayIndex === null) setReplayIndex(0);
+                  setReplayPlaying((p) => !p);
+                }}
+                className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200 font-semibold"
+              >
+                {replayPlaying ? '⏸' : '▶'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setReplayPlaying(false);
+                  setReplayIndex((idx) => {
+                    if (idx === null) return null;
+                    if (idx >= replayFrames.length - 1) return null;
+                    return idx + 1;
+                  });
+                }}
+                className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200"
+                title="Next Recorded Tick (→)"
+              >
+                ⏭
+              </button>
+              <select
+                value={replaySpeed}
+                onChange={(e) => setReplaySpeed(Number(e.target.value))}
+                className="bg-surface border border-gray-700 rounded px-1.5 py-0.5 text-[10px] text-gray-200"
+                title="Playback Speed"
+              >
+                <option value={0.5}>0.5x</option>
+                <option value={1}>1x</option>
+                <option value={2}>2x</option>
+              </select>
+              <input
+                type="range"
+                min={0}
+                max={replayFrames.length - 1}
+                value={replayIndex ?? replayFrames.length - 1}
+                onChange={(e) => {
+                  setReplayPlaying(false);
+                  setReplayIndex(Number(e.target.value));
+                }}
+                className="flex-1 min-w-[100px] accent-purple-500 cursor-pointer"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const idx = replayFrames.findIndex((f) => f.events.some((ev) => ev.type === 'collision' || ev.type === 'deadlock_detected'));
+                  if (idx >= 0) {
+                    setReplayPlaying(false);
+                    setReplayIndex(idx);
+                  }
+                }}
+                className="px-2 py-0.5 rounded bg-rose-950/60 border border-rose-800 text-rose-300 text-[10px] font-semibold"
+                title="Jump to first recorded collision or deadlock"
+              >
+                ⚠ Alert
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const blob = new Blob([JSON.stringify(replayFrames, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `wareswarm_recording_${Date.now()}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200 text-[10px]"
+                title="Export Simulation Recording JSON"
+              >
+                ↓ Export
+              </button>
+              <span className="font-mono text-gray-400">
+                T{activeState?.tick ?? 0} ({(replayIndex ?? replayFrames.length - 1) + 1}/{replayFrames.length})
+              </span>
+              {replayIndex !== null && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplayPlaying(false);
+                    setReplayIndex(null);
+                  }}
+                  className="px-2 py-0.5 rounded bg-purple-600 hover:bg-purple-500 text-white font-bold"
+                >
+                  Live
+                </button>
+              )}
             </div>
           )}
-          <WarehouseCanvas
-            state={state}
-            onCellClick={handleCellClick}
-            clickMode={clickMode as any}
-            selectedRobotId={selectedRobotId}
-            onSelectRobot={setSelectedRobotId}
-          />
         </div>
 
-        {/* Right: metrics + events */}
-        <div className="w-64 shrink-0 flex flex-col gap-2">
-          <div className="flex-1 bg-surface border border-surface-2 rounded-xl p-3 overflow-y-auto">
-            <MetricsPanel metrics={state?.metrics ?? null} />
+        {/* Right: Tabbed Metrics / Robot Inspector + Event Feed */}
+        <div className="w-full lg:w-72 shrink-0 flex flex-col gap-2 lg:h-full">
+          <div className="flex-1 bg-surface border border-surface-2 rounded-xl p-3 overflow-y-auto flex flex-col">
+            <div className="grid grid-cols-2 gap-1 bg-surface-2 p-1 rounded-lg mb-3 border border-gray-800">
+              <button
+                type="button"
+                onClick={() => setRightTab('metrics')}
+                className={clsx(
+                  'py-1 rounded text-xs font-bold transition-colors',
+                  rightTab === 'metrics' ? 'bg-accent text-white' : 'text-gray-400 hover:text-white'
+                )}
+              >
+                Key Metrics
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab('inspector')}
+                className={clsx(
+                  'py-1 rounded text-xs font-bold transition-colors',
+                  rightTab === 'inspector' ? 'bg-sky-600 text-white' : 'text-gray-400 hover:text-white'
+                )}
+              >
+                Robot Inspector
+              </button>
+            </div>
+
+            {rightTab === 'metrics' ? (
+              <MetricsPanel metrics={activeState?.metrics ?? null} />
+            ) : (
+              <RobotInspector
+                robots={activeState?.robots ?? []}
+                selectedRobotId={selectedRobotId}
+                onSelectRobot={(id) => setSelectedRobotId(id)}
+                plannerName={activeState?.config?.planner}
+              />
+            )}
           </div>
-          <div className="h-44">
-            <EventFeed events={state?.events ?? []} />
+
+          <div className="h-48 lg:h-44">
+            <EventFeed events={activeState?.events ?? []} />
           </div>
         </div>
       </div>
+
+      {/* Keyboard Shortcuts Modal */}
+      {showShortcuts && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowShortcuts(false)}>
+          <div className="bg-surface border border-surface-2 rounded-2xl max-w-sm w-full p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-white">Keyboard Shortcuts</h3>
+              <button onClick={() => setShowShortcuts(false)} className="text-gray-400 hover:text-white text-sm">✕</button>
+            </div>
+            <div className="space-y-2 text-xs">
+              {[
+                ['Space', 'Start / Pause / Resume simulation'],
+                ['N', 'Step forward 1 tick (when paused)'],
+                ['R', 'Stop & Reset simulation to tick 0'],
+                ['F', 'Toggle canvas Fullscreen'],
+                ['+ / -', 'Zoom canvas in / out'],
+                ['Shift + Drag', 'Pan warehouse floor'],
+                ['← / →', 'Scrub replay timeline when paused'],
+                ['?', 'Toggle this shortcuts panel'],
+              ].map(([k, desc]) => (
+                <div key={k} className="flex items-center justify-between border-b border-gray-800 pb-1.5">
+                  <kbd className="px-2 py-0.5 rounded bg-surface-2 border border-gray-700 font-mono text-[11px] text-accent">{k}</kbd>
+                  <span className="text-gray-300 text-right">{desc}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Developer Connection Settings Modal (Hidden from main workflow) */}
+      {showDevSettings && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowDevSettings(false)}>
+          <div className="bg-surface border border-surface-2 rounded-2xl max-w-md w-full p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-white">Developer Backend Settings</h3>
+              <button onClick={() => setShowDevSettings(false)} className="text-gray-400 hover:text-white text-sm">✕</button>
+            </div>
+            <p className="text-xs text-gray-400 mb-3">
+              WareSwarm connects automatically to the deployed backend. Override below only if pointing to a custom or local FastAPI instance.
+            </p>
+            <form onSubmit={handleSetCustomApi} className="space-y-3">
+              <input
+                type="url"
+                placeholder="Default (leave blank for automatic)"
+                value={customApiInput}
+                onChange={(e) => setCustomApiInput(e.target.value)}
+                className="w-full bg-surface-2 border border-gray-700 rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-accent"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    localStorage.removeItem('wareswarm_api_url');
+                    setCustomApiInput('');
+                    setShowDevSettings(false);
+                    window.location.reload();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-gray-700 text-xs text-gray-300 font-semibold"
+                >
+                  Use Default
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-lg bg-accent hover:bg-blue-500 text-xs text-white font-bold"
+                >
+                  Save & Reconnect
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

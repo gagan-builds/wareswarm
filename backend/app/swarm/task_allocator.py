@@ -1,30 +1,15 @@
 """
-task_allocator.py - Multi-Robot Task Assignment Strategies.
+task_allocator.py - Multi-Robot AI Task Assignment Strategies.
 
-Purpose:
-    Assigns pending warehouse cargo transport tasks to idle robots using either
-    greedy nearest-neighbor heuristic or optimal Hungarian bipartite matching.
-
-Role in the project:
-    Initial step in the swarm coordination cycle. Called every tick by SwarmCoordinator
-    to dispatch available robots to incoming customer orders.
-
-Key contents:
-    - assign_nearest(): Greedy O(R * T) assignment pairing each task to the closest idle robot.
-    - assign_hungarian(): Global O(R^3) optimal bipartite matching minimizing total fleet travel.
-    - allocate_tasks(): Factory function dispatching between allocation strategies based on config.
-
-Talks to:
-    - app.core.robot.Robot: Reads robot current positions and idle states.
-    - app.core.task.Task: Reads task pickup coordinates and status.
-    - app.swarm.coordinator.SwarmCoordinator: Receives matched (robot, task) pairs.
-
-Algorithm Details:
-    - Idea: Solves the task-to-robot allocation problem. Nearest-robot greedily picks the
-      minimum Manhattan distance robot for each task. Hungarian algorithm models fleet and
-      tasks as a complete bipartite cost matrix and solves the global minimum-weight assignment.
-    - Time Complexity: O(R * T) for greedy nearest; O(max(R, T)^3) for Hungarian algorithm.
-    - Project Objective: Maximize fleet throughput and minimize idle transit travel distance.
+Strategies implemented:
+  1. nearest          - Greedy nearest Manhattan distance
+  2. fcfs             - First Come First Served
+  3. round_robin      - Fair cyclic workload balancing
+  4. hungarian        - Global optimal bipartite matching (scipy)
+  5. priority         - Urgent/High order priority first, matched to highest-priority/closest robot
+  6. battery_aware    - Factors remaining battery % and payload weight
+  7. congestion_aware - Penalizes crowded pickup corridors based on active robot density
+  8. cost_optimized   - Multi-objective cost combining distance, battery, workload, congestion, and order urgency
 """
 
 from __future__ import annotations
@@ -34,21 +19,37 @@ if TYPE_CHECKING:
     from app.core.robot import Robot
     from app.core.task import Task
 
+PRIORITY_WEIGHT = {
+    "urgent": 4,
+    "high": 3,
+    "normal": 2,
+    "low": 1,
+}
+
+ALLOCATION_STRATEGIES = [
+    "nearest",
+    "fcfs",
+    "round_robin",
+    "hungarian",
+    "priority",
+    "battery_aware",
+    "congestion_aware",
+    "cost_optimized",
+]
+
+
+def _manhattan(r1: int, c1: int, r2: int, c2: int) -> int:
+    return abs(r1 - r2) + abs(c1 - c2)
+
+
+def _local_congestion(row: int, col: int, all_robots: list["Robot"], radius: int = 3) -> int:
+    return sum(1 for r in all_robots if _manhattan(r.row, r.col, row, col) <= radius)
+
 
 def assign_nearest(
     idle_robots: list["Robot"],
     pending_tasks: list["Task"],
 ) -> list[tuple["Robot", "Task"]]:
-    """
-    Greedy nearest-robot assignment.
-
-    Each pending task is matched to the closest idle robot (Manhattan
-    distance from robot to task pickup).  Robots already matched are
-    excluded from subsequent assignments.
-
-    Returns:
-        List of (robot, task) pairs to assign.
-    """
     assignments: list[tuple["Robot", "Task"]] = []
     available = list(idle_robots)
 
@@ -57,7 +58,7 @@ def assign_nearest(
             break
         best_robot = min(
             available,
-            key=lambda r: abs(r.row - task.pickup_row) + abs(r.col - task.pickup_col),
+            key=lambda r: _manhattan(r.row, r.col, task.pickup_row, task.pickup_col),
         )
         assignments.append((best_robot, task))
         available.remove(best_robot)
@@ -65,47 +66,187 @@ def assign_nearest(
     return assignments
 
 
+def assign_fcfs(
+    idle_robots: list["Robot"],
+    pending_tasks: list["Task"],
+) -> list[tuple["Robot", "Task"]]:
+    ordered_tasks = sorted(pending_tasks, key=lambda t: (t.created_tick, t.task_id))
+    ordered_robots = sorted(idle_robots, key=lambda r: r.robot_id)
+    return list(zip(ordered_robots, ordered_tasks))
+
+
+def assign_round_robin(
+    idle_robots: list["Robot"],
+    pending_tasks: list["Task"],
+) -> list[tuple["Robot", "Task"]]:
+    # Balance assignments by selecting robots with fewest completed tasks first
+    ordered_robots = sorted(idle_robots, key=lambda r: (r.tasks_done, r.robot_id))
+    return list(zip(ordered_robots, pending_tasks))
+
+
 def assign_hungarian(
     idle_robots: list["Robot"],
     pending_tasks: list["Task"],
 ) -> list[tuple["Robot", "Task"]]:
-    """
-    Hungarian algorithm assignment via scipy.
-
-    Builds a cost matrix (robot × task) where cost[i][j] = Manhattan
-    distance from robot i to task j's pickup.  Falls back to nearest-robot
-    if scipy is not installed.
-
-    Returns:
-        List of (robot, task) pairs to assign.
-    """
     if not idle_robots or not pending_tasks:
         return []
-
     try:
         import numpy as np
         from scipy.optimize import linear_sum_assignment  # type: ignore[import]
     except ImportError:
-        # scipy not available – fall back gracefully
         return assign_nearest(idle_robots, pending_tasks)
 
     n_robots = len(idle_robots)
     n_tasks = len(pending_tasks)
     size = max(n_robots, n_tasks)
-
-    # Pad cost matrix to square with large sentinel cost
-    BIG = 10_000
+    BIG = 10_000.0
     cost = np.full((size, size), BIG, dtype=float)
 
     for i, robot in enumerate(idle_robots):
         for j, task in enumerate(pending_tasks):
-            cost[i, j] = abs(robot.row - task.pickup_row) + abs(robot.col - task.pickup_col)
+            cost[i, j] = _manhattan(robot.row, robot.col, task.pickup_row, task.pickup_col)
 
     row_ind, col_ind = linear_sum_assignment(cost)
-
     assignments: list[tuple["Robot", "Task"]] = []
     for ri, ci in zip(row_ind, col_ind):
         if ri < n_robots and ci < n_tasks and cost[ri, ci] < BIG:
             assignments.append((idle_robots[ri], pending_tasks[ci]))
-
     return assignments
+
+
+def assign_priority(
+    idle_robots: list["Robot"],
+    pending_tasks: list["Task"],
+) -> list[tuple["Robot", "Task"]]:
+    ordered_tasks = sorted(
+        pending_tasks,
+        key=lambda t: (-PRIORITY_WEIGHT.get(getattr(t, "priority_level", "normal"), 2), t.created_tick, t.task_id),
+    )
+    available = list(idle_robots)
+    assignments: list[tuple["Robot", "Task"]] = []
+    for task in ordered_tasks:
+        if not available:
+            break
+        best_robot = min(
+            available,
+            key=lambda r: (-r.priority, _manhattan(r.row, r.col, task.pickup_row, task.pickup_col)),
+        )
+        assignments.append((best_robot, task))
+        available.remove(best_robot)
+    return assignments
+
+
+def assign_battery_aware(
+    idle_robots: list["Robot"],
+    pending_tasks: list["Task"],
+) -> list[tuple["Robot", "Task"]]:
+    available = [r for r in idle_robots if getattr(r, "battery_pct", 100.0) > 15.0]
+    assignments: list[tuple["Robot", "Task"]] = []
+    for task in pending_tasks:
+        if not available:
+            break
+        weight = getattr(task, "weight_kg", 2.0)
+        best_robot = min(
+            available,
+            key=lambda r: (
+                _manhattan(r.row, r.col, task.pickup_row, task.pickup_col)
+                + max(0.0, 90.0 - getattr(r, "battery_pct", 100.0)) * (0.4 + 0.05 * weight)
+            ),
+        )
+        assignments.append((best_robot, task))
+        available.remove(best_robot)
+    return assignments
+
+
+def assign_congestion_aware(
+    idle_robots: list["Robot"],
+    pending_tasks: list["Task"],
+    all_robots: list["Robot"] | None = None,
+) -> list[tuple["Robot", "Task"]]:
+    fleet = all_robots if all_robots is not None else idle_robots
+    available = list(idle_robots)
+    assignments: list[tuple["Robot", "Task"]] = []
+    # Sort tasks with less congested pickup zones first to prevent pileups
+    ordered_tasks = sorted(
+        pending_tasks,
+        key=lambda t: (_local_congestion(t.pickup_row, t.pickup_col, fleet), t.created_tick),
+    )
+    for task in ordered_tasks:
+        if not available:
+            break
+        pickup_traffic = _local_congestion(task.pickup_row, task.pickup_col, fleet)
+        best_robot = min(
+            available,
+            key=lambda r: (
+                _manhattan(r.row, r.col, task.pickup_row, task.pickup_col)
+                + pickup_traffic * 2.5
+                + _local_congestion(r.row, r.col, fleet) * 1.5
+            ),
+        )
+        assignments.append((best_robot, task))
+        available.remove(best_robot)
+    return assignments
+
+
+def assign_cost_optimized(
+    idle_robots: list["Robot"],
+    pending_tasks: list["Task"],
+    all_robots: list["Robot"] | None = None,
+) -> list[tuple["Robot", "Task"]]:
+    if not idle_robots or not pending_tasks:
+        return []
+    fleet = all_robots if all_robots is not None else idle_robots
+    try:
+        import numpy as np
+        from scipy.optimize import linear_sum_assignment  # type: ignore[import]
+    except ImportError:
+        return assign_battery_aware(idle_robots, pending_tasks)
+
+    n_robots = len(idle_robots)
+    n_tasks = len(pending_tasks)
+    size = max(n_robots, n_tasks)
+    BIG = 100_000.0
+    cost = np.full((size, size), BIG, dtype=float)
+
+    for i, robot in enumerate(idle_robots):
+        bat = getattr(robot, "battery_pct", 100.0)
+        bat_pen = max(0.0, 85.0 - bat) * 0.45
+        load_pen = robot.tasks_done * 0.5
+        for j, task in enumerate(pending_tasks):
+            dist = _manhattan(robot.row, robot.col, task.pickup_row, task.pickup_col)
+            traffic = _local_congestion(task.pickup_row, task.pickup_col, fleet) * 2.0
+            prio_bonus = PRIORITY_WEIGHT.get(getattr(task, "priority_level", "normal"), 2) * 3.0
+            cost[i, j] = max(0.1, dist + bat_pen + load_pen + traffic - prio_bonus)
+
+    row_ind, col_ind = linear_sum_assignment(cost)
+    assignments: list[tuple["Robot", "Task"]] = []
+    for ri, ci in zip(row_ind, col_ind):
+        if ri < n_robots and ci < n_tasks and cost[ri, ci] < BIG:
+            assignments.append((idle_robots[ri], pending_tasks[ci]))
+    return assignments
+
+
+def allocate_tasks(
+    strategy: str,
+    idle_robots: list["Robot"],
+    pending_tasks: list["Task"],
+    all_robots: list["Robot"] | None = None,
+) -> list[tuple["Robot", "Task"]]:
+    """Dispatch task assignment to the requested AI allocation strategy."""
+    if not idle_robots or not pending_tasks:
+        return []
+    if strategy == "fcfs":
+        return assign_fcfs(idle_robots, pending_tasks)
+    if strategy == "round_robin":
+        return assign_round_robin(idle_robots, pending_tasks)
+    if strategy == "hungarian":
+        return assign_hungarian(idle_robots, pending_tasks)
+    if strategy == "priority":
+        return assign_priority(idle_robots, pending_tasks)
+    if strategy == "battery_aware":
+        return assign_battery_aware(idle_robots, pending_tasks)
+    if strategy == "congestion_aware":
+        return assign_congestion_aware(idle_robots, pending_tasks, all_robots)
+    if strategy == "cost_optimized":
+        return assign_cost_optimized(idle_robots, pending_tasks, all_robots)
+    return assign_nearest(idle_robots, pending_tasks)

@@ -54,7 +54,7 @@ class SimConfig:
         heuristic: str = "manhattan",
         connectivity: int = 4,
         coordination: str = "swarm",   # "swarm" | "naive"
-        allocation: str = "nearest",   # "nearest" | "hungarian"
+        allocation: str = "nearest",
         task_rate: float = 0.0,
         auto_assign_tasks: bool | None = None,
         seed: int | None = None,
@@ -62,6 +62,10 @@ class SimConfig:
         map_preset: str = "warehouse",
         grid_width: int = 30,
         grid_height: int = 20,
+        battery_enabled: bool = True,
+        battery_capacity_wh: float = 100.0,
+        low_battery_threshold: float = 20.0,
+        charging_speed_pct: float = 8.0,
     ) -> None:
         self.num_robots = max(1, min(num_robots, settings.max_robots))
         self.planner = planner
@@ -79,6 +83,10 @@ class SimConfig:
         self.map_preset = map_preset
         self.grid_width = min(grid_width, settings.max_grid_width)
         self.grid_height = min(grid_height, settings.max_grid_height)
+        self.battery_enabled = battery_enabled
+        self.battery_capacity_wh = max(10.0, float(battery_capacity_wh))
+        self.low_battery_threshold = max(5.0, min(50.0, float(low_battery_threshold)))
+        self.charging_speed_pct = max(1.0, min(50.0, float(charging_speed_pct)))
 
 
 # ---------------------------------------------------------------------------
@@ -110,6 +118,18 @@ class Simulator:
         self._broadcast_fn: Callable[[dict], Any] | None = None
         self.events_log: list[dict] = []
         self.run_id: int | None = None
+        # Heatmap & Analytics telemetry
+        self.movement_heat: list[list[float]] = []
+        self.wait_heat: list[list[float]] = []
+        self.deadlock_heat: list[list[float]] = []
+        self.energy_heat: list[list[float]] = []
+        self.time_series: list[dict] = []
+        # Failure / Stress simulation tracking
+        self.disabled_chargers: set[tuple[int, int]] = set()
+        self.disabled_dropoffs: set[tuple[int, int]] = set()
+        self.temp_obstacles: dict[tuple[int, int], int] = {}  # (r,c) -> expiry_tick
+        self.comms_blackout_until: int = 0
+        self.on_task_completed_cb: Callable[[Task], None] | None = None
         self._build_world()
 
     def set_broadcast(self, fn: Callable[[dict], Any]) -> None:
@@ -215,8 +235,20 @@ class Simulator:
                 row=r, col=c,
                 color=ROBOT_COLORS[i % len(ROBOT_COLORS)],
                 start_pos=(r, c),
+                battery_capacity_wh=getattr(cfg, "battery_capacity_wh", 100.0),
             )
             self.robots.append(robot)
+
+        # Reset heatmaps & stress state
+        self.movement_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
+        self.wait_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
+        self.deadlock_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
+        self.energy_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
+        self.time_series = []
+        self.disabled_chargers.clear()
+        self.disabled_dropoffs.clear()
+        self.temp_obstacles.clear()
+        self.comms_blackout_until = 0
 
         # Tasks
         self.task_queue = TaskQueue()
@@ -250,6 +282,10 @@ class Simulator:
             connectivity=cfg.connectivity,
             allocation=cfg.allocation,
             auto_assign_tasks=getattr(cfg, "auto_assign_tasks", False),
+            battery_enabled=getattr(cfg, "battery_enabled", True),
+            low_battery_threshold=getattr(cfg, "low_battery_threshold", 20.0),
+            charging_speed_pct=getattr(cfg, "charging_speed_pct", 8.0),
+            disabled_chargers=self.disabled_chargers,
         )
 
     def start(self) -> None:
@@ -309,24 +345,81 @@ class Simulator:
         self.tick += 1
         cfg = self.config
 
+        # Expire temporary obstacles from stress testing
+        expired = [pos for pos, exp in self.temp_obstacles.items() if self.tick >= exp]
+        for pos in expired:
+            del self.temp_obstacles[pos]
+            if self.grid.in_bounds(pos[0], pos[1]) and self.grid.cell_type(pos[0], pos[1]) == CellType.OBSTACLE:
+                self.grid.set_cell(pos[0], pos[1], CellType.FREE)
+
         # Auto-generate tasks only if auto_assign_tasks is True
         if getattr(cfg, "auto_assign_tasks", False) and self._rng.random() < cfg.task_rate:
             self._generate_random_task()
 
         tick_events: list[dict] = []
 
-        if cfg.coordination == "swarm" and self.coordinator:
+        if self.tick <= self.comms_blackout_until:
+            # Communication interruption: freeze new allocations/replans briefly
+            tick_events.append({"type": "comms_interrupted", "tick": self.tick})
+        elif cfg.coordination == "swarm" and self.coordinator:
             # --- SWARM mode: coordinator handles everything ---
             tick_events = self.coordinator.tick(self.tick)
-
         else:
             # --- NAIVE mode: each robot moves independently ---
             tick_events = self._naive_tick()
+
+        # Accumulate heatmaps & notify completion hooks
+        self._update_telemetry(tick_events)
 
         self.events_log.extend(tick_events)
         # Keep last 500 events
         if len(self.events_log) > 500:
             self.events_log = self.events_log[-500:]
+
+    def _update_telemetry(self, tick_events: list[dict]) -> None:
+        """Record per-cell heatmaps, time-series analytics, and order completion hooks."""
+        if len(self.movement_heat) == self.grid.height and (not self.movement_heat or len(self.movement_heat[0]) == self.grid.width):
+            for r in self.robots:
+                if not (0 <= r.row < self.grid.height and 0 <= r.col < self.grid.width):
+                    continue
+                if r.state in (RobotState.MOVING_TO_PICKUP, RobotState.MOVING_TO_DROPOFF, RobotState.CARRYING):
+                    self.movement_heat[r.row][r.col] += 1.0
+                    self.energy_heat[r.row][r.col] += 0.45 + (0.04 * r.payload_weight_kg if r.carrying_task else 0.0)
+                elif r.state == RobotState.WAITING:
+                    self.wait_heat[r.row][r.col] += 1.0
+                    self.energy_heat[r.row][r.col] += 0.05
+            for ev in tick_events:
+                if ev.get("type") in ("deadlock_detected", "deadlock_resolved"):
+                    rid = ev.get("leader") or ev.get("robot_id")
+                    rob = next((x for x in self.robots if x.robot_id == rid), None)
+                    if rob and 0 <= rob.row < self.grid.height and 0 <= rob.col < self.grid.width:
+                        self.deadlock_heat[rob.row][rob.col] += 1.0
+
+        # Trigger inventory/order completion hook
+        if self.on_task_completed_cb:
+            for ev in tick_events:
+                if ev.get("type") == "task_completed" and ev.get("task_id"):
+                    t = self.task_queue.get_by_id(int(ev["task_id"]))
+                    if t:
+                        self.on_task_completed_cb(t)
+
+        # Sample time-series every 5 ticks (or first 5 ticks)
+        if self.tick <= 5 or self.tick % 5 == 0:
+            pending = len(self.task_queue.get_pending())
+            in_flight = sum(1 for t in self.task_queue.get_all() if t.status.value == "in_flight")
+            snap = self.metrics.snapshot(self.tick, self.robots, pending, in_flight)
+            self.time_series.append({
+                "tick": self.tick,
+                "tasks_completed": snap.tasks_completed,
+                "throughput": snap.throughput,
+                "utilisation_moving": snap.utilisation_moving,
+                "avg_battery_pct": snap.avg_battery_pct,
+                "total_energy_wh": snap.total_energy_wh,
+                "collisions": snap.collision_count,
+                "deadlocks": snap.deadlocks_detected,
+            })
+            if len(self.time_series) > 200:
+                self.time_series = self.time_series[-200:]
 
     # ------------------------------------------------------------------
     # NAIVE mode
@@ -684,6 +777,10 @@ class Simulator:
                 "custom_map_name": self.custom_map_name,
                 "grid_width": self.config.grid_width,
                 "grid_height": self.config.grid_height,
+                "battery_enabled": getattr(self.config, "battery_enabled", True),
+                "battery_capacity_wh": getattr(self.config, "battery_capacity_wh", 100.0),
+                "low_battery_threshold": getattr(self.config, "low_battery_threshold", 20.0),
+                "charging_speed_pct": getattr(self.config, "charging_speed_pct", 8.0),
             },
             "robots": [r.to_dict() for r in self.robots],
             "tasks": [t.to_dict() for t in self.task_queue.get_all()[-100:]],
@@ -693,8 +790,15 @@ class Simulator:
                 for c in range(self.grid.width)
                 if self.grid.cell_type(r, c).value == 1
             ],
-            "events": self.events_log[-20:],
+            "events": self.events_log[-30:],
             "metrics": metrics.to_dict(),
+            "heatmaps": {
+                "movement": self.movement_heat,
+                "waiting": self.wait_heat,
+                "deadlock": self.deadlock_heat,
+                "energy": self.energy_heat,
+            },
+            "time_series": self.time_series[-60:],
             "grid": {
                 "width": self.grid.width,
                 "height": self.grid.height,

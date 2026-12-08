@@ -15,6 +15,7 @@ export type RobotState =
   | 'waiting'           // Robot is temporarily yielding to let higher-priority robot pass
   | 'replanning'        // Robot detected a conflict or obstacle and is computing a new path
   | 'blocked'           // Robot cannot find an alternate route and is in a deadlock resolution cycle
+  | 'charging'          // Robot is docked at a charging pad recharging battery
   | 'done';             // Robot finished all assigned work
 
 /** Numerical cell types matching backend Grid cell values. */
@@ -26,11 +27,13 @@ export interface RobotMetrics {
   total_wait: number;     // Total ticks spent in waiting state
   total_moving: number;   // Total ticks spent moving across cells
   tasks_done: number;     // Total warehouse tasks successfully completed
+  utilization_pct?: number;
 }
 
 /** Complete runtime snapshot of a single robot transmitted over WebSocket or REST. */
 export interface RobotData {
   id: number;                          // Unique integer robot identifier (e.g. 0, 1, 2)
+  name?: string;                       // Display name (e.g. AGV-01)
   x: number;                           // Column index (horizontal coordinate)
   y: number;                           // Row index (vertical coordinate)
   row: number;                         // Current grid row index [0..height-1]
@@ -46,12 +49,20 @@ export interface RobotData {
   target_destination?: [number, number] | null; // User assigned destination cell
   waiting_ticks: number;               // Consecutive ticks spent waiting at current position
   replan_count: number;                // Number of times this robot computed a new route
+  battery_pct?: number;                // Remaining battery % [0..100]
+  battery_capacity_wh?: number;
+  energy_consumed_wh?: number;
+  battery_health_pct?: number;
+  payload_weight_kg?: number;
+  charging_target?: [number, number] | null;
+  failed?: boolean;
   metrics: RobotMetrics;               // Robot-level cumulative statistics
 }
 
 /** Warehouse delivery task lifecycle representation. */
 export interface TaskData {
   task_id: number;                                                  // Unique task serial number
+  order_code?: string;
   pickup: [number, number];                                         // [row, col] coordinates of inventory storage shelf
   dropoff: [number, number];                                        // [row, col] coordinates of packing/drop-off station
   status: 'pending' | 'assigned' | 'in_flight' | 'done' | 'failed'; // Task lifecycle status
@@ -60,6 +71,11 @@ export interface TaskData {
   assigned_tick: number | null;                                     // Simulation tick when robot claimed task
   completed_tick: number | null;                                    // Simulation tick when package was delivered
   completion_time: number | null;                                   // Duration in ticks from creation to completion
+  product_id?: string | null;
+  product_name?: string | null;
+  quantity?: number;
+  weight_kg?: number;
+  priority_level?: 'low' | 'normal' | 'high' | 'urgent';
 }
 
 /** Discrete simulation event emitted during a tick for the live event feed. */
@@ -95,6 +111,10 @@ export interface GlobalMetrics {
   total_distance: number;       // Cumulative distance traveled by all robots
   total_wait_ticks: number;     // Cumulative wait ticks across all robots
   total_move_ticks: number;     // Cumulative moving ticks across all robots
+  total_energy_wh?: number;
+  avg_battery_pct?: number;
+  charging_robots?: number;
+  failed_robots?: number;
 }
 
 /** Warehouse 2D floor grid structure and layout. */
@@ -119,6 +139,10 @@ export interface SimConfigData {
   map_preset: string;                // Warehouse map layout preset name
   grid_width: number;                // Floor width in cells
   grid_height: number;               // Floor height in cells
+  battery_enabled?: boolean;
+  battery_capacity_wh?: number;
+  low_battery_threshold?: number;
+  charging_speed_pct?: number;
 }
 
 /** Full state snapshot broadcast by the backend simulator on every tick or HTTP request. */
@@ -133,6 +157,22 @@ export interface SimState {
   obstacles: [number, number][];     // List of obstacle coordinates [[row, col], ...]
   events: SimEvent[];                // Recent event log entries
   metrics: GlobalMetrics;            // Real-time aggregate simulation metrics
+  heatmaps?: {
+    movement: number[][];
+    waiting: number[][];
+    deadlock: number[][];
+    energy: number[][];
+  };
+  time_series?: Array<{
+    tick: number;
+    tasks_completed: number;
+    throughput: number;
+    utilisation_moving: number;
+    avg_battery_pct: number;
+    total_energy_wh: number;
+    collisions: number;
+    deadlocks: number;
+  }>;
   grid: GridData;                    // Grid dimensions and cell layout
 }
 
@@ -143,18 +183,72 @@ export interface PlannerResult {
   cost: number;                      // Total path traversal cost (1 per step)
   expanded_nodes: number;            // Number of search graph states popped from the priority queue
   explored_cells?: [number, number][]; // Ordered list of visited [row, col] cells for visual tinting
+  memory_kb?: number;
   runtime_ms: number;                // Computation time in milliseconds
   path: [number, number][];          // Final optimal sequence of coordinates [[row, col], ...]
   path_length: number;               // Number of waypoints along the final path
 }
 
-/** Comparative benchmarking result between A* and Dijkstra algorithms on the same map. */
+/** Comparative benchmarking result across A*, Dijkstra, BFS, Weighted A*, and D* Lite. */
 export interface PlannerCompareResult {
   astar: PlannerResult;              // Benchmark metrics and explored cells for A*
   dijkstra: PlannerResult;           // Benchmark metrics and explored cells for Dijkstra
+  bfs?: PlannerResult;               // Educational baseline: Breadth-First Search
+  weighted_astar?: PlannerResult;    // Bounded suboptimal Weighted A*
+  dstar_lite?: PlannerResult;        // Incremental D* Lite
   start: [number, number];           // Starting coordinates [row, col]
   goal: [number, number];            // Target coordinates [row, col]
   grid?: GridData;                   // Map layout on which the comparison was executed
+}
+
+export interface BatchSeedMetrics {
+  avg_collisions: number;
+  avg_collisions_prevented: number;
+  avg_deadlocks: number;
+  avg_deadlocks_resolved: number;
+  avg_tasks_completed: number;
+  avg_throughput: number;
+  avg_wait_ticks: number;
+  avg_distance: number;
+  avg_planning_time_ms: number;
+  avg_replan_count: number;
+}
+
+export interface BatchCompareResult {
+  map_preset: string;
+  num_robots: number;
+  max_ticks: number;
+  seeds: number[];
+  per_seed: Array<{
+    seed: number;
+    naive: GlobalMetrics;
+    swarm: GlobalMetrics;
+  }>;
+  summary: {
+    naive: BatchSeedMetrics;
+    swarm: BatchSeedMetrics;
+  };
+}
+
+export interface MAPFSolverMetrics {
+  planner: string;
+  success: boolean;
+  sum_of_costs: number;
+  makespan: number;
+  conflicts_resolved: number;
+  expanded_nodes: number;
+  ct_nodes_expanded: number;
+  runtime_ms: number;
+}
+
+export interface MAPFCompareResult {
+  map_preset: string;
+  num_agents: number;
+  seed: number;
+  cbs: MAPFSolverMetrics;
+  prioritized_sta: MAPFSolverMetrics;
+  cooperative_astar?: MAPFSolverMetrics;
+  whca_star?: MAPFSolverMetrics;
 }
 
 /** Execution metrics for a single headless simulation run. */

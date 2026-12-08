@@ -1,25 +1,35 @@
 /**
- * Purpose: Algorithmic benchmarking suite for path planning and multi-agent swarm coordination.
- * Role in the project: Provides visual side-by-side comparison between A* and Dijkstra, and automated headless benchmarking between NAIVE and SWARM coordination.
- * Key contents: ComparePage component, SinglePlannerCanvas visual grid renderer, comparison metrics tables, Recharts grouped bar charts, advanced run comparator.
- * Talks to: frontend/lib/api.ts (calls /api/planner/compare and /api/compare/modes), frontend/lib/types.ts.
+ * Purpose: Algorithm Research Lab for single-agent planners, MAPF solvers, and multi-seed swarm benchmarks.
+ * Supports: A*, Dijkstra, BFS, Weighted A*, Conflict-Based Search (CBS), Prioritized STA*,
+ * single-seed & multi-seed NAIVE vs SWARM comparisons, and checkbox-based saved run comparisons.
  */
 
 'use client';
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { api } from '../../lib/api';
-import type { PlannerCompareResult, CompareModesResult, GlobalMetrics, GridData } from '../../lib/types';
+import { getActiveCellTheme, useThemeMode } from '../../lib/theme';
+import type {
+  PlannerCompareResult,
+  PlannerResult,
+  CompareModesResult,
+  BatchCompareResult,
+  MAPFCompareResult,
+  GridData,
+} from '../../lib/types';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import clsx from 'clsx';
 
-// ---------------------------------------------------------------------------
-// Single planner grid canvas (shows obstacles, explored tint, and bright path)
-// ---------------------------------------------------------------------------
+type PlannerKey = 'astar' | 'dijkstra' | 'bfs' | 'weighted_astar' | 'dstar_lite';
 
-/**
- * Mini canvas rendering a planner's search space, obstacles, start/goal markers, explored cells tint, and final path.
- */
+const PLANNER_META: Record<PlannerKey, { label: string; pathColor: string; exploredColor: string }> = {
+  astar: { label: 'A* (Optimal Heuristic)', pathColor: '#38bdf8', exploredColor: 'rgba(56, 189, 248, 0.22)' },
+  dijkstra: { label: 'Dijkstra (Uniform Baseline)', pathColor: '#fbbf24', exploredColor: 'rgba(251, 191, 36, 0.22)' },
+  bfs: { label: 'BFS (Unweighted Baseline)', pathColor: '#a78bfa', exploredColor: 'rgba(167, 139, 250, 0.22)' },
+  weighted_astar: { label: 'Weighted A* (Bounded Suboptimal)', pathColor: '#34d399', exploredColor: 'rgba(52, 211, 153, 0.22)' },
+  dstar_lite: { label: 'D* Lite (Incremental Search)', pathColor: '#f472b6', exploredColor: 'rgba(244, 114, 182, 0.22)' },
+};
+
 function SinglePlannerCanvas({
   title,
   gridData,
@@ -42,6 +52,7 @@ function SinglePlannerCanvas({
   onClickCell?: (r: number, c: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const themeMode = useThemeMode();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -57,37 +68,34 @@ function SinglePlannerCanvas({
     const offsetX = Math.floor((canvas.width - CELL * width) / 2);
     const offsetY = Math.floor((canvas.height - CELL * height) / 2);
 
-    ctx.fillStyle = '#0a0e1a';
+    const t = getActiveCellTheme();
+    ctx.fillStyle = t.floor;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // 1. Base grid
-    const CELL_COLORS = ['#0d1117', '#374151', '#854d0e', '#047857', '#3730a3'];
+    const CELL_COLORS = [t.floor, t.shelf, t.pickup, t.dropoff, t.charging];
     for (let r = 0; r < height; r++) {
       for (let c = 0; c < width; c++) {
         const ct = gridData.cells[r]?.[c] ?? 0;
         ctx.fillStyle = CELL_COLORS[ct] ?? CELL_COLORS[0];
         ctx.fillRect(offsetX + c * CELL, offsetY + r * CELL, CELL, CELL);
-        ctx.strokeStyle = '#1e293b';
+        ctx.strokeStyle = t.gridLine;
         ctx.lineWidth = 0.5;
         ctx.strokeRect(offsetX + c * CELL + 0.5, offsetY + r * CELL + 0.5, CELL - 1, CELL - 1);
       }
     }
 
-    // 2. Explored cells tint
     ctx.fillStyle = exploredColor;
     for (const [er, ec] of explored) {
       if ((er === start[0] && ec === start[1]) || (er === goal[0] && ec === goal[1])) continue;
       ctx.fillRect(offsetX + ec * CELL + 1, offsetY + er * CELL + 1, CELL - 2, CELL - 2);
     }
 
-    // 3. Final path line
     if (path && path.length > 0) {
       ctx.beginPath();
       ctx.strokeStyle = pathColor;
       ctx.lineWidth = Math.max(2, CELL * 0.28);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-
       ctx.moveTo(offsetX + start[1] * CELL + CELL / 2, offsetY + start[0] * CELL + CELL / 2);
       for (const [pr, pc] of path) {
         ctx.lineTo(offsetX + pc * CELL + CELL / 2, offsetY + pr * CELL + CELL / 2);
@@ -95,7 +103,6 @@ function SinglePlannerCanvas({
       ctx.stroke();
     }
 
-    // 4. Start (green) & Goal (red) markers
     const drawMarker = (r: number, c: number, color: string, label: string) => {
       const cx = offsetX + c * CELL + CELL / 2;
       const cy = offsetY + r * CELL + CELL / 2;
@@ -106,7 +113,6 @@ function SinglePlannerCanvas({
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1;
       ctx.stroke();
-
       if (CELL >= 14) {
         ctx.fillStyle = '#ffffff';
         ctx.font = `bold ${Math.max(8, CELL * 0.35)}px sans-serif`;
@@ -118,7 +124,7 @@ function SinglePlannerCanvas({
 
     drawMarker(start[0], start[1], '#10b981', 'S');
     drawMarker(goal[0], goal[1], '#ef4444', 'G');
-  }, [gridData, path, explored, start, goal, pathColor, exploredColor]);
+  }, [gridData, path, explored, start, goal, pathColor, exploredColor, themeMode]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!onClickCell || !gridData) return;
@@ -141,9 +147,9 @@ function SinglePlannerCanvas({
 
   return (
     <div className="flex flex-col bg-surface border border-surface-2 rounded-xl p-3">
-      <div className="flex justify-between items-center mb-2 px-1">
-        <span className="text-white font-bold text-sm">{title}</span>
-        <div className="flex items-center gap-3 text-[11px] text-gray-400">
+      <div className="flex justify-between items-center mb-2 px-1 gap-2">
+        <span className="text-white font-bold text-sm truncate">{title}</span>
+        <div className="flex items-center gap-3 text-[11px] text-gray-400 shrink-0">
           <span className="flex items-center gap-1">
             <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: exploredColor }} />
             Explored ({explored.length})
@@ -167,97 +173,92 @@ function SinglePlannerCanvas({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Main Compare Page
-// ---------------------------------------------------------------------------
-
-/**
- * Comprehensive algorithmic comparison page.
- * Features:
- * 1. A* vs Dijkstra Visual Comparison: Interactive side-by-side grids showing node expansion and search runtime.
- * 2. NAIVE vs SWARM Headless Benchmark: Automated identical-seed simulation comparing collisions, deadlocks, and throughput.
- */
 export default function ComparePage() {
-  // ---- Planner Compare State ----
+  // ---- Section 1: Single-Agent Planner Lab ----
   const [plannerPreset, setPlannerPreset] = useState('warehouse');
   const [gridData, setGridData] = useState<GridData | null>(null);
   const [planResult, setPlanResult] = useState<PlannerCompareResult | null>(null);
-  const [form, setForm] = useState({ sr: 1, sc: 1, gr: 18, gc: 28, heuristic: 'manhattan', connectivity: 4 });
+  const [form, setForm] = useState({
+    sr: 1,
+    sc: 1,
+    gr: 18,
+    gc: 28,
+    heuristic: 'manhattan',
+    connectivity: 4,
+    weight: 1.5,
+  });
+  const [leftPlanner, setLeftPlanner] = useState<PlannerKey>('astar');
+  const [rightPlanner, setRightPlanner] = useState<PlannerKey>('dijkstra');
   const [clickTarget, setClickTarget] = useState<'start' | 'goal'>('start');
   const [comparingPlan, setComparingPlan] = useState(false);
   const [planError, setPlanError] = useState('');
 
-  // ---- One-Click NAIVE vs SWARM State ----
+  // ---- Section 2: MAPF Solver Lab (CBS vs Prioritized STA*) ----
+  const [mapfPreset, setMapfPreset] = useState('congested');
+  const [mapfAgents, setMapfAgents] = useState(6);
+  const [mapfSeed, setMapfSeed] = useState(42);
+  const [mapfConnectivity, setMapfConnectivity] = useState(4);
+  const [comparingMapf, setComparingMapf] = useState(false);
+  const [mapfResult, setMapfResult] = useState<MAPFCompareResult | null>(null);
+  const [mapfError, setMapfError] = useState('');
+
+  // ---- Section 3: NAIVE vs SWARM (Single + Multi-Seed Batch) ----
   const [modePreset, setModePreset] = useState('congested');
   const [modeRobots, setModeRobots] = useState(10);
   const [modeSeed, setModeSeed] = useState('42');
   const [modeMaxTicks, setModeMaxTicks] = useState(200);
+  const [batchSeeds, setBatchSeeds] = useState(1); // 1 = single saved run; 2..10 = multi-seed batch
   const [comparingModes, setComparingModes] = useState(false);
   const [modesResult, setModesResult] = useState<CompareModesResult | null>(null);
+  const [batchResult, setBatchResult] = useState<BatchCompareResult | null>(null);
   const [modeError, setModeError] = useState('');
 
-  // ---- Advanced / Old Run Compare State ----
-  const [runIds, setRunIds] = useState('');
+  // ---- Section 4: Saved Run Checkbox Comparison ----
+  const [selectedRunIds, setSelectedRunIds] = useState<number[]>([]);
   const [runCompare, setRunCompare] = useState<any[] | null>(null);
   const [comparingRuns, setComparingRuns] = useState(false);
   const [runCompareError, setRunCompareError] = useState<string | null>(null);
   const [availableRuns, setAvailableRuns] = useState<any[]>([]);
   const [customMaps, setCustomMaps] = useState<Array<{ id: number; name: string; width: number; height: number; robot_count: number }>>([]);
 
-  // Load available saved runs and custom maps from database for quick selection
-  useEffect(() => {
+  const loadRunsAndMaps = useCallback(() => {
     api.getRuns()
       .then((data) => {
-        if (Array.isArray(data)) {
-          setAvailableRuns(data as any[]);
-        }
+        if (Array.isArray(data)) setAvailableRuns(data as any[]);
       })
       .catch(() => {});
 
     api.getCustomMaps()
       .then((maps) => {
-        if (Array.isArray(maps)) {
-          setCustomMaps(maps as any[]);
-        }
+        if (Array.isArray(maps)) setCustomMaps(maps as any[]);
       })
       .catch(() => {});
   }, []);
 
-  // Load preset or custom map for planner visual comparison
+  useEffect(() => {
+    loadRunsAndMaps();
+  }, [loadRunsAndMaps]);
+
   const loadPlannerMap = useCallback(async (preset: string) => {
     try {
       if (preset === 'current_simulator') {
-        const m = await api.getMap() as GridData;
+        const m = (await api.getMap()) as GridData;
         setGridData(m);
-        setForm(p => ({
-          ...p,
-          sr: Math.min(p.sr, m.height - 1),
-          sc: Math.min(p.sc, m.width - 1),
-          gr: Math.min(p.gr, m.height - 1),
-          gc: Math.min(p.gc, m.width - 1),
-        }));
       } else if (preset.startsWith('custom_')) {
         const id = Number(preset.replace('custom_', ''));
         const m = await api.getCustomMap(id);
-        if (m && m.cells) {
-          setGridData({ width: m.width, height: m.height, cells: m.cells });
-          setForm(p => ({
-            ...p,
-            sr: Math.min(p.sr, m.height - 1),
-            sc: Math.min(p.sc, m.width - 1),
-            gr: Math.min(p.gr, m.height - 1),
-            gc: Math.min(p.gc, m.width - 1),
-          }));
-        }
+        if (m && m.cells) setGridData({ width: m.width, height: m.height, cells: m.cells });
       } else {
-        const m = await api.getPreset(preset) as GridData;
+        const m = (await api.getPreset(preset)) as GridData;
         setGridData(m);
       }
     } catch {
       try {
-        const m = await api.getMap() as GridData;
+        const m = (await api.getMap()) as GridData;
         setGridData(m);
-      } catch { /* ignore */ }
+      } catch {
+        // ignore
+      }
     }
   }, []);
 
@@ -265,7 +266,6 @@ export default function ComparePage() {
     loadPlannerMap(plannerPreset);
   }, [plannerPreset, loadPlannerMap]);
 
-  // Click grid to set start or goal
   const handleGridCellClick = (r: number, c: number) => {
     if (!gridData) return;
     const ct = gridData.cells[r]?.[c] ?? 0;
@@ -275,29 +275,29 @@ export default function ComparePage() {
     }
     setPlanError('');
     if (clickTarget === 'start') {
-      setForm(p => ({ ...p, sr: r, sc: c }));
+      setForm((p) => ({ ...p, sr: r, sc: c }));
       setClickTarget('goal');
     } else {
-      setForm(p => ({ ...p, gr: r, gc: c }));
+      setForm((p) => ({ ...p, gr: r, gc: c }));
       setClickTarget('start');
     }
   };
 
-  // Run A* vs Dijkstra Comparison
   const handleComparePlanners = async () => {
     setComparingPlan(true);
     setPlanError('');
     try {
-      const res = await api.comparePlanners({
+      const res = (await api.comparePlanners({
         start_row: form.sr,
         start_col: form.sc,
         goal_row: form.gr,
         goal_col: form.gc,
         heuristic: form.heuristic,
         connectivity: form.connectivity,
+        weighted_astar_weight: form.weight,
         map_preset: plannerPreset,
         cells: gridData?.cells,
-      }) as PlannerCompareResult;
+      })) as PlannerCompareResult;
       setPlanResult(res);
       if (res.grid) setGridData(res.grid);
       if (!res.astar.success && !res.dijkstra.success) {
@@ -310,20 +310,51 @@ export default function ComparePage() {
     }
   };
 
-  // Run One-Click NAIVE vs SWARM Comparison
+  const handleRunMapfCompare = async () => {
+    setComparingMapf(true);
+    setMapfError('');
+    try {
+      const res = (await api.compareMapf({
+        map_preset: mapfPreset,
+        num_agents: Number(mapfAgents),
+        connectivity: Number(mapfConnectivity),
+        seed: Number(mapfSeed) || 42,
+      })) as MAPFCompareResult;
+      setMapfResult(res);
+    } catch (e: unknown) {
+      setMapfError(e instanceof Error ? e.message : 'MAPF comparison failed');
+    } finally {
+      setComparingMapf(false);
+    }
+  };
+
   const handleRunModesCompare = async () => {
     setComparingModes(true);
     setModeError('');
     try {
-      const res = await api.compareModes({
-        map_preset: modePreset,
-        num_robots: Number(modeRobots),
-        seed: modeSeed.trim() === '' ? null : Number(modeSeed),
-        max_ticks: Number(modeMaxTicks),
-      }) as CompareModesResult;
-      setModesResult(res);
-      if (modeSeed.trim() === '' && res.seed) {
-        setModeSeed(String(res.seed));
+      if (batchSeeds > 1) {
+        const res = (await api.compareBatch({
+          map_preset: modePreset,
+          num_robots: Number(modeRobots),
+          num_seeds: Number(batchSeeds),
+          base_seed: Number(modeSeed) || 42,
+          max_ticks: Number(modeMaxTicks),
+        })) as BatchCompareResult;
+        setBatchResult(res);
+        setModesResult(null);
+      } else {
+        const res = (await api.compareModes({
+          map_preset: modePreset,
+          num_robots: Number(modeRobots),
+          seed: modeSeed.trim() === '' ? null : Number(modeSeed),
+          max_ticks: Number(modeMaxTicks),
+        })) as CompareModesResult;
+        setModesResult(res);
+        setBatchResult(null);
+        if (modeSeed.trim() === '' && res.seed) {
+          setModeSeed(String(res.seed));
+        }
+        loadRunsAndMaps();
       }
     } catch (e: unknown) {
       setModeError(e instanceof Error ? e.message : 'Mode comparison failed');
@@ -332,28 +363,24 @@ export default function ComparePage() {
     }
   };
 
-  // Legacy Run Compare by IDs
-  const handleLegacyRunCompare = async () => {
-    let raw = runIds.trim();
-    if (!raw && availableRuns.length >= 2) {
-      raw = `${availableRuns[0].id}, ${availableRuns[1].id}`;
-      setRunIds(raw);
-    } else if (!raw && availableRuns.length === 1) {
-      raw = `${availableRuns[0].id}`;
-      setRunIds(raw);
-    }
-    const ids = raw.split(',').map(s => Number(s.trim())).filter(n => !isNaN(n) && n > 0);
-    if (ids.length === 0) {
-      setRunCompareError('Please enter run IDs (e.g. 8, 9) or click one of the available runs below.');
+  const toggleRunSelection = (id: number) => {
+    setSelectedRunIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleCompareSelectedRuns = async () => {
+    if (selectedRunIds.length === 0) {
+      setRunCompareError('Select at least 1 saved run checkbox above to compare.');
       return;
     }
     setComparingRuns(true);
     setRunCompareError(null);
     try {
-      const res = await api.compareRuns(ids) as any[];
+      const res = (await api.compareRuns(selectedRunIds)) as any[];
       setRunCompare(res);
       if (!res || res.length === 0) {
-        setRunCompareError('No runs found matching the provided IDs.');
+        setRunCompareError('No matching runs found.');
       }
     } catch (e: unknown) {
       setRunCompareError(e instanceof Error ? e.message : 'Error comparing runs');
@@ -362,60 +389,90 @@ export default function ComparePage() {
     }
   };
 
+  const getPlannerResult = (key: PlannerKey): PlannerResult | undefined => {
+    if (!planResult) return undefined;
+    return planResult[key];
+  };
+
   const inputCls = 'bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700 w-full focus:outline-none focus:border-accent';
 
-  // Grouped bar chart data for NAIVE vs SWARM
-  const chartData = modesResult ? [
-    { metric: 'Collisions', NAIVE: modesResult.naive.metrics.collision_count, SWARM: modesResult.swarm.metrics.collision_count },
-    { metric: 'Deadlocks', NAIVE: modesResult.naive.metrics.deadlocks_detected, SWARM: modesResult.swarm.metrics.deadlocks_detected },
-    { metric: 'Tasks Done', NAIVE: modesResult.naive.metrics.tasks_completed, SWARM: modesResult.swarm.metrics.tasks_completed },
-    { metric: 'Throughput', NAIVE: Number(modesResult.naive.metrics.throughput.toFixed(1)), SWARM: Number(modesResult.swarm.metrics.throughput.toFixed(1)) },
-  ] : [];
+  const plannerTableRows: Array<{ key: PlannerKey; name: string; res: PlannerResult | undefined }> = planResult
+    ? [
+        { key: 'astar', name: 'A* (Optimal Heuristic)', res: planResult.astar },
+        { key: 'dijkstra', name: 'Dijkstra (Uniform Cost)', res: planResult.dijkstra },
+        { key: 'bfs', name: 'Breadth-First Search', res: planResult.bfs },
+        { key: 'weighted_astar', name: `Weighted A* (w=${form.weight})`, res: planResult.weighted_astar },
+        { key: 'dstar_lite', name: 'D* Lite (Incremental)', res: planResult.dstar_lite },
+      ].filter((r) => Boolean(r.res)) as Array<{ key: PlannerKey; name: string; res: PlannerResult | undefined }>
+    : [];
+
+  const chartData = modesResult
+    ? [
+        { metric: 'Collisions', NAIVE: modesResult.naive.metrics.collision_count, SWARM: modesResult.swarm.metrics.collision_count },
+        { metric: 'Deadlocks', NAIVE: modesResult.naive.metrics.deadlocks_detected, SWARM: modesResult.swarm.metrics.deadlocks_detected },
+        { metric: 'Tasks Done', NAIVE: modesResult.naive.metrics.tasks_completed, SWARM: modesResult.swarm.metrics.tasks_completed },
+        { metric: 'Throughput', NAIVE: Number(modesResult.naive.metrics.throughput.toFixed(1)), SWARM: Number(modesResult.swarm.metrics.throughput.toFixed(1)) },
+      ]
+    : batchResult
+    ? [
+        { metric: 'Avg Collisions', NAIVE: batchResult.summary.naive.avg_collisions, SWARM: batchResult.summary.swarm.avg_collisions },
+        { metric: 'Avg Deadlocks', NAIVE: batchResult.summary.naive.avg_deadlocks, SWARM: batchResult.summary.swarm.avg_deadlocks },
+        { metric: 'Avg Tasks Done', NAIVE: batchResult.summary.naive.avg_tasks_completed, SWARM: batchResult.summary.swarm.avg_tasks_completed },
+        { metric: 'Avg Throughput', NAIVE: batchResult.summary.naive.avg_throughput, SWARM: batchResult.summary.swarm.avg_throughput },
+      ]
+    : [];
+
+  const mapSelectOptions = (
+    <>
+      <optgroup label="Standard Presets">
+        <option value="warehouse">Warehouse (Aisles & Crossways)</option>
+        <option value="congested">Congested (Narrow Corridors)</option>
+        <option value="open_floor">Open Floor</option>
+        <option value="random">Random Obstacles</option>
+      </optgroup>
+      <optgroup label="Active Simulation Map">
+        <option value="current_simulator">⭐ Current Active Map (Simulator)</option>
+      </optgroup>
+      {customMaps.length > 0 && (
+        <optgroup label="Custom Maps Library">
+          {customMaps.map((cm) => (
+            <option key={cm.id} value={`custom_${cm.id}`}>
+              🗺️ {cm.name} ({cm.width}×{cm.height})
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
 
   return (
-    <div className="max-w-7xl mx-auto px-6 py-8">
-      <h1 className="text-3xl font-extrabold text-white mb-2">Compare</h1>
-      <p className="text-gray-400 mb-8 text-sm">
-        A* vs Dijkstra algorithm benchmark · Headless NAIVE vs SWARM coordination comparison
-      </p>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+      <div className="mb-8">
+        <h1 className="text-3xl font-extrabold text-white mb-1">Algorithm Research Lab</h1>
+        <p className="text-gray-400 text-sm">
+          Single-agent pathfinding (A*, Dijkstra, BFS, Weighted A*) · Multi-agent solvers (CBS vs Prioritized STA*) · Multi-seed SWARM benchmarks
+        </p>
+      </div>
 
       {/* =================================================================== */}
-      {/* SECTION 1: A* vs Dijkstra Visual Comparison                         */}
+      {/* SECTION 1: 4-Planner Single-Agent Benchmark                         */}
       {/* =================================================================== */}
-      <div className="bg-surface border border-surface-2 rounded-xl p-6 mb-10">
+      <div className="bg-surface border border-surface-2 rounded-xl p-5 sm:p-6 mb-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
           <div>
-            <h2 className="text-lg font-bold text-white">A* vs Dijkstra – Visual Planner Benchmark</h2>
+            <h2 className="text-lg font-bold text-white">1. Single-Agent Pathfinding Lab (A*, Dijkstra, BFS, Weighted A*)</h2>
             <p className="text-xs text-gray-400 mt-0.5">
-              Compare search exploration patterns, node expansion counts, and path optimality side-by-side.
+              Visualize node expansion side-by-side and compare optimality, expanded nodes, and runtime across all 4 planners.
             </p>
           </div>
-
           <div className="flex items-center gap-2">
-            <span className="text-xs text-gray-400">Map Layout:</span>
+            <span className="text-xs text-gray-400">Map:</span>
             <select
               value={plannerPreset}
-              onChange={e => setPlannerPreset(e.target.value)}
-              className="bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700 focus:outline-none"
+              onChange={(e) => setPlannerPreset(e.target.value)}
+              className="bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700"
             >
-              <optgroup label="Standard Presets">
-                <option value="warehouse">Warehouse (Aisles & Crossways)</option>
-                <option value="congested">Congested (Narrow Corridors)</option>
-                <option value="open_floor">Open Floor</option>
-                <option value="random">Random Obstacles</option>
-              </optgroup>
-              <optgroup label="Active Simulation Map">
-                <option value="current_simulator">⭐ Current Active Map (from Simulator)</option>
-              </optgroup>
-              {customMaps.length > 0 && (
-                <optgroup label="Custom Maps Library">
-                  {customMaps.map(cm => (
-                    <option key={cm.id} value={`custom_${cm.id}`}>
-                      🗺️ {cm.name} ({cm.width}x{cm.height})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
+              {mapSelectOptions}
             </select>
           </div>
         </div>
@@ -426,28 +483,27 @@ export default function ComparePage() {
           </div>
         )}
 
-        {/* Coordinate inputs & Click to set helper */}
         <div className="bg-surface-2/60 border border-gray-700/60 rounded-xl p-4 mb-5">
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 mb-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-3">
             <div>
               <label className="text-[11px] text-gray-400 block mb-1">Start Row</label>
-              <input type="number" className={inputCls} value={form.sr} onChange={e => setForm(p => ({ ...p, sr: Number(e.target.value) }))} />
+              <input type="number" className={inputCls} value={form.sr} onChange={(e) => setForm((p) => ({ ...p, sr: Number(e.target.value) }))} />
             </div>
             <div>
               <label className="text-[11px] text-gray-400 block mb-1">Start Col</label>
-              <input type="number" className={inputCls} value={form.sc} onChange={e => setForm(p => ({ ...p, sc: Number(e.target.value) }))} />
+              <input type="number" className={inputCls} value={form.sc} onChange={(e) => setForm((p) => ({ ...p, sc: Number(e.target.value) }))} />
             </div>
             <div>
               <label className="text-[11px] text-gray-400 block mb-1">Goal Row</label>
-              <input type="number" className={inputCls} value={form.gr} onChange={e => setForm(p => ({ ...p, gr: Number(e.target.value) }))} />
+              <input type="number" className={inputCls} value={form.gr} onChange={(e) => setForm((p) => ({ ...p, gr: Number(e.target.value) }))} />
             </div>
             <div>
               <label className="text-[11px] text-gray-400 block mb-1">Goal Col</label>
-              <input type="number" className={inputCls} value={form.gc} onChange={e => setForm(p => ({ ...p, gc: Number(e.target.value) }))} />
+              <input type="number" className={inputCls} value={form.gc} onChange={(e) => setForm((p) => ({ ...p, gc: Number(e.target.value) }))} />
             </div>
             <div>
               <label className="text-[11px] text-gray-400 block mb-1">Heuristic</label>
-              <select className={inputCls} value={form.heuristic} onChange={e => setForm(p => ({ ...p, heuristic: e.target.value }))}>
+              <select className={inputCls} value={form.heuristic} onChange={(e) => setForm((p) => ({ ...p, heuristic: e.target.value }))}>
                 <option value="manhattan">Manhattan</option>
                 <option value="euclidean">Euclidean</option>
                 <option value="octile">Octile</option>
@@ -455,30 +511,64 @@ export default function ComparePage() {
             </div>
             <div>
               <label className="text-[11px] text-gray-400 block mb-1">Connectivity</label>
-              <select className={inputCls} value={form.connectivity} onChange={e => setForm(p => ({ ...p, connectivity: Number(e.target.value) }))}>
+              <select className={inputCls} value={form.connectivity} onChange={(e) => setForm((p) => ({ ...p, connectivity: Number(e.target.value) }))}>
                 <option value={4}>4-connected</option>
                 <option value={8}>8-connected</option>
               </select>
             </div>
+            <div>
+              <label className="text-[11px] text-gray-400 block mb-1">Weighted A* w</label>
+              <input
+                type="number"
+                step={0.25}
+                min={1}
+                max={5}
+                className={inputCls}
+                value={form.weight}
+                onChange={(e) => setForm((p) => ({ ...p, weight: Number(e.target.value) }))}
+              />
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-gray-400">Click Grid Mode:</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-gray-400">Click Grid:</span>
               <button
                 type="button"
                 onClick={() => setClickTarget('start')}
-                className={clsx('px-2.5 py-1 rounded text-xs font-semibold transition-colors', clickTarget === 'start' ? 'bg-emerald-600 text-white' : 'bg-surface-2 text-gray-400')}
+                className={clsx('px-2.5 py-1 rounded text-xs font-semibold', clickTarget === 'start' ? 'bg-emerald-600 text-white' : 'bg-surface-2 text-gray-400')}
               >
-                📍 Setting Start ({form.sr}, {form.sc})
+                📍 Start ({form.sr}, {form.sc})
               </button>
               <button
                 type="button"
                 onClick={() => setClickTarget('goal')}
-                className={clsx('px-2.5 py-1 rounded text-xs font-semibold transition-colors', clickTarget === 'goal' ? 'bg-rose-600 text-white' : 'bg-surface-2 text-gray-400')}
+                className={clsx('px-2.5 py-1 rounded text-xs font-semibold', clickTarget === 'goal' ? 'bg-rose-600 text-white' : 'bg-surface-2 text-gray-400')}
               >
-                🏁 Setting Goal ({form.gr}, {form.gc})
+                🏁 Goal ({form.gr}, {form.gc})
               </button>
+              <select
+                value={leftPlanner}
+                onChange={(e) => setLeftPlanner(e.target.value as PlannerKey)}
+                className="bg-surface-2 text-white text-xs rounded px-2 py-1 border border-gray-700"
+              >
+                <option value="astar">Left: A*</option>
+                <option value="weighted_astar">Left: Weighted A*</option>
+                <option value="dstar_lite">Left: D* Lite</option>
+                <option value="bfs">Left: BFS</option>
+                <option value="dijkstra">Left: Dijkstra</option>
+              </select>
+              <select
+                value={rightPlanner}
+                onChange={(e) => setRightPlanner(e.target.value as PlannerKey)}
+                className="bg-surface-2 text-white text-xs rounded px-2 py-1 border border-gray-700"
+              >
+                <option value="dijkstra">Right: Dijkstra</option>
+                <option value="dstar_lite">Right: D* Lite</option>
+                <option value="bfs">Right: BFS</option>
+                <option value="weighted_astar">Right: Weighted A*</option>
+                <option value="astar">Right: A*</option>
+              </select>
             </div>
 
             <button
@@ -486,96 +576,182 @@ export default function ComparePage() {
               disabled={comparingPlan}
               className="px-5 py-2 bg-accent text-white text-xs font-semibold rounded-lg hover:bg-blue-500 disabled:opacity-50 transition-colors"
             >
-              {comparingPlan ? 'Computing Paths...' : '⚡ Compare Planners'}
+              {comparingPlan ? 'Computing Paths...' : '⚡ Run 4-Planner Benchmark'}
             </button>
           </div>
         </div>
 
-        {/* Visual Grids Side-by-Side */}
+        {/* Visual Side-by-Side Canvases */}
         <div className="grid md:grid-cols-2 gap-6 mb-4">
           <SinglePlannerCanvas
-            title="A* (Informed Heuristic Search)"
+            title={PLANNER_META[leftPlanner].label}
             gridData={gridData}
-            path={planResult?.astar.path ?? []}
-            explored={planResult?.astar.explored_cells ?? []}
+            path={getPlannerResult(leftPlanner)?.path ?? []}
+            explored={getPlannerResult(leftPlanner)?.explored_cells ?? []}
             start={[form.sr, form.sc]}
             goal={[form.gr, form.gc]}
-            pathColor="#38bdf8"
-            exploredColor="rgba(56, 189, 248, 0.22)"
+            pathColor={PLANNER_META[leftPlanner].pathColor}
+            exploredColor={PLANNER_META[leftPlanner].exploredColor}
             onClickCell={handleGridCellClick}
           />
-
           <SinglePlannerCanvas
-            title="Dijkstra (Uniform Cost Baseline)"
+            title={PLANNER_META[rightPlanner].label}
             gridData={gridData}
-            path={planResult?.dijkstra.path ?? []}
-            explored={planResult?.dijkstra.explored_cells ?? []}
+            path={getPlannerResult(rightPlanner)?.path ?? []}
+            explored={getPlannerResult(rightPlanner)?.explored_cells ?? []}
             start={[form.sr, form.sc]}
             goal={[form.gr, form.gc]}
-            pathColor="#fbbf24"
-            exploredColor="rgba(251, 191, 36, 0.22)"
+            pathColor={PLANNER_META[rightPlanner].pathColor}
+            exploredColor={PLANNER_META[rightPlanner].exploredColor}
             onClickCell={handleGridCellClick}
           />
         </div>
 
-        {/* Stats & One-line summary */}
-        {planResult && (
-          <div className="bg-surface-2/60 border border-gray-700/60 rounded-xl p-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-3">
-              <div className="bg-surface rounded-lg p-3">
-                <span className="text-[11px] text-gray-400 block mb-1">Path Cost (Optimality)</span>
-                <div className="flex gap-4 font-mono text-sm">
-                  <span className="text-sky-400">A*: <b>{planResult.astar.cost >= 0 ? planResult.astar.cost.toFixed(2) : '—'}</b></span>
-                  <span className="text-amber-400">Dijkstra: <b>{planResult.dijkstra.cost >= 0 ? planResult.dijkstra.cost.toFixed(2) : '—'}</b></span>
-                </div>
-              </div>
-
-              <div className="bg-surface rounded-lg p-3">
-                <span className="text-[11px] text-gray-400 block mb-1">Nodes Expanded</span>
-                <div className="flex gap-4 font-mono text-sm">
-                  <span className="text-sky-400">A*: <b>{planResult.astar.expanded_nodes}</b></span>
-                  <span className="text-amber-400">Dijkstra: <b>{planResult.dijkstra.expanded_nodes}</b></span>
-                </div>
-              </div>
-
-              <div className="bg-surface rounded-lg p-3">
-                <span className="text-[11px] text-gray-400 block mb-1">Runtime (ms)</span>
-                <div className="flex gap-4 font-mono text-sm">
-                  <span className="text-sky-400">A*: <b>{planResult.astar.runtime_ms.toFixed(2)}ms</b></span>
-                  <span className="text-amber-400">Dijkstra: <b>{planResult.dijkstra.runtime_ms.toFixed(2)}ms</b></span>
-                </div>
-              </div>
-
-              <div className="bg-surface rounded-lg p-3">
-                <span className="text-[11px] text-gray-400 block mb-1">Path Length (Steps)</span>
-                <div className="flex gap-4 font-mono text-sm">
-                  <span className="text-sky-400">A*: <b>{planResult.astar.path_length}</b></span>
-                  <span className="text-amber-400">Dijkstra: <b>{planResult.dijkstra.path_length}</b></span>
-                </div>
-              </div>
-            </div>
-
-            {/* One-line takeaway summary */}
-            {planResult.astar.success && planResult.dijkstra.success && planResult.dijkstra.expanded_nodes > 0 && (
-              <div className="text-xs text-emerald-400 font-semibold bg-emerald-950/40 border border-emerald-800/80 rounded-lg px-3 py-2">
-                ✨ A* expanded {Math.max(0, Math.round(((planResult.dijkstra.expanded_nodes - planResult.astar.expanded_nodes) / planResult.dijkstra.expanded_nodes) * 100))}% fewer nodes ({planResult.astar.expanded_nodes} vs {planResult.dijkstra.expanded_nodes}) while achieving identical optimal path cost ({planResult.astar.cost.toFixed(2)}).
-              </div>
-            )}
+        {/* 4-Planner Benchmark Comparison Table */}
+        {plannerTableRows.length > 0 && (
+          <div className="overflow-x-auto rounded-xl border border-gray-800 bg-surface-2/40">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-surface-2 text-gray-400 text-left border-b border-gray-800">
+                  <th className="py-2.5 px-4">Algorithm</th>
+                  <th className="py-2.5 px-4">Path Cost</th>
+                  <th className="py-2.5 px-4">Path Steps</th>
+                  <th className="py-2.5 px-4">Expanded Nodes</th>
+                  <th className="py-2.5 px-4">Memory (KB)</th>
+                  <th className="py-2.5 px-4">Runtime (ms)</th>
+                  <th className="py-2.5 px-4">Nodes vs Dijkstra</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-800 font-mono">
+                {plannerTableRows.map(({ key, name, res }) => {
+                  const dNodes = planResult?.dijkstra.expanded_nodes || 0;
+                  const diffPct =
+                    res && dNodes > 0
+                      ? Math.round(((dNodes - res.expanded_nodes) / dNodes) * 100)
+                      : 0;
+                  return (
+                    <tr key={key} className="hover:bg-surface-2/40">
+                      <td className="py-2 px-4 font-sans font-semibold text-white">{name}</td>
+                      <td className="py-2 px-4 text-sky-300">
+                        {res && res.cost >= 0 ? res.cost.toFixed(2) : '—'}
+                      </td>
+                      <td className="py-2 px-4 text-gray-300">{res?.path_length ?? 0}</td>
+                      <td className="py-2 px-4 text-amber-300 font-bold">{res?.expanded_nodes ?? 0}</td>
+                      <td className="py-2 px-4 text-gray-300">{res?.memory_kb ?? 0} KB</td>
+                      <td className="py-2 px-4 text-gray-300">{res?.runtime_ms.toFixed(3)} ms</td>
+                      <td className="py-2 px-4">
+                        {key === 'dijkstra' ? (
+                          <span className="text-gray-500">Baseline</span>
+                        ) : (
+                          <span className={diffPct >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400'}>
+                            {diffPct >= 0 ? `${diffPct}% fewer` : `${Math.abs(diffPct)}% more`}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
 
       {/* =================================================================== */}
-      {/* SECTION 2: One-Click NAIVE vs SWARM Comparison                      */}
+      {/* SECTION 2: Conflict-Based Search (CBS) vs Prioritized STA*          */}
       {/* =================================================================== */}
-      <div className="bg-surface border border-surface-2 rounded-xl p-6 mb-8">
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-          <div>
-            <h2 className="text-lg font-bold text-white">One-Click NAIVE vs SWARM Comparison</h2>
-            <p className="text-xs text-gray-400 mt-0.5">
-              Executes two full headless simulations on the exact same seed without real-time delay to scientifically prove coordination value.
-            </p>
+      <div className="bg-surface border border-surface-2 rounded-xl p-5 sm:p-6 mb-8">
+        <div className="mb-4">
+          <h2 className="text-lg font-bold text-white">2. Multi-Agent Solver Lab (Conflict-Based Search vs Prioritized STA*)</h2>
+          <p className="text-xs text-gray-400 mt-0.5">
+            Compare optimal two-level Conflict-Based Search (CBS) against fast Prioritized Space-Time A* on sampled multi-agent routes.
+          </p>
+        </div>
+
+        {mapfError && (
+          <div className="bg-rose-950/40 border border-rose-500/80 text-rose-300 text-xs rounded-lg p-3 mb-4">
+            {mapfError}
           </div>
+        )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-surface-2/60 border border-gray-700/60 rounded-xl p-4 mb-5 items-end">
+          <div>
+            <label className="text-[11px] text-gray-400 block mb-1">Map Layout</label>
+            <select value={mapfPreset} onChange={(e) => setMapfPreset(e.target.value)} className={inputCls}>
+              {mapSelectOptions}
+            </select>
+          </div>
+          <div>
+            <label className="text-[11px] text-gray-400 block mb-1">Agents (2–15)</label>
+            <input type="number" min={2} max={15} value={mapfAgents} onChange={(e) => setMapfAgents(Number(e.target.value))} className={inputCls} />
+          </div>
+          <div>
+            <label className="text-[11px] text-gray-400 block mb-1">Connectivity</label>
+            <select value={mapfConnectivity} onChange={(e) => setMapfConnectivity(Number(e.target.value))} className={inputCls}>
+              <option value={4}>4-connected</option>
+              <option value={8}>8-connected</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-[11px] text-gray-400 block mb-1">Seed</label>
+            <input type="number" value={mapfSeed} onChange={(e) => setMapfSeed(Number(e.target.value))} className={inputCls} />
+          </div>
+          <button
+            type="button"
+            onClick={handleRunMapfCompare}
+            disabled={comparingMapf}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg disabled:opacity-50"
+          >
+            {comparingMapf ? 'Solving MAPF...' : '🧠 Compare CBS vs STA*'}
+          </button>
+        </div>
+
+        {mapfResult && (
+          <div className="overflow-x-auto rounded-xl border border-gray-800">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-surface-2 text-gray-400 text-left border-b border-gray-800">
+                  <th className="py-2.5 px-4">Solver</th>
+                  <th className="py-2.5 px-4">Solved</th>
+                  <th className="py-2.5 px-4">Sum of Costs</th>
+                  <th className="py-2.5 px-4">Makespan (ticks)</th>
+                  <th className="py-2.5 px-4">Conflicts Resolved</th>
+                  <th className="py-2.5 px-4">Low-Level Nodes</th>
+                  <th className="py-2.5 px-4">Runtime (ms)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-800 font-mono">
+                {[
+                  { label: 'Conflict-Based Search (CBS)', m: mapfResult.cbs, color: 'text-indigo-300' },
+                  { label: 'Prioritized Space-Time A*', m: mapfResult.prioritized_sta, color: 'text-sky-300' },
+                  ...(mapfResult.cooperative_astar ? [{ label: 'Cooperative A* (CA*)', m: mapfResult.cooperative_astar, color: 'text-emerald-300' }] : []),
+                  ...(mapfResult.whca_star ? [{ label: 'Windowed Hierarchical CA* (WHCA*)', m: mapfResult.whca_star, color: 'text-amber-300' }] : []),
+                ].map(({ label, m, color }) => (
+                  <tr key={label} className="hover:bg-surface-2/40">
+                    <td className={`py-2 px-4 font-sans font-bold ${color}`}>{label}</td>
+                    <td className="py-2 px-4">{m.success ? '✅ Yes' : '❌ Timeout/Fail'}</td>
+                    <td className="py-2 px-4 text-white font-bold">{m.success ? m.sum_of_costs : '—'}</td>
+                    <td className="py-2 px-4 text-gray-300">{m.success ? m.makespan : '—'}</td>
+                    <td className="py-2 px-4 text-amber-300">{m.conflicts_resolved}</td>
+                    <td className="py-2 px-4 text-gray-300">{m.expanded_nodes}</td>
+                    <td className="py-2 px-4 text-emerald-300">{m.runtime_ms.toFixed(2)} ms</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* =================================================================== */}
+      {/* SECTION 3: Multi-Seed NAIVE vs SWARM Coordination Benchmark         */}
+      {/* =================================================================== */}
+      <div className="bg-surface border border-surface-2 rounded-xl p-5 sm:p-6 mb-8">
+        <div className="mb-4">
+          <h2 className="text-lg font-bold text-white">3. NAIVE vs SWARM Coordination Benchmark (Single or Multi-Seed)</h2>
+          <p className="text-xs text-gray-400 mt-0.5">
+            Run single-seed comparisons (auto-saved to History) or multi-seed batch experiments across 2–10 deterministic seeds.
+          </p>
         </div>
 
         {modeError && (
@@ -584,67 +760,34 @@ export default function ComparePage() {
           </div>
         )}
 
-        {/* Comparison Parameters Form */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-surface-2/60 border border-gray-700/60 rounded-xl p-4 mb-5">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-surface-2/60 border border-gray-700/60 rounded-xl p-4 mb-5">
           <div>
             <label className="text-[11px] text-gray-400 block mb-1">Map Layout</label>
             <select
               value={modePreset}
-              onChange={e => {
+              onChange={(e) => {
                 const val = e.target.value;
                 setModePreset(val);
                 if (val.startsWith('custom_')) {
-                  const cm = customMaps.find(m => `custom_${m.id}` === val);
-                  if (cm && cm.robot_count) {
-                    setModeRobots(Math.min(cm.robot_count, 30));
-                  }
+                  const cm = customMaps.find((m) => `custom_${m.id}` === val);
+                  if (cm?.robot_count) setModeRobots(Math.min(cm.robot_count, 30));
                 }
               }}
               className={inputCls}
             >
-              <optgroup label="Standard Presets">
-                <option value="congested">Congested (High Conflict)</option>
-                <option value="warehouse">Warehouse (Parallel Aisles)</option>
-                <option value="open_floor">Open Floor</option>
-                <option value="random">Random Map</option>
-              </optgroup>
-              <optgroup label="Active Simulation Map">
-                <option value="current_simulator">⭐ Current Active Map (from Simulator)</option>
-              </optgroup>
-              {customMaps.length > 0 && (
-                <optgroup label="Custom Maps Library">
-                  {customMaps.map(cm => (
-                    <option key={cm.id} value={`custom_${cm.id}`}>
-                      🗺️ {cm.name} ({cm.width}x{cm.height})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
+              {mapSelectOptions}
             </select>
           </div>
 
           <div>
             <label className="text-[11px] text-gray-400 block mb-1">Robots (1-30)</label>
-            <input
-              type="number"
-              min={1}
-              max={30}
-              value={modeRobots}
-              onChange={e => setModeRobots(Number(e.target.value))}
-              className={inputCls}
-            />
+            <input type="number" min={1} max={30} value={modeRobots} onChange={(e) => setModeRobots(Number(e.target.value))} className={inputCls} />
           </div>
 
           <div>
-            <label className="text-[11px] text-gray-400 block mb-1">Seed (Deterministic)</label>
+            <label className="text-[11px] text-gray-400 block mb-1">Base Seed</label>
             <div className="flex gap-1.5">
-              <input
-                type="text"
-                placeholder="Auto-generate"
-                value={modeSeed}
-                onChange={e => setModeSeed(e.target.value)}
-                className={inputCls}
-              />
+              <input type="text" value={modeSeed} onChange={(e) => setModeSeed(e.target.value)} className={inputCls} />
               <button
                 type="button"
                 onClick={() => setModeSeed(String(Math.floor(Math.random() * 900000) + 100000))}
@@ -658,48 +801,54 @@ export default function ComparePage() {
 
           <div>
             <label className="text-[11px] text-gray-400 block mb-1">Max Ticks</label>
-            <input
-              type="number"
-              min={20}
-              max={1000}
-              step={50}
-              value={modeMaxTicks}
-              onChange={e => setModeMaxTicks(Number(e.target.value))}
-              className={inputCls}
-            />
+            <input type="number" min={20} max={500} step={50} value={modeMaxTicks} onChange={(e) => setModeMaxTicks(Number(e.target.value))} className={inputCls} />
           </div>
 
-          <div className="col-span-2 sm:col-span-4 flex justify-end pt-1">
+          <div>
+            <label className="text-[11px] text-gray-400 block mb-1">Seeds (Batch)</label>
+            <select value={batchSeeds} onChange={(e) => setBatchSeeds(Number(e.target.value))} className={inputCls}>
+              <option value={1}>1 Seed (Save Run)</option>
+              <option value={3}>3 Seeds (Average)</option>
+              <option value={5}>5 Seeds (Average)</option>
+              <option value={10}>10 Seeds (Average)</option>
+            </select>
+          </div>
+
+          <div className="col-span-2 sm:col-span-5 flex justify-end pt-1">
             <button
+              type="button"
               onClick={handleRunModesCompare}
               disabled={comparingModes}
               className="px-6 py-2.5 bg-accent hover:bg-blue-500 text-white text-xs font-bold rounded-lg shadow disabled:opacity-50 transition-colors"
             >
-              {comparingModes ? '⚡ Running Headless Comparison (NAIVE & SWARM)...' : '🚀 Run NAIVE vs SWARM'}
+              {comparingModes
+                ? 'Running Headless Benchmark...'
+                : batchSeeds > 1
+                ? `🚀 Run ${batchSeeds}-Seed Batch Benchmark`
+                : '🚀 Run NAIVE vs SWARM'}
             </button>
           </div>
         </div>
 
-        {/* Results: Side-by-side Table & Recharts Bar Chart */}
+        {/* Single-Seed Output */}
         {modesResult && (
           <div className="space-y-6">
-            <div className="flex items-center justify-between text-xs text-gray-400 bg-surface-2 px-3 py-2 rounded-lg border border-gray-700/60">
-              <span><b>Seed Used:</b> <code className="text-amber-400">{modesResult.seed}</code></span>
-              <span><b>Map:</b> {modesResult.map_preset} | <b>Robots:</b> {modesResult.num_robots} | <b>Ticks:</b> {modesResult.max_ticks}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400 bg-surface-2 px-3 py-2 rounded-lg border border-gray-700/60">
+              <span><b>Seed:</b> <code className="text-amber-400">{modesResult.seed}</code></span>
+              <span><b>Map:</b> {modesResult.map_preset} · <b>Robots:</b> {modesResult.num_robots} · <b>Ticks:</b> {modesResult.max_ticks}</span>
               <div className="flex gap-3">
-                <a href={`/history`} className="text-accent underline">Saved Run #{modesResult.naive.run_id} (NAIVE)</a>
-                <a href={`/history`} className="text-accent underline">Saved Run #{modesResult.swarm.run_id} (SWARM)</a>
+                <a href="/history" className="text-accent underline">Saved Run #{modesResult.naive.run_id} (NAIVE)</a>
+                <a href="/history" className="text-accent underline">Saved Run #{modesResult.swarm.run_id} (SWARM)</a>
               </div>
             </div>
 
-            {/* Metrics Comparison Table with Best Highlight */}
             <div className="overflow-x-auto rounded-xl border border-surface-2">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-surface-2 text-gray-400 text-left border-b border-surface-2">
                     <th className="py-2.5 px-4">Performance Metric</th>
-                    <th className="py-2.5 px-4 text-rose-400 font-bold">NAIVE Mode (Uncoordinated)</th>
-                    <th className="py-2.5 px-4 text-emerald-400 font-bold">SWARM Mode (Coordinated)</th>
+                    <th className="py-2.5 px-4 text-rose-400 font-bold">NAIVE Mode</th>
+                    <th className="py-2.5 px-4 text-emerald-400 font-bold">SWARM Mode</th>
                     <th className="py-2.5 px-4 text-gray-400">Advantage</th>
                   </tr>
                 </thead>
@@ -708,12 +857,10 @@ export default function ComparePage() {
                     { label: 'Collisions', naive: modesResult.naive.metrics.collision_count, swarm: modesResult.swarm.metrics.collision_count, lowerBetter: true },
                     { label: 'Collisions Prevented', naive: modesResult.naive.metrics.collisions_prevented, swarm: modesResult.swarm.metrics.collisions_prevented, lowerBetter: false },
                     { label: 'Deadlocks Detected', naive: modesResult.naive.metrics.deadlocks_detected, swarm: modesResult.swarm.metrics.deadlocks_detected, lowerBetter: true },
-                    { label: 'Deadlocks Resolved', naive: modesResult.naive.metrics.deadlocks_resolved, swarm: modesResult.swarm.metrics.deadlocks_resolved, lowerBetter: false },
-                    { label: 'Total Waiting Time (ticks)', naive: modesResult.naive.metrics.total_wait_ticks, swarm: modesResult.swarm.metrics.total_wait_ticks, lowerBetter: true },
-                    { label: 'Total Distance Traveled', naive: modesResult.naive.metrics.total_distance.toFixed(1), swarm: modesResult.swarm.metrics.total_distance.toFixed(1), lowerBetter: false },
-                    { label: 'Dynamic Re-plans', naive: modesResult.naive.metrics.replan_count, swarm: modesResult.swarm.metrics.replan_count, lowerBetter: true },
+                    { label: 'Waiting Time (ticks)', naive: modesResult.naive.metrics.total_wait_ticks, swarm: modesResult.swarm.metrics.total_wait_ticks, lowerBetter: true },
                     { label: 'Tasks Completed', naive: modesResult.naive.metrics.tasks_completed, swarm: modesResult.swarm.metrics.tasks_completed, lowerBetter: false },
-                    { label: 'Fleet Throughput (/100t)', naive: modesResult.naive.metrics.throughput.toFixed(2), swarm: modesResult.swarm.metrics.throughput.toFixed(2), lowerBetter: false },
+                    { label: 'Throughput (/100t)', naive: modesResult.naive.metrics.throughput.toFixed(2), swarm: modesResult.swarm.metrics.throughput.toFixed(2), lowerBetter: false },
+                    { label: 'Avg Planning Time (ms)', naive: modesResult.naive.metrics.avg_planning_time_ms.toFixed(2), swarm: modesResult.swarm.metrics.avg_planning_time_ms.toFixed(2), lowerBetter: true },
                   ].map((row, i) => {
                     const nVal = Number(row.naive);
                     const sVal = Number(row.swarm);
@@ -721,21 +868,13 @@ export default function ComparePage() {
                     const naiveWon = row.lowerBetter ? nVal < sVal : nVal > sVal;
                     return (
                       <tr key={i} className="hover:bg-surface-2/40">
-                        <td className="py-2 px-4 font-medium text-gray-300">{row.label}</td>
-                        <td className={clsx('py-2 px-4 font-mono font-bold', naiveWon ? 'text-emerald-400 bg-emerald-950/20' : 'text-gray-300')}>
-                          {row.naive}
-                        </td>
-                        <td className={clsx('py-2 px-4 font-mono font-bold', swarmWon ? 'text-emerald-400 bg-emerald-950/20' : 'text-gray-300')}>
+                        <td className="py-2 px-4 font-medium">{row.label}</td>
+                        <td className={clsx('py-2 px-4 font-mono font-bold', naiveWon ? 'text-emerald-400' : 'text-gray-300')}>{row.naive}</td>
+                        <td className={clsx('py-2 px-4 font-mono font-bold', swarmWon ? 'text-emerald-400' : 'text-gray-300')}>
                           {row.swarm} {swarmWon && '🏆'}
                         </td>
                         <td className="py-2 px-4 text-xs font-semibold">
-                          {swarmWon ? (
-                            <span className="text-emerald-400">SWARM Superior</span>
-                          ) : naiveWon ? (
-                            <span className="text-rose-400">NAIVE Higher</span>
-                          ) : (
-                            <span className="text-gray-500">Parity</span>
-                          )}
+                          {swarmWon ? <span className="text-emerald-400">SWARM Superior</span> : naiveWon ? <span className="text-rose-400">NAIVE Higher</span> : <span className="text-gray-500">Parity</span>}
                         </td>
                       </tr>
                     );
@@ -743,187 +882,170 @@ export default function ComparePage() {
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
 
-            {/* Recharts Grouped Bar Chart */}
-            <div className="bg-surface-2/40 border border-gray-700/60 rounded-xl p-4">
-              <h3 className="text-xs font-bold text-gray-300 mb-4">Core Metrics Comparison (NAIVE vs SWARM)</h3>
-              <ResponsiveContainer width="100%" height={260}>
-                <BarChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
-                  <XAxis dataKey="metric" tick={{ fill: '#9ca3af', fontSize: 11 }} />
-                  <YAxis tick={{ fill: '#9ca3af', fontSize: 11 }} />
-                  <Tooltip contentStyle={{ background: '#111827', border: '1px solid #374151', borderRadius: 8, fontSize: 12 }} />
-                  <Legend wrapperStyle={{ fontSize: 12, color: '#d1d5db' }} />
-                  <Bar dataKey="NAIVE" fill="#ef4444" name="NAIVE" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="SWARM" fill="#10b981" name="SWARM" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+        {/* Multi-Seed Batch Output */}
+        {batchResult && (
+          <div className="space-y-5">
+            <div className="text-xs text-gray-300 bg-surface-2 px-3 py-2 rounded-lg border border-gray-700/60 flex flex-wrap justify-between gap-2">
+              <span><b>Batch Seeds ({batchResult.seeds.length}):</b> <code className="text-amber-400">{batchResult.seeds.join(', ')}</code></span>
+              <span><b>Map:</b> {batchResult.map_preset} · <b>Robots:</b> {batchResult.num_robots}</span>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-surface-2">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-surface-2 text-gray-400 text-left border-b border-surface-2">
+                    <th className="py-2.5 px-4">Averaged Metric ({batchResult.seeds.length} seeds)</th>
+                    <th className="py-2.5 px-4 text-rose-400">NAIVE (Mean)</th>
+                    <th className="py-2.5 px-4 text-emerald-400">SWARM (Mean)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-2 font-mono">
+                  {[
+                    ['Avg Collisions', batchResult.summary.naive.avg_collisions, batchResult.summary.swarm.avg_collisions],
+                    ['Avg Collisions Prevented', batchResult.summary.naive.avg_collisions_prevented, batchResult.summary.swarm.avg_collisions_prevented],
+                    ['Avg Deadlocks', batchResult.summary.naive.avg_deadlocks, batchResult.summary.swarm.avg_deadlocks],
+                    ['Avg Wait Ticks', batchResult.summary.naive.avg_wait_ticks, batchResult.summary.swarm.avg_wait_ticks],
+                    ['Avg Tasks Completed', batchResult.summary.naive.avg_tasks_completed, batchResult.summary.swarm.avg_tasks_completed],
+                    ['Avg Throughput (/100t)', batchResult.summary.naive.avg_throughput, batchResult.summary.swarm.avg_throughput],
+                    ['Avg Planning Time (ms)', batchResult.summary.naive.avg_planning_time_ms, batchResult.summary.swarm.avg_planning_time_ms],
+                  ].map(([lbl, nv, sv]) => (
+                    <tr key={String(lbl)}>
+                      <td className="py-2 px-4 font-sans text-gray-300">{lbl}</td>
+                      <td className="py-2 px-4 text-rose-300 font-bold">{nv}</td>
+                      <td className="py-2 px-4 text-emerald-400 font-bold">{sv}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
 
-        {/* Collapsible Advanced Section for manual run IDs */}
-        <details className="mt-8 border border-surface-2 rounded-lg p-4 group" open>
-          <summary className="cursor-pointer text-gray-300 text-xs font-semibold select-none hover:text-white flex items-center justify-between">
-            <span>▸ Advanced: Compare Saved Runs by ID</span>
-            {availableRuns.length > 0 && (
-              <span className="text-[11px] font-mono text-gray-400">{availableRuns.length} runs in database</span>
-            )}
-          </summary>
-          <div className="pt-4">
-            <p className="text-gray-400 text-xs mb-3">
-              Enter database run IDs separated by commas to compare metrics side-by-side.
-            </p>
+        {(modesResult || batchResult) && chartData.length > 0 && (
+          <div className="mt-6 bg-surface-2/40 border border-gray-700/60 rounded-xl p-4">
+            <h3 className="text-xs font-bold text-gray-300 mb-4">Core Metrics Comparison (NAIVE vs SWARM)</h3>
+            <ResponsiveContainer width="100%" height={250}>
+              <BarChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
+                <XAxis dataKey="metric" tick={{ fill: '#9ca3af', fontSize: 11 }} />
+                <YAxis tick={{ fill: '#9ca3af', fontSize: 11 }} />
+                <Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border-subtle)', color: 'var(--text-main)', borderRadius: 8, fontSize: 12 }} />
+                <Legend wrapperStyle={{ fontSize: 12, color: '#d1d5db' }} />
+                <Bar dataKey="NAIVE" fill="#ef4444" name="NAIVE" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="SWARM" fill="#10b981" name="SWARM" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
 
-            {/* Quick chips for available database runs */}
-            {availableRuns.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 mb-3 text-xs">
-                <span className="text-gray-400 text-[11px]">Available runs:</span>
-                {availableRuns.slice(0, 8).map(r => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => {
-                      setRunIds(prev => {
-                        const list = prev ? prev.split(',').map(s => s.trim()).filter(Boolean) : [];
-                        if (!list.includes(String(r.id))) list.push(String(r.id));
-                        return list.join(', ');
-                      });
-                    }}
-                    className="px-2 py-0.5 rounded bg-surface-2 hover:bg-gray-700 border border-gray-700 text-gray-300 hover:text-white font-mono text-[11px] transition-colors"
-                    title={`Click to add Run #${r.id}`}
-                  >
-                    #{r.id} ({r.coordination?.toUpperCase()})
-                  </button>
-                ))}
+        {/* Section 4: Checkbox Selection of Saved Runs (fixed chevron) */}
+        <details className="mt-8 border border-surface-2 rounded-lg p-4 group">
+          <summary className="cursor-pointer text-gray-300 text-xs font-semibold select-none hover:text-white flex items-center justify-between list-none">
+            <span className="flex items-center gap-2">
+              <span className="inline-block transition-transform group-open:rotate-90">▸</span>
+              <span>Compare Saved Runs ({selectedRunIds.length} selected)</span>
+            </span>
+            <span className="text-[11px] font-mono text-gray-400">{availableRuns.length} runs saved</span>
+          </summary>
+          <div className="pt-4 space-y-3">
+            {availableRuns.length === 0 ? (
+              <p className="text-xs text-gray-500">No saved runs in database yet.</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
+                {availableRuns.slice(0, 18).map((r) => {
+                  const checked = selectedRunIds.includes(r.id);
+                  return (
+                    <label
+                      key={r.id}
+                      className={clsx(
+                        'flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-colors',
+                        checked
+                          ? 'bg-accent/15 border-accent text-white'
+                          : 'bg-surface-2/60 border-gray-700 text-gray-300 hover:border-gray-500'
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleRunSelection(r.id)}
+                        className="accent-accent"
+                      />
+                      <span className="font-mono font-bold">#{r.id}</span>
+                      <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-surface border border-gray-700">
+                        {r.coordination}
+                      </span>
+                      <span className="truncate text-[11px] text-gray-400">
+                        {r.map_preset} ({r.num_robots}R)
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             )}
 
-            <div className="flex gap-3 mb-4">
-              <input
-                className={inputCls + ' flex-1'}
-                placeholder="e.g. 8, 9"
-                value={runIds}
-                onChange={e => setRunIds(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') handleLegacyRunCompare(); }}
-              />
+            <div className="flex items-center gap-3">
               <button
-                onClick={handleLegacyRunCompare}
+                type="button"
+                onClick={handleCompareSelectedRuns}
                 disabled={comparingRuns}
-                className="px-4 py-1.5 bg-accent hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold rounded shadow transition-colors shrink-0"
+                className="px-4 py-1.5 bg-accent hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold rounded shadow"
               >
-                {comparingRuns ? 'Comparing...' : 'Compare Run IDs'}
+                {comparingRuns ? 'Comparing...' : `Compare Selected (${selectedRunIds.length})`}
               </button>
+              {selectedRunIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRunIds([]);
+                    setRunCompare(null);
+                  }}
+                  className="text-xs text-gray-400 hover:text-white"
+                >
+                  Clear Selection
+                </button>
+              )}
             </div>
 
-            {/* Error banner */}
             {runCompareError && (
-              <div className="p-3 mb-4 bg-red-950/60 border border-red-800 text-red-200 text-xs rounded-lg">
+              <div className="p-3 bg-red-950/60 border border-red-800 text-red-200 text-xs rounded-lg">
                 {runCompareError}
               </div>
             )}
 
-            {/* Comparison results table */}
             {runCompare && runCompare.length > 0 && (
-              <div className="mt-4 border border-surface-2 rounded-lg bg-surface overflow-hidden">
-                <div className="p-3 bg-surface-2 flex items-center justify-between border-b border-surface-2">
-                  <span className="text-xs font-bold text-white">Comparison Results ({runCompare.length} Runs)</span>
-                  <button
-                    onClick={() => setRunCompare(null)}
-                    className="text-[11px] text-gray-400 hover:text-white"
-                  >
-                    Clear Results
-                  </button>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left text-gray-300">
-                    <thead className="bg-surface-2/60 text-gray-400 uppercase tracking-wider text-[10px] border-b border-surface-2">
-                      <tr>
-                        <th className="py-2.5 px-3">Metric</th>
+              <div className="overflow-x-auto border border-surface-2 rounded-lg bg-surface">
+                <table className="w-full text-xs text-left text-gray-300">
+                  <thead className="bg-surface-2/60 text-gray-400 uppercase tracking-wider text-[10px] border-b border-surface-2">
+                    <tr>
+                      <th className="py-2.5 px-3">Metric</th>
+                      {runCompare.map((r: any) => (
+                        <th key={r.id} className="py-2.5 px-3">
+                          Run #{r.id} ({r.coordination?.toUpperCase()})
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-surface-2 font-mono">
+                    {[
+                      ['Fleet Size', (r: any) => `${r.num_robots} robots`],
+                      ['Seed', (r: any) => r.seed ?? '—'],
+                      ['Collisions', (r: any) => r.metrics?.collision_count ?? 0],
+                      ['Deadlocks', (r: any) => r.metrics?.deadlocks_detected ?? 0],
+                      ['Tasks Completed', (r: any) => r.metrics?.tasks_completed ?? 0],
+                      ['Throughput (/100t)', (r: any) => Number(r.metrics?.throughput ?? 0).toFixed(1)],
+                      ['Total Distance', (r: any) => `${Math.round(r.metrics?.total_distance ?? 0)} cells`],
+                    ].map(([label, getter]) => (
+                      <tr key={String(label)}>
+                        <td className="py-2 px-3 text-gray-400 font-sans">{String(label)}</td>
                         {runCompare.map((r: any) => (
-                          <th key={r.id} className="py-2.5 px-3">
-                            Run #{r.id}
-                            <span className={clsx(
-                              'ml-1.5 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold',
-                              r.coordination === 'swarm' ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-amber-950 text-amber-400 border border-amber-800'
-                            )}>
-                              {r.coordination}
-                            </span>
-                          </th>
+                          <td key={r.id} className="py-2 px-3 text-white">{(getter as (x: any) => any)(r)}</td>
                         ))}
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-surface-2 font-mono">
-                      <tr>
-                        <td className="py-2 px-3 text-gray-400 font-sans">Fleet Size</td>
-                        {runCompare.map((r: any) => (
-                          <td key={r.id} className="py-2 px-3 text-white">{r.num_robots} robots</td>
-                        ))}
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-3 text-gray-400 font-sans">Seed</td>
-                        {runCompare.map((r: any) => (
-                          <td key={r.id} className="py-2 px-3 text-white">{r.seed ?? '—'}</td>
-                        ))}
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-3 text-gray-400 font-sans">Collisions</td>
-                        {runCompare.map((r: any) => (
-                          <td key={r.id} className={clsx('py-2 px-3 font-bold', (r.metrics?.collision_count ?? 0) === 0 ? 'text-emerald-400' : 'text-red-400')}>
-                            {r.metrics?.collision_count ?? 0}
-                          </td>
-                        ))}
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-3 text-gray-400 font-sans">Collisions Prevented</td>
-                        {runCompare.map((r: any) => (
-                          <td key={r.id} className="py-2 px-3 text-emerald-400 font-bold">{r.metrics?.collisions_prevented ?? 0}</td>
-                        ))}
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-3 text-gray-400 font-sans">Deadlocks Detected</td>
-                        {runCompare.map((r: any) => (
-                          <td key={r.id} className="py-2 px-3 text-amber-400">{r.metrics?.deadlocks_detected ?? 0}</td>
-                        ))}
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-3 text-gray-400 font-sans">Deadlocks Resolved</td>
-                        {runCompare.map((r: any) => (
-                          <td key={r.id} className="py-2 px-3 text-emerald-400 font-bold">{r.metrics?.deadlocks_resolved ?? 0}</td>
-                        ))}
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-3 text-gray-400 font-sans">Tasks Completed</td>
-                        {runCompare.map((r: any) => (
-                          <td key={r.id} className="py-2 px-3 text-white">{r.metrics?.tasks_completed ?? 0}</td>
-                        ))}
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-3 text-gray-400 font-sans">Throughput (per 100t)</td>
-                        {runCompare.map((r: any) => (
-                          <td key={r.id} className="py-2 px-3 text-accent font-bold">
-                            {Number(r.metrics?.throughput ?? 0).toFixed(1)}
-                          </td>
-                        ))}
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-3 text-gray-400 font-sans">Avg Completion Time</td>
-                        {runCompare.map((r: any) => (
-                          <td key={r.id} className="py-2 px-3 text-white">
-                            {Number(r.metrics?.avg_completion_time ?? 0).toFixed(1)} ticks
-                          </td>
-                        ))}
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-3 text-gray-400 font-sans">Total Distance</td>
-                        {runCompare.map((r: any) => (
-                          <td key={r.id} className="py-2 px-3 text-white">
-                            {Math.round(r.metrics?.total_distance ?? 0)} cells
-                          </td>
-                        ))}
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

@@ -357,7 +357,7 @@ export const api = {
 
   /**
    * HTTP POST /api/planner/compare
-   * Runs single-agent A* and Dijkstra side-by-side on identical map coordinates.
+   * Runs single-agent A*, Dijkstra, BFS, and Weighted A* side-by-side on identical map coordinates.
    */
   comparePlanners: (params: {
     start_row: number;
@@ -366,10 +366,49 @@ export const api = {
     goal_col: number;
     heuristic?: string;
     connectivity?: number;
+    weighted_astar_weight?: number;
     map_preset?: string;
     cells?: number[][];
   }) =>
     request('/api/planner/compare', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  /**
+   * HTTP POST /api/compare/batch
+   * Runs multi-seed NAIVE vs SWARM experiments and returns per-seed and averaged KPIs.
+   */
+  compareBatch: (params: {
+    map_preset?: string;
+    num_robots?: number;
+    planner?: string;
+    heuristic?: string;
+    connectivity?: number;
+    allocation?: string;
+    task_rate?: number;
+    num_seeds?: number;
+    base_seed?: number;
+    max_ticks?: number;
+    cells?: number[][];
+  }) =>
+    request('/api/compare/batch', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  /**
+   * HTTP POST /api/compare/mapf
+   * Compares Conflict-Based Search (CBS) vs Prioritized Space-Time A*.
+   */
+  compareMapf: (params: {
+    map_preset?: string;
+    num_agents?: number;
+    connectivity?: number;
+    seed?: number;
+    cells?: number[][];
+  }) =>
+    request('/api/compare/mapf', {
       method: 'POST',
       body: JSON.stringify(params),
     }),
@@ -741,6 +780,87 @@ export const api = {
         created_at: string;
       }>;
     }>(`/api/admin/audit-logs?limit=${limit}`),
+
+  // ---- Operations: Orders, Inventory, Battery & Allocation Comparison ----
+
+  getOrders: (status?: string, priority?: string) => {
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (priority) params.set('priority', priority);
+    const q = params.toString() ? `?${params.toString()}` : '';
+    return request<{ orders: any[]; analytics: any }>(`/api/operations/orders${q}`);
+  },
+  createOrder: (data: any) =>
+    request('/api/operations/orders', { method: 'POST', body: JSON.stringify(data) }),
+  createBulkOrders: (count: number, priority_level?: string) =>
+    request('/api/operations/orders/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ count, priority_level }),
+    }),
+  updateOrder: (taskId: number, data: any) =>
+    request(`/api/operations/orders/${taskId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteOrder: (taskId: number) =>
+    request(`/api/operations/orders/${taskId}`, { method: 'DELETE' }),
+  exportOrdersCsv: async () => {
+    const res = await fetch(`${getApiUrl()}/api/operations/orders/export/csv`);
+    return res.text();
+  },
+  importOrdersCsv: (csv_text: string) =>
+    request('/api/operations/orders/import/csv', { method: 'POST', body: JSON.stringify({ csv_text }) }),
+
+  getInventory: (search = '', category = '', lowStockOnly = false) =>
+    request<{ items: any[]; summary: any }>(
+      `/api/operations/inventory?search=${encodeURIComponent(search)}&category=${encodeURIComponent(category)}&low_stock_only=${lowStockOnly}`
+    ),
+  upsertInventory: (data: any) =>
+    request('/api/operations/inventory', { method: 'POST', body: JSON.stringify(data) }),
+  replenishInventory: (productId: string, quantity = 25) =>
+    request(`/api/operations/inventory/${encodeURIComponent(productId)}/replenish`, {
+      method: 'POST',
+      body: JSON.stringify({ quantity }),
+    }),
+  exportInventoryCsv: async () => {
+    const res = await fetch(`${getApiUrl()}/api/operations/inventory/export/csv`);
+    return res.text();
+  },
+  importInventoryCsv: (csv_text: string) =>
+    request('/api/operations/inventory/import/csv', { method: 'POST', body: JSON.stringify({ csv_text }) }),
+
+  getBatteryAnalytics: () => request<{ robots: any[]; charging_stations: any[]; summary: any }>('/api/operations/battery'),
+  compareAllocations: (data: any) =>
+    request<{ results: any[]; map_preset: string; num_robots: number; seed: number; max_ticks: number }>(
+      '/api/operations/compare-allocations',
+      { method: 'POST', body: JSON.stringify(data) }
+    ),
+
+  // ---- Research Lab: Optimizers, Stress Lab, Cost Estimator & AI Assistant ----
+
+  runFleetOptimizer: (data: any) =>
+    request<{ objective: string; recommended_robots: number; explanation: string; results: any[] }>(
+      '/api/lab/fleet-optimizer',
+      { method: 'POST', body: JSON.stringify(data) }
+    ),
+  runLayoutOptimizer: (data: any) =>
+    request<{ original: any; optimized: any; validated: boolean; improvements: any }>(
+      '/api/lab/layout-optimizer',
+      { method: 'POST', body: JSON.stringify(data) }
+    ),
+  injectStressDisruption: (data: any) =>
+    request<{ status: string; disruption: string; detail: string; tick: number }>(
+      '/api/lab/stress/inject',
+      { method: 'POST', body: JSON.stringify(data) }
+    ),
+  getStressReport: () => request<any>('/api/lab/stress/report'),
+  estimateCost: (data: any) =>
+    request<{ measured_basis: any; estimated_costs_usd: any }>(
+      '/api/lab/cost-estimate',
+      { method: 'POST', body: JSON.stringify(data) }
+    ),
+  askAssistant: (question: string) =>
+    request<{ question: string; answer: string; mode: string; evidence: any }>(
+      '/api/lab/assistant',
+      { method: 'POST', body: JSON.stringify({ question }) }
+    ),
 };
 
 /** Authenticated user profile information returned by auth endpoints. */

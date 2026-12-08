@@ -555,14 +555,16 @@ class Simulator:
         robot_id: int,
         start_row: int | None = None,
         start_col: int | None = None,
+        pickup_row: int | None = None,
+        pickup_col: int | None = None,
         dest_row: int | None = None,
         dest_col: int | None = None,
         priority: int | None = None,
     ) -> dict:
         """
-        Assign manual start/destination and priority to an individual robot.
-        If start coordinates are provided, relocates the robot if cell is traversable and free.
-        Creates a dedicated transport task or direct route from start to destination.
+        Assign manual start/pickup/destination and priority to an individual robot.
+        If pickup coordinates are provided, the robot drives to pickup first, picks up the object,
+        then navigates to destination. Otherwise it heads straight to destination from its current cell.
         """
         robot = next((r for r in self.robots if r.robot_id == robot_id), None)
         if not robot:
@@ -586,23 +588,30 @@ class Simulator:
             if self.grid.cell_type(start_row, start_col) == CellType.FREE:
                 self.grid.set_cell(start_row, start_col, CellType.CHARGING)
 
-        # 3. Assign manual destination / task
+        # Validate explicit pickup if provided
+        has_pickup = pickup_row is not None and pickup_col is not None
+        if has_pickup and not self.grid.is_traversable(pickup_row, pickup_col):
+            return {"status": "error", "message": f"Pickup position ({pickup_row}, {pickup_col}) is not traversable"}
+
+        # 3. Assign manual task (pickup -> destination, or direct destination)
         if dest_row is not None and dest_col is not None:
             if not self.grid.is_traversable(dest_row, dest_col):
                 return {"status": "error", "message": f"Destination ({dest_row}, {dest_col}) is an obstacle"}
-            
+
             robot.target_destination = (dest_row, dest_col)
-            
+
             # Cancel any existing task
             if robot.task_id:
                 old_task = self.task_queue.get_by_id(robot.task_id)
                 if old_task and old_task.status in (TaskStatus.ASSIGNED, TaskStatus.IN_FLIGHT):
                     old_task.status = TaskStatus.FAILED
 
-            # Create dedicated user task from current position (or start) to destination
+            p_row = pickup_row if has_pickup else robot.row
+            p_col = pickup_col if has_pickup else robot.col
+
             task = self.task_queue.create_task(
-                pickup_row=robot.row,
-                pickup_col=robot.col,
+                pickup_row=p_row,
+                pickup_col=p_col,
                 dropoff_row=dest_row,
                 dropoff_col=dest_col,
                 created_tick=self.tick,
@@ -612,26 +621,39 @@ class Simulator:
             task.assigned_robot_id = robot.robot_id
             task.assigned_tick = self.tick
             robot.assign_task(task.task_id, self.tick)
+            robot.charging_target = None
 
-            # Plan path directly
-            if self.coordinator:
-                goal = (dest_row, dest_col)
-                if self.coordinator._plan_for_robot(robot, goal, self.tick):
-                    robot.state = RobotState.MOVING_TO_DROPOFF
-                    robot.carrying_task = True
+            need_pickup_leg = has_pickup and (robot.row != p_row or robot.col != p_col)
+            if need_pickup_leg:
+                robot.carrying_task = False
+                pickup_goal = (p_row, p_col)
+                if self.coordinator:
+                    if self.coordinator._plan_for_robot(robot, pickup_goal, self.tick):
+                        robot.state = RobotState.MOVING_TO_PICKUP
+                else:
+                    res = self._run_planner_naive(robot, pickup_goal)
+                    if res.success:
+                        robot.set_path(res.path, pickup_goal)
+                        robot.state = RobotState.MOVING_TO_PICKUP
             else:
+                robot.carrying_task = True
+                task.status = TaskStatus.IN_FLIGHT
                 goal = (dest_row, dest_col)
-                res = self._run_planner_naive(robot, goal)
-                if res.success:
-                    robot.set_path(res.path, goal)
-                    robot.state = RobotState.MOVING_TO_DROPOFF
-                    robot.carrying_task = True
+                if self.coordinator:
+                    if self.coordinator._plan_for_robot(robot, goal, self.tick):
+                        robot.state = RobotState.MOVING_TO_DROPOFF
+                else:
+                    res = self._run_planner_naive(robot, goal)
+                    if res.success:
+                        robot.set_path(res.path, goal)
+                        robot.state = RobotState.MOVING_TO_DROPOFF
 
             self.events_log.append({
                 "type": "user_assigned_route",
                 "tick": self.tick,
                 "robot_id": robot.robot_id,
                 "start": [robot.row, robot.col],
+                "pickup": [p_row, p_col],
                 "destination": [dest_row, dest_col],
                 "priority": robot.priority,
             })

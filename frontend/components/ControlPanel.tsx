@@ -20,7 +20,7 @@ import Link from 'next/link';
 
 import { api } from '../lib/api';
 
-import type { SimState } from '../lib/types';
+import type { ManualPickDraft, SimState } from '../lib/types';
 
 import clsx from 'clsx';
 
@@ -39,8 +39,10 @@ interface Props {
   state?: SimState | null;
   selectedRobotId?: number | null;
   setSelectedRobotId?: (id: number | null) => void;
-  onManualAssign?: (params: { robot_id: number; start_row?: number; start_col?: number; dest_row?: number; dest_col?: number; priority?: number }) => Promise<void>;
+  onManualAssign?: (params: { robot_id: number; start_row?: number; start_col?: number; pickup_row?: number; pickup_col?: number; dest_row?: number; dest_col?: number; priority?: number }) => Promise<void>;
   onSetPriority?: (robot_id: number, priority: number) => Promise<void>;
+  manualDraft?: ManualPickDraft;
+  setManualDraft?: (d: ManualPickDraft) => void;
 }
 
 
@@ -72,7 +74,14 @@ export default function ControlPanel({
   setSelectedRobotId,
   onManualAssign,
   onSetPriority,
+  manualDraft,
+  setManualDraft,
 }: Props) {
+
+  const [pickupRowInput, setPickupRowInput] = useState<string>('');
+  const [pickupColInput, setPickupColInput] = useState<string>('');
+  const [destRowInput, setDestRowInput] = useState<string>('');
+  const [destColInput, setDestColInput] = useState<string>('');
 
   // Local form state
 
@@ -236,12 +245,33 @@ export default function ControlPanel({
         auto_assign_tasks: enabled,
         task_rate: enabled ? (Number(prev.task_rate) > 0 ? prev.task_rate : 0.3) : 0.0,
       }));
-      setAppliedNotice(enabled ? '⚡ Auto-Task Assignment Enabled' : '👤 User-Assigned Mode Active (Auto-Assign Disabled)');
-      setTimeout(() => setAppliedNotice(null), 3500);
+      if (!enabled) {
+        // Automatically enter 2-click grid selection mode (1. Pickup -> 2. Destination)
+        setManualDraft?.({ pickup: null, dest: null, step: 'pickup' });
+        setClickMode('assign_robot');
+        setAppliedNotice('👤 User Only: Click Pickup (P) then Destination (D) on the warehouse grid');
+      } else {
+        setManualDraft?.({ pickup: null, dest: null, step: 'pickup' });
+        if (clickMode === 'assign_robot') setClickMode('none');
+        setAppliedNotice('⚡ Auto-Task Assignment Enabled');
+      }
+      setTimeout(() => setAppliedNotice(null), 4000);
     } catch (e) {
       console.error('Failed to toggle auto-assign:', e);
     }
   };
+
+  // Keep coordinate input boxes synchronized with active mouse picks on the warehouse grid
+  useEffect(() => {
+    if (manualDraft?.pickup) {
+      setPickupRowInput(String(manualDraft.pickup[0]));
+      setPickupColInput(String(manualDraft.pickup[1]));
+    }
+    if (manualDraft?.dest) {
+      setDestRowInput(String(manualDraft.dest[0]));
+      setDestColInput(String(manualDraft.dest[1]));
+    }
+  }, [manualDraft]);
 
   const handleApplyOnly = async () => {
     const payload = {
@@ -595,7 +625,7 @@ export default function ControlPanel({
               <div className="grid grid-cols-2 gap-1.5">
                 {[
                   { mode: 'none', label: '🔍 Inspect', edit: false },
-                  { mode: 'assign_robot', label: '🎯 Set Dest', edit: false },
+                  { mode: 'assign_robot', label: '🎯 Assign Route', edit: false },
                   { mode: 'obstacle', label: '🧱 Obstacle', edit: true },
                   { mode: 'robot', label: '🤖 Robot (C)', edit: true },
                   { mode: 'task_pickup', label: '📦 Pickup (P)', edit: true },
@@ -654,7 +684,7 @@ export default function ControlPanel({
                 )}
                 {clickMode === 'assign_robot' && (
                   <span className="text-sky-400 font-medium">
-                    🎯 <strong>Destination Target Mode</strong>: Click any free cell to route the selected robot.
+                    🎯 <strong>Assign Route Mode</strong>: Click <strong>1. Pickup (P)</strong> then <strong>2. Destination (D)</strong> directly on the grid.
                   </span>
                 )}
                 {clickMode === 'none' && (
@@ -736,9 +766,15 @@ export default function ControlPanel({
 
                 <p className="text-[10px] text-gray-400 leading-tight">
                   {!state?.config?.auto_assign_tasks
-                    ? '🎯 Active: Robots will only execute paths and destinations assigned by you.'
+                    ? '🎯 Click 1 on grid: Pickup station (P) · Click 2 on grid: Destination (D).'
                     : '⚡ Active: System autonomously generates random warehouse orders and assigns them to idle robots.'}
                 </p>
+
+                {appliedNotice && (
+                  <div className="py-1 px-2 rounded bg-emerald-950/80 border border-emerald-600/70 text-emerald-300 text-[10px] font-semibold text-center">
+                    ✓ {appliedNotice}
+                  </div>
+                )}
               </div>
 
               {/* Robot Selector */}
@@ -849,60 +885,100 @@ export default function ControlPanel({
                       </div>
                     </div>
 
-                    {/* Start Position & Destination Controls */}
+                    {/* Manual Pickup -> Destination Controls */}
                     <div className="pt-1.5 border-t border-gray-700/60 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium text-gray-300 text-[11px]">Manual Route Assignment:</span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-medium text-gray-300 text-[11px]">Route on Grid (2-Click):</span>
                         <button
                           type="button"
-                          onClick={() => setClickMode('assign_robot')}
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
+                          onClick={() => {
+                            if (clickMode === 'assign_robot') {
+                              setManualDraft?.({ pickup: null, dest: null, step: 'pickup' });
+                              setClickMode('none');
+                            } else {
+                              setManualDraft?.({ pickup: null, dest: null, step: 'pickup' });
+                              setClickMode('assign_robot');
+                            }
+                          }}
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors whitespace-nowrap ${
                             clickMode === 'assign_robot'
-                              ? 'bg-amber-500 text-black border-amber-300 animate-pulse'
+                              ? manualDraft?.step === 'dest'
+                                ? 'bg-emerald-600 text-white border-emerald-400 animate-pulse'
+                                : 'bg-amber-500 text-black border-amber-300 animate-pulse'
                               : 'bg-surface-2 text-sky-300 border-sky-500/50 hover:bg-sky-950'
                           }`}
                         >
-                          {clickMode === 'assign_robot' ? '🎯 Click Grid for Dest' : '🖱️ Pick on Grid'}
+                          {clickMode === 'assign_robot'
+                            ? manualDraft?.step === 'dest'
+                              ? '2. Click Dest (D)'
+                              : '1. Click Pickup (P)'
+                            : '🖱️ Pick on Grid'}
                         </button>
                       </div>
+
+                      {/* Step status indicator */}
+                      {clickMode === 'assign_robot' && (
+                        <div className="grid grid-cols-2 gap-1 text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => setManualDraft?.({ pickup: null, dest: null, step: 'pickup' })}
+                            className={`px-1.5 py-1 rounded border text-left font-semibold transition-colors ${
+                              manualDraft?.step !== 'dest'
+                                ? 'bg-amber-950/60 border-amber-500 text-amber-300'
+                                : 'bg-surface-2 border-gray-700 text-gray-300'
+                            }`}
+                          >
+                            1. Pickup: {manualDraft?.pickup ? `(${manualDraft.pickup[0]}, ${manualDraft.pickup[1]})` : 'Click grid...'}
+                          </button>
+                          <div
+                            className={`px-1.5 py-1 rounded border text-left font-semibold ${
+                              manualDraft?.step === 'dest'
+                                ? 'bg-emerald-950/60 border-emerald-500 text-emerald-300'
+                                : 'bg-surface-2 border-gray-700 text-gray-400'
+                            }`}
+                          >
+                            2. Dest: {manualDraft?.dest ? `(${manualDraft.dest[0]}, ${manualDraft.dest[1]})` : 'Next click...'}
+                          </div>
+                        </div>
+                      )}
 
                       {/* Manual Coordinates Inputs */}
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <span className="text-[10px] text-gray-400 block mb-0.5">Start (R, C):</span>
+                          <span className="text-[10px] text-amber-400 block mb-0.5 font-medium">1. Pickup (R, C):</span>
                           <div className="flex gap-1">
                             <input
                               type="number"
                               placeholder="Row"
-                              id="custom_start_r"
-                              defaultValue={activeR.start_pos?.[0] ?? activeR.row}
+                              value={pickupRowInput}
+                              onChange={(e) => setPickupRowInput(e.target.value)}
                               className="w-full bg-surface-2 text-white text-xs rounded px-1.5 py-1 border border-gray-700 font-mono"
                             />
                             <input
                               type="number"
                               placeholder="Col"
-                              id="custom_start_c"
-                              defaultValue={activeR.start_pos?.[1] ?? activeR.col}
+                              value={pickupColInput}
+                              onChange={(e) => setPickupColInput(e.target.value)}
                               className="w-full bg-surface-2 text-white text-xs rounded px-1.5 py-1 border border-gray-700 font-mono"
                             />
                           </div>
                         </div>
 
                         <div>
-                          <span className="text-[10px] text-gray-400 block mb-0.5">Destination (R, C):</span>
+                          <span className="text-[10px] text-emerald-400 block mb-0.5 font-medium">2. Dest (R, C):</span>
                           <div className="flex gap-1">
                             <input
                               type="number"
                               placeholder="Row"
-                              id="custom_dest_r"
-                              defaultValue={activeR.target_destination?.[0] ?? ''}
+                              value={destRowInput}
+                              onChange={(e) => setDestRowInput(e.target.value)}
                               className="w-full bg-surface-2 text-white text-xs rounded px-1.5 py-1 border border-gray-700 font-mono"
                             />
                             <input
                               type="number"
                               placeholder="Col"
-                              id="custom_dest_c"
-                              defaultValue={activeR.target_destination?.[1] ?? ''}
+                              value={destColInput}
+                              onChange={(e) => setDestColInput(e.target.value)}
                               className="w-full bg-surface-2 text-white text-xs rounded px-1.5 py-1 border border-gray-700 font-mono"
                             />
                           </div>
@@ -912,24 +988,20 @@ export default function ControlPanel({
                       <button
                         type="button"
                         onClick={() => {
-                          const sr = (document.getElementById('custom_start_r') as HTMLInputElement)?.value;
-                          const sc = (document.getElementById('custom_start_c') as HTMLInputElement)?.value;
-                          const dr = (document.getElementById('custom_dest_r') as HTMLInputElement)?.value;
-                          const dc = (document.getElementById('custom_dest_c') as HTMLInputElement)?.value;
                           if (onManualAssign) {
                             onManualAssign({
                               robot_id: activeR.id,
-                              start_row: sr !== '' ? Number(sr) : undefined,
-                              start_col: sc !== '' ? Number(sc) : undefined,
-                              dest_row: dr !== '' ? Number(dr) : undefined,
-                              dest_col: dc !== '' ? Number(dc) : undefined,
+                              pickup_row: pickupRowInput !== '' ? Number(pickupRowInput) : undefined,
+                              pickup_col: pickupColInput !== '' ? Number(pickupColInput) : undefined,
+                              dest_row: destRowInput !== '' ? Number(destRowInput) : undefined,
+                              dest_col: destColInput !== '' ? Number(destColInput) : undefined,
                               priority: activeR.priority ?? 2,
                             });
                           }
                         }}
                         className="w-full py-1.5 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow transition-colors flex items-center justify-center gap-1.5"
                       >
-                        <span>🚀</span> Dispatch Robot #{activeR.id} to Destination
+                        <span>🚀</span> Dispatch R{activeR.id}: Pickup → Dest
                       </button>
                     </div>
                   </div>

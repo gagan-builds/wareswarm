@@ -159,6 +159,8 @@ class AssignRobotRouteRequest(BaseModel):
     robot_id: int
     start_row: Optional[int] = None
     start_col: Optional[int] = None
+    pickup_row: Optional[int] = None
+    pickup_col: Optional[int] = None
     dest_row: Optional[int] = None
     dest_col: Optional[int] = None
     priority: Optional[int] = None  # 1: Low, 2: Med, 3: High, 4: Critical
@@ -454,6 +456,8 @@ async def assign_robot_route(req: AssignRobotRouteRequest):
         robot_id=req.robot_id,
         start_row=req.start_row,
         start_col=req.start_col,
+        pickup_row=req.pickup_row,
+        pickup_col=req.pickup_col,
         dest_row=req.dest_row,
         dest_col=req.dest_col,
         priority=req.priority,

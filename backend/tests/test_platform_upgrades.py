@@ -161,3 +161,52 @@ def test_operations_and_lab_endpoints():
     # Cost Estimator
     cost = _run_coro(estimate_operational_cost(CostEstimateRequest()))
     assert cost["estimated_costs_usd"]["daily_total_opex"] > 0
+
+
+def test_manual_pickup_and_destination_workflow():
+    from app.core.grid import CellType
+    from app.core.robot import RobotState
+    from app.core.simulator import SimConfig, Simulator
+
+    sim = Simulator()
+    sim.configure(
+        SimConfig(
+            map_preset="warehouse",
+            num_robots=2,
+            auto_assign_tasks=False,
+            battery_enabled=False,
+            seed=42,
+        )
+    )
+    sim.reset()
+    robot = sim.robots[0]
+    pickups = sim.grid.find_cells(CellType.STORAGE)
+    dropoffs = sim.grid.find_cells(CellType.DROPOFF)
+    assert pickups and dropoffs
+    pr, pc = pickups[0]
+    dr, dc = dropoffs[0]
+
+    # Force a two-leg pickup -> destination manual assignment
+    res = sim.assign_robot_manual(
+        robot_id=robot.robot_id,
+        pickup_row=pr,
+        pickup_col=pc,
+        dest_row=dr,
+        dest_col=dc,
+    )
+    assert res["status"] == "success"
+    if (robot.row, robot.col) != (pr, pc):
+        assert robot.state == RobotState.MOVING_TO_PICKUP
+        assert robot.carrying_task is False
+
+    picked_up = False
+    for _ in range(120):
+        sim._tick_once()
+        if robot.carrying_task:
+            picked_up = True
+        if robot.tasks_done >= 1:
+            break
+
+    assert picked_up is True
+    assert robot.tasks_done >= 1
+    assert (robot.row, robot.col) == (dr, dc)

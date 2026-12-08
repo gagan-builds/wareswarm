@@ -216,12 +216,14 @@ export const api = {
 
   /**
    * HTTP POST /api/sim/robots/assign
-   * Manually assign start, destination, and/or priority for a specific robot.
+   * Manually assign start, pickup station, destination, and/or priority for a specific robot.
    */
   assignRobotRoute: (params: {
     robot_id: number;
     start_row?: number;
     start_col?: number;
+    pickup_row?: number;
+    pickup_col?: number;
     dest_row?: number;
     dest_col?: number;
     priority?: number;

@@ -16,7 +16,7 @@ import MetricsPanel from '../../components/MetricsPanel';
 import EventFeed from '../../components/EventFeed';
 import RobotInspector from '../../components/RobotInspector';
 import clsx from 'clsx';
-import type { SimState } from '../../lib/types';
+import type { ManualPickDraft, SimState } from '../../lib/types';
 
 const HEALTH_BADGE: Record<string, { dot: string; label: string; cls: string }> = {
   healthy: { dot: 'bg-emerald-500', label: 'Backend Healthy', cls: 'text-emerald-300 border-emerald-700/60 bg-emerald-950/40' },
@@ -44,6 +44,11 @@ export default function SimulatorPage() {
 
   const [clickMode, setClickMode] = useState<string>('none');
   const [selectedRobotId, setSelectedRobotId] = useState<number | null>(null);
+  const [manualDraft, setManualDraft] = useState<ManualPickDraft>({
+    pickup: null,
+    dest: null,
+    step: 'pickup',
+  });
   const [rightTab, setRightTab] = useState<'metrics' | 'inspector'>('metrics');
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
   const [heatmapMode, setHeatmapMode] = useState<'none' | 'movement' | 'waiting' | 'deadlock' | 'energy'>('none');
@@ -139,6 +144,8 @@ export default function SimulatorPage() {
     robot_id: number;
     start_row?: number;
     start_col?: number;
+    pickup_row?: number;
+    pickup_col?: number;
     dest_row?: number;
     dest_col?: number;
     priority?: number;
@@ -147,6 +154,9 @@ export default function SimulatorPage() {
       await api.assignRobotRoute(params);
       await refresh();
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to manually assign robot route';
+      setEditWarning(msg);
+      setTimeout(() => setEditWarning(null), 3500);
       console.error('Failed to manually assign robot route:', err);
     }
   };
@@ -258,6 +268,9 @@ export default function SimulatorPage() {
       } else if (e.key === '-') {
         e.preventDefault();
         setZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))));
+      } else if (e.key === 'Escape' && clickMode === 'assign_robot') {
+        e.preventDefault();
+        setManualDraft({ pickup: null, dest: null, step: 'pickup' });
       } else if (e.key === 'ArrowLeft' && (!state?.running || state?.paused) && replayFrames.length > 0) {
         e.preventDefault();
         setReplayPlaying(false);
@@ -275,7 +288,7 @@ export default function SimulatorPage() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [state?.running, state?.paused, replayFrames.length, replayIndex, toggleFullscreen]);
+  }, [state?.running, state?.paused, replayFrames.length, replayIndex, toggleFullscreen, clickMode]);
 
   const handleCellClick = useCallback(async (row: number, col: number) => {
     const editModes = new Set(['obstacle', 'robot', 'task_pickup', 'dropoff', 'free']);
@@ -322,11 +335,37 @@ export default function SimulatorPage() {
         await api.toggleCell(row, col, 0);
         await refresh();
       } else if (clickMode === 'assign_robot') {
-        if (selectedRobotId !== null && selectedRobotId !== undefined) {
+        const targetRobotId = selectedRobotId ?? activeState?.robots?.[0]?.id ?? null;
+        if (targetRobotId === null) {
+          setEditWarning('Spawn at least one robot before assigning a route.');
+          setTimeout(() => setEditWarning(null), 3000);
+          return;
+        }
+        const cellVal = activeState?.grid?.cells?.[row]?.[col] ?? 0;
+        if (cellVal === 1) {
+          setEditWarning('Cannot pick a shelf/obstacle cell — click a Pickup (P) station or open floor.');
+          setTimeout(() => setEditWarning(null), 3000);
+          return;
+        }
+        if (manualDraft.step === 'pickup' || !manualDraft.pickup) {
+          setManualDraft({
+            pickup: [row, col],
+            dest: null,
+            step: 'dest',
+          });
+        } else {
+          const [pr, pc] = manualDraft.pickup;
           await handleManualAssign({
-            robot_id: selectedRobotId,
+            robot_id: targetRobotId,
+            pickup_row: pr,
+            pickup_col: pc,
             dest_row: row,
             dest_col: col,
+          });
+          setManualDraft({
+            pickup: null,
+            dest: null,
+            step: 'pickup',
           });
         }
       }
@@ -334,7 +373,7 @@ export default function SimulatorPage() {
       console.error('Failed to update cell:', err);
       await refresh();
     }
-  }, [clickMode, refresh, state, setState, selectedRobotId]);
+  }, [clickMode, refresh, state, setState, selectedRobotId, activeState, manualDraft]);
 
   const m = activeState?.metrics;
   const healthMeta = isOfflineDemo
@@ -450,6 +489,8 @@ export default function SimulatorPage() {
             setSelectedRobotId={handleSelectRobotFromCanvas}
             onManualAssign={handleManualAssign}
             onSetPriority={handleSetPriority}
+            manualDraft={manualDraft}
+            setManualDraft={setManualDraft}
           />
         </div>
 
@@ -614,6 +655,45 @@ export default function SimulatorPage() {
               </div>
             )}
 
+            {viewMode === '2d' && clickMode === 'assign_robot' && !isOfflineDemo && (
+              <div className="px-3 py-1.5 bg-indigo-950/85 border-b border-indigo-500/40 flex flex-wrap items-center justify-between gap-2 text-[11px] z-10">
+                <div className="flex items-center gap-2">
+                  <span className={clsx(
+                    'px-1.5 py-0.5 rounded font-bold text-[10px]',
+                    manualDraft.step === 'pickup' ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'
+                  )}>
+                    {manualDraft.step === 'pickup' ? 'STEP 1/2' : 'STEP 2/2'}
+                  </span>
+                  <span className="text-gray-200 font-medium">
+                    {manualDraft.step === 'pickup'
+                      ? `Assigning R${selectedRobotId ?? activeState?.robots?.[0]?.id ?? 0}: Click a Picking Station (P) or cell on the warehouse grid to pick up object`
+                      : `Pickup set at (${manualDraft.pickup?.[0]}, ${manualDraft.pickup?.[1]}) for R${selectedRobotId ?? activeState?.robots?.[0]?.id ?? 0} — Now click Destination (D) cell on the grid`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {manualDraft.pickup && (
+                    <button
+                      type="button"
+                      onClick={() => setManualDraft({ pickup: null, dest: null, step: 'pickup' })}
+                      className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200 font-semibold"
+                    >
+                      ↺ Reset Pick
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualDraft({ pickup: null, dest: null, step: 'pickup' });
+                      setClickMode('none');
+                    }}
+                    className="px-2 py-0.5 rounded bg-surface border border-gray-700 hover:bg-gray-700 text-gray-200 font-semibold"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
+
             {viewMode === '3d' ? (
               <Warehouse3D
                 state={activeState}
@@ -627,6 +707,7 @@ export default function SimulatorPage() {
                 clickMode={clickMode}
                 selectedRobotId={selectedRobotId}
                 onSelectRobot={handleSelectRobotFromCanvas}
+                manualDraft={manualDraft}
                 zoom={zoom}
                 pan={pan}
                 onZoomChange={setZoom}

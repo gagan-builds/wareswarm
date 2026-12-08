@@ -25,7 +25,7 @@
 'use client';
 
 import { useRef, useEffect, useCallback } from 'react';
-import type { SimState } from '../lib/types';
+import type { ManualPickDraft, SimState } from '../lib/types';
 import { getActiveCellTheme, getContrastLabelColor } from '../lib/theme';
 
 interface RobotRenderState {
@@ -40,6 +40,7 @@ interface Props {
   clickMode: string;
   selectedRobotId?: number | null;
   onSelectRobot?: (id: number | null) => void;
+  manualDraft?: ManualPickDraft;
   zoom?: number;
   pan?: { x: number; y: number };
   onZoomChange?: (z: number) => void;
@@ -60,6 +61,7 @@ export default function WarehouseCanvas({
   clickMode,
   selectedRobotId,
   onSelectRobot,
+  manualDraft,
   zoom = 1,
   pan = { x: 0, y: 0 },
   onZoomChange,
@@ -75,6 +77,9 @@ export default function WarehouseCanvas({
   const zoomRef = useRef(zoom);
   const panRef = useRef(pan);
   const selectedRobotIdRef = useRef(selectedRobotId);
+  const clickModeRef = useRef(clickMode);
+  const manualDraftRef = useRef<ManualPickDraft | undefined>(manualDraft);
+  const hoverCellRef = useRef<[number, number] | null>(null);
   const heatmapModeRef = useRef(heatmapMode);
   const heatmapOpacityRef = useRef(heatmapOpacity);
   const draggingPanRef = useRef<{ startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
@@ -84,6 +89,8 @@ export default function WarehouseCanvas({
   zoomRef.current = zoom;
   panRef.current = pan;
   selectedRobotIdRef.current = selectedRobotId;
+  clickModeRef.current = clickMode;
+  manualDraftRef.current = manualDraft;
   heatmapModeRef.current = heatmapMode;
   heatmapOpacityRef.current = heatmapOpacity;
 
@@ -424,6 +431,92 @@ export default function WarehouseCanvas({
       }
     }
 
+    // 5. Render interactive 2-click Pickup -> Destination draft overlays
+    const draft = manualDraftRef.current;
+    const hover = hoverCellRef.current;
+    const isAssignMode = clickModeRef.current === 'assign_robot';
+
+    if (draft?.pickup) {
+      const [pr, pc] = draft.pickup;
+      const px = offsetX + pc * CELL + CELL / 2;
+      const py = offsetY + pr * CELL + CELL / 2;
+
+      // Dashed preview line from locked Pickup station to hovered destination
+      if (isAssignMode && draft.step === 'dest' && hover) {
+        const [hr, hc] = hover;
+        const hCell = grid.cells[hr]?.[hc] ?? 0;
+        if (hCell !== 1) {
+          const hx = offsetX + hc * CELL + CELL / 2;
+          const hy = offsetY + hr * CELL + CELL / 2;
+          ctx.beginPath();
+          ctx.setLineDash([5, 4]);
+          ctx.strokeStyle = '#10b981';
+          ctx.lineWidth = Math.max(2, CELL * 0.14);
+          ctx.moveTo(px, py);
+          ctx.lineTo(hx, hy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
+      // Highlighted Pickup cell pin
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.5;
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+      ctx.fillRect(offsetX + pc * CELL + 1.5, offsetY + pr * CELL + 1.5, CELL - 3, CELL - 3);
+      ctx.strokeRect(offsetX + pc * CELL + 1.5, offsetY + pr * CELL + 1.5, CELL - 3, CELL - 3);
+
+      if (CELL >= 12) {
+        const tagW = Math.max(36, CELL * 1.35);
+        const tagH = 14;
+        const tx = px - tagW / 2;
+        const ty = Math.max(2, offsetY + pr * CELL - tagH - 3);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(tx, ty, tagW, tagH);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('1·PICKUP', px, ty + tagH / 2);
+      }
+    }
+
+    if (isAssignMode && hover) {
+      const [hr, hc] = hover;
+      const hCell = grid.cells[hr]?.[hc] ?? 0;
+      const isObstacle = hCell === 1;
+      const waitingForDest = draft?.step === 'dest' && Boolean(draft?.pickup);
+      const colHex = isObstacle ? '#ef4444' : waitingForDest ? '#10b981' : '#f59e0b';
+      const fillRgba = isObstacle
+        ? 'rgba(239, 68, 68, 0.18)'
+        : waitingForDest
+          ? 'rgba(16, 185, 129, 0.22)'
+          : 'rgba(245, 158, 11, 0.2)';
+
+      ctx.fillStyle = fillRgba;
+      ctx.fillRect(offsetX + hc * CELL + 1.5, offsetY + hr * CELL + 1.5, CELL - 3, CELL - 3);
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = colHex;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(offsetX + hc * CELL + 1.5, offsetY + hr * CELL + 1.5, CELL - 3, CELL - 3);
+      ctx.setLineDash([]);
+
+      if (CELL >= 12 && !isObstacle) {
+        const hx = offsetX + hc * CELL + CELL / 2;
+        const tagW = Math.max(38, CELL * 1.35);
+        const tagH = 14;
+        const tx = hx - tagW / 2;
+        const ty = Math.max(2, offsetY + hr * CELL - tagH - 3);
+        ctx.fillStyle = waitingForDest ? '#059669' : '#d97706';
+        ctx.fillRect(tx, ty, tagW, tagH);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(waitingForDest ? '2·DEST' : '1·PICKUP', hx, ty + tagH / 2);
+      }
+    }
+
     // Keep loop active
     rafRef.current = requestAnimationFrame(renderFrame);
   }, []);
@@ -472,6 +565,22 @@ export default function WarehouseCanvas({
   }, [panMode, onPanChange]);
 
   const handleMouseMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    const currentState = stateRef.current;
+    if (canvas && currentState) {
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const { CELL, offsetX, offsetY } = getTransform(canvas, currentState.grid);
+      const col = Math.floor((px - offsetX) / CELL);
+      const row = Math.floor((py - offsetY) / CELL);
+      if (row >= 0 && row < currentState.grid.height && col >= 0 && col < currentState.grid.width) {
+        hoverCellRef.current = [row, col];
+      } else {
+        hoverCellRef.current = null;
+      }
+    }
+
     if (!draggingPanRef.current || !onPanChange) return;
     const dx = e.clientX - draggingPanRef.current.startX;
     const dy = e.clientY - draggingPanRef.current.startY;
@@ -481,6 +590,13 @@ export default function WarehouseCanvas({
       y: draggingPanRef.current.origY + dy,
     });
   }, [onPanChange]);
+
+  const handleMouseLeave = useCallback(() => {
+    hoverCellRef.current = null;
+    setTimeout(() => {
+      draggingPanRef.current = null;
+    }, 0);
+  }, []);
 
   const handleMouseUp = useCallback(() => {
     setTimeout(() => {
@@ -505,8 +621,20 @@ export default function WarehouseCanvas({
 
     if (row >= 0 && row < grid.height && col >= 0 && col < grid.width) {
       const clickedRobot = currentState.robots.find(r => r.row === row && r.col === col);
-      if (clickedRobot && onSelectRobot && (clickMode === 'none' || clickMode === 'assign_robot')) {
+      if (clickedRobot && onSelectRobot && clickMode === 'none') {
         onSelectRobot(clickedRobot.id);
+        return;
+      }
+      if (
+        clickMode === 'assign_robot' &&
+        clickedRobot &&
+        onSelectRobot &&
+        clickedRobot.id !== selectedRobotIdRef.current &&
+        (grid.cells[row]?.[col] ?? 0) !== 2 &&
+        (grid.cells[row]?.[col] ?? 0) !== 3
+      ) {
+        onSelectRobot(clickedRobot.id);
+        return;
       }
       if (clickMode !== 'none') {
         onCellClick(row, col);
@@ -517,7 +645,7 @@ export default function WarehouseCanvas({
   const cursorStyle =
     panMode ? 'grab' :
     clickMode === 'none' ? 'pointer' :
-    clickMode === 'obstacle' ? 'crosshair' : 'pointer';
+    clickMode === 'obstacle' || clickMode === 'assign_robot' ? 'crosshair' : 'pointer';
 
   return (
     <canvas
@@ -528,7 +656,7 @@ export default function WarehouseCanvas({
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
+      onMouseLeave={handleMouseLeave}
       onClick={handleClick}
     />
   );

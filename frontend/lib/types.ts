@@ -421,3 +421,10 @@ export interface TeamOverview {
   members: TeamMember[];
   invites: TeamInviteItem[];
 }
+
+/** 2-click mouse draft state for assigning a Pickup station -> Destination in User Only mode. */
+export interface ManualPickDraft {
+  pickup: [number, number] | null;
+  dest: [number, number] | null;
+  step: 'pickup' | 'dest';
+}

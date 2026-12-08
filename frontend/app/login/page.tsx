@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../lib/useAuth';
+import { Boxes, Zap, AlertTriangle, Check, ArrowRight } from 'lucide-react';
 import clsx from 'clsx';
 
 /**
@@ -89,54 +90,52 @@ export default function AuthPage({ defaultMode = 'signin' }: any) {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center p-4 bg-gradient-to-b from-[#0a0e1a] via-[#0d1324] to-[#0a0e1a]">
-      <div className="w-full max-w-md bg-surface border border-surface-2 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
-        {/* Top ambient glow */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-2 bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-400 blur-sm rounded-full" />
-
+    <div className="min-h-[calc(100vh-3.5rem)] flex items-center justify-center p-4 bg-background">
+      <div className="w-full max-w-md bg-surface border border-subtle rounded p-6 sm:p-7">
         {/* Brand Header */}
         <div className="text-center mb-6">
-          <Link href="/" className="inline-flex items-center gap-2 mb-2">
-            <span className="text-2xl">⬡</span>
-            <span className="text-2xl font-black text-white tracking-wide">WareSwarm</span>
+          <Link href="/" className="inline-flex items-center gap-2 mb-2 text-ink">
+            <Boxes className="w-5 h-5 text-accent" />
+            <span className="text-xl font-semibold tracking-tight">WareSwarm</span>
           </Link>
-          <p className="text-xs text-gray-400">
-            Autonomous Warehouse Fleet Management & Path Planning Portal
+          <p className="text-xs text-muted">
+            Autonomous warehouse fleet management & path planning portal
           </p>
         </div>
 
         {/* If already logged in */}
         {isAuthenticated && user ? (
           <div className="text-center py-6 space-y-4">
-            <div className="h-16 w-16 bg-gradient-to-tr from-accent to-emerald-500 rounded-full mx-auto flex items-center justify-center text-white text-2xl font-bold">
+            <div className="h-14 w-14 bg-accent/15 border border-accent/30 rounded-full mx-auto flex items-center justify-center text-accent text-lg font-semibold">
               {user.username.slice(0, 2).toUpperCase()}
             </div>
             <div>
-              <p className="text-sm font-semibold text-white">{user.full_name || user.username}</p>
-              <p className="text-xs text-gray-400">{user.email}</p>
-              <span className="inline-block mt-2 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-900/40 text-blue-300 border border-blue-700/60">
+              <p className="text-sm font-medium text-ink">{user.full_name || user.username}</p>
+              <p className="text-xs text-muted">{user.email}</p>
+              <span className="inline-block mt-2 px-2.5 py-0.5 rounded text-[11px] font-medium bg-accent/10 text-accent border border-accent/30">
                 {user.role || 'Fleet Operator'}
               </span>
             </div>
             <div className="pt-2 flex flex-col gap-2">
               <button
                 onClick={() => router.push('/simulator')}
-                className="w-full py-2.5 bg-accent hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow transition-colors"
+                className="w-full flex items-center justify-center gap-1.5 py-2 bg-accent hover:bg-blue-500 text-white font-medium text-xs rounded transition-colors"
               >
-                Go to Simulator →
+                <span>Open simulator</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={logout}
-                className="w-full py-2 bg-surface-2 hover:bg-gray-700 text-gray-300 text-xs rounded-xl border border-gray-700 transition-colors"
+                className="w-full py-2 bg-surface-2 hover:bg-surface text-muted hover:text-ink text-xs rounded border border-subtle transition-colors"
               >
-                Sign Out
+                Sign out
               </button>
             </div>
           </div>
         ) : (
           <>
             {/* Tabs: Sign In vs Create Account */}
-            <div className="grid grid-cols-2 p-1 bg-surface-2/80 rounded-2xl mb-6 border border-gray-700/60">
+            <div className="grid grid-cols-2 p-1 bg-surface-2 rounded mb-5 border border-subtle">
               <button
                 type="button"
                 onClick={() => {
@@ -144,13 +143,13 @@ export default function AuthPage({ defaultMode = 'signin' }: any) {
                   setError(null);
                 }}
                 className={clsx(
-                  'py-2 text-xs font-bold rounded-xl transition-all',
+                  'py-1.5 text-xs font-medium rounded transition-colors',
                   mode === 'signin'
-                    ? 'bg-accent text-white shadow-md'
-                    : 'text-gray-400 hover:text-white'
+                    ? 'bg-accent text-white'
+                    : 'text-muted hover:text-ink'
                 )}
               >
-                Sign In
+                Sign in
               </button>
 
               <button
@@ -160,25 +159,27 @@ export default function AuthPage({ defaultMode = 'signin' }: any) {
                   setError(null);
                 }}
                 className={clsx(
-                  'py-2 text-xs font-bold rounded-xl transition-all',
+                  'py-1.5 text-xs font-medium rounded transition-colors',
                   mode === 'signup'
-                    ? 'bg-accent text-white shadow-md'
-                    : 'text-gray-400 hover:text-white'
+                    ? 'bg-accent text-white'
+                    : 'text-muted hover:text-ink'
                 )}
               >
-                Create Account
+                Create account
               </button>
             </div>
 
             {/* Error or Success notification */}
             {error && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-950/60 border border-rose-600 text-rose-300 text-xs">
-                ⚠️ {error}
+              <div className="mb-4 p-3 rounded bg-danger/10 border border-danger/40 text-danger text-xs flex items-center gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{error}</span>
               </div>
             )}
             {success && (
-              <div className="mb-4 p-3 rounded-xl bg-emerald-950/60 border border-emerald-600 text-emerald-300 text-xs">
-                ✓ {success}
+              <div className="mb-4 p-3 rounded bg-success/10 border border-success/40 text-success text-xs flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>{success}</span>
               </div>
             )}
 
@@ -187,10 +188,10 @@ export default function AuthPage({ defaultMode = 'signin' }: any) {
               type="button"
               onClick={handleDemo}
               disabled={loading}
-              className="w-full mb-5 py-2.5 px-4 bg-emerald-950/40 hover:bg-emerald-900/60 border border-emerald-700/80 rounded-xl text-emerald-300 font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-all"
+              className="w-full mb-5 py-2 px-4 bg-surface-2 hover:bg-surface border border-subtle rounded text-ink font-medium text-xs flex items-center justify-center gap-2 transition-colors"
             >
-              <span>⚡</span>
-              <span>1-Click Instant Demo Login (Lead Architect)</span>
+              <Zap className="w-3.5 h-3.5 text-accent" />
+              <span>Instant demo login (Lead architect)</span>
             </button>
 
             <div className="relative flex py-1 items-center mb-5">

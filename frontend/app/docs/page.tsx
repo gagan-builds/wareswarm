@@ -5,168 +5,167 @@ import Link from 'next/link';
 
 const ALGORITHMS = [
   {
-    name: 'A* (Single-Agent Heuristic)',
-    category: 'Single-Agent Pathfinding',
+    name: 'A* (Single-agent heuristic)',
+    category: 'Single-agent pathfinding',
     complexity: 'O((V + E) log V)',
     coordination: 'Requires Swarm Coordinator wrapper for multi-agent safety',
-    limitations: 'Assumes static grid; independently planned paths can collide without reservations.',
-    useCase: 'Fast optimal single-agent routing with Manhattan, Euclidean, or Octile heuristics.',
+    limitations: 'Static single-agent graph search; independent agents collide without reservations.',
+    useCase: 'Fast optimal routing with Manhattan, Euclidean, or Octile heuristics.',
   },
   {
     name: 'Dijkstra',
-    category: 'Single-Agent Pathfinding',
+    category: 'Single-agent pathfinding',
     complexity: 'O((V + E) log V)',
     coordination: 'Single-agent baseline (not independently collision-free)',
-    limitations: 'Expands more states than A* because h(n) = 0; blind to goal direction.',
+    limitations: 'Expands more states than A* because h(n) = 0.',
     useCase: 'Uniform-cost shortest-path ground truth benchmark.',
   },
   {
     name: 'Breadth-First Search (BFS)',
-    category: 'Educational Baseline',
+    category: 'Unweighted baseline',
     complexity: 'O(V + E)',
-    coordination: 'Unweighted single-agent hop count only',
-    limitations: 'Treats diagonal/weighted edges equally; higher memory queue on open floors.',
-    useCase: 'Grid reachability validation and baseline node-expansion comparison.',
+    coordination: 'Unweighted hop-count traversal only',
+    limitations: 'Ignores diagonal cost weights; large frontier on open grids.',
+    useCase: 'Grid reachability validation and baseline node expansion benchmark.',
   },
   {
     name: 'Weighted A*',
-    category: 'Bounded Suboptimal Search',
+    category: 'Bounded suboptimal search',
     complexity: 'O((V + E) log V)',
-    coordination: 'Single-agent (f = g + w·h); relies on coordinator for conflict avoidance',
-    limitations: 'Trades path optimality (bounded by factor w >= 1) for lower search expansions.',
-    useCase: 'Low-latency replanning on large maps under tight CPU budgets.',
+    coordination: 'Single-agent (f = g + w·h); relies on coordinator for safety',
+    limitations: 'Trades path optimality (bounded by weight w >= 1) for fewer expansions.',
+    useCase: 'Low-latency replanning on large layouts under tight compute limits.',
   },
   {
     name: 'D* Lite',
-    category: 'Incremental Replanning',
+    category: 'Incremental dynamic planning',
     complexity: 'O(k log V) per local update',
-    coordination: 'Single-agent dynamic planner; requires multi-agent layer for fleet safety',
-    limitations: 'Rebuilds affected states backward from goal; benefits diminish if the entire map changes.',
-    useCase: 'Dynamic aisle blockages and unexpected stationary floor obstacles.',
+    coordination: 'Single-agent incremental planner; relies on fleet layer for multi-agent safety',
+    limitations: 'Searches backward from goal; recalculation cost rises on global obstacle churn.',
+    useCase: 'Temporary aisle blockages and runtime floor obstacles.',
   },
   {
     name: 'Space-Time A* (x, y, t)',
-    category: 'Time-Aware Single-Agent Trajectory',
+    category: 'Time-aware trajectory search',
     complexity: 'O(V · T log(V · T))',
-    coordination: 'Queries shared vertex (x, y, t) and swap-edge reservation tables',
-    limitations: 'Search horizon capped (T_max); solution quality depends on agent planning order.',
-    useCase: 'Navigating around moving AGVs, supports wait-in-place actions and swap avoidance.',
+    coordination: 'Consults shared vertex (x, y, t) and swap-edge reservation tables',
+    limitations: 'Search horizon bounded cleanly; dependent on robot planning priority order.',
+    useCase: 'Collision-free corridor planning supporting wait-in-place moves and swap avoidance.',
   },
   {
     name: 'Cooperative A* (CA*)',
-    category: 'Decentralized Multi-Agent (MAPF)',
+    category: 'Decentralized MAPF',
     complexity: 'O(N · V · T log(V · T))',
-    coordination: 'Multi-agent space-time reservations sequentially per robot',
-    limitations: 'Not guaranteed globally optimal or complete in tight opposing bottlenecks.',
-    useCase: 'Real-time medium fleet dispatch prioritizing sub-millisecond planning speed.',
+    coordination: 'Sequential multi-agent space-time reservations per robot',
+    limitations: 'Not guaranteed globally optimal or complete in symmetrical head-on chokepoints.',
+    useCase: 'Fast multi-agent planning in medium fleet sizes.',
   },
   {
-    name: 'WHCA* (Windowed Hierarchical)',
-    category: 'Windowed Cooperative MAPF',
+    name: 'WHCA* (Windowed Cooperative)',
+    category: 'Windowed MAPF',
     complexity: 'O(N · V · W log(V · W))',
-    coordination: 'Finite time window W cooperative space-time reservations + abstract heuristic',
-    limitations: 'Finite horizon W can cause greedy short-term turns beyond window boundaries.',
-    useCase: 'Sustained lifelong pickup-and-delivery streams in large warehouses.',
+    coordination: 'Finite time window W reservations paired with spatial heuristic guidance',
+    limitations: 'Finite horizon W can cause locally optimal detours beyond window boundaries.',
+    useCase: 'Sustained pickup-and-delivery streams with lower compute cost than unbounded CBS.',
   },
   {
     name: 'Prioritized Planning',
-    category: 'Priority-Ordered MAPF',
+    category: 'Priority-ordered MAPF',
     complexity: 'O(N · V · T log(V · T))',
-    coordination: 'Highest-priority robots reserve (x, y, t) trajectories first',
-    limitations: 'Lower-priority agents may fail or detour heavily if corridor capacity saturates.',
-    useCase: 'SLA-tiered fleets (Critical P4 -> Low P1 right-of-way enforcement).',
+    coordination: 'Higher-priority robots book space-time reservations first',
+    limitations: 'Lower-priority agents may absorb heavy detours in saturated narrow corridors.',
+    useCase: 'SLA-tiered dispatch (Critical P4 -> Low P1 right-of-way precedence).',
   },
   {
     name: 'Conflict-Based Search (CBS)',
-    category: 'Optimal Multi-Agent (MAPF)',
+    category: 'Two-level MAPF solver',
     complexity: 'Exponential in conflict count worst-case; fast on sparse conflicts',
-    coordination: 'Two-level solver (Constraint Tree + constrained low-level Space-Time A*)',
-    limitations: 'Constraint tree branching grows rapidly under extreme congestion (>15 colliding agents).',
-    useCase: 'Minimum sum-of-costs collision-free trajectories for tight multi-robot intersections.',
+    coordination: 'Resolves vertex and edge conflicts via Constraint Tree branching over STA*',
+    limitations: 'Constraint tree size grows quickly under high congestion (>15 conflicting agents).',
+    useCase: 'Minimum sum-of-costs collision-free trajectories on tight multi-robot intersections.',
   },
   {
     name: 'Hungarian Algorithm (Kuhn-Munkres)',
-    category: 'Combinatorial Assignment (Non-ML)',
+    category: 'Combinatorial assignment (non-ML)',
     complexity: 'O(n^3)',
-    coordination: 'Computes minimum-cost bipartite matching between idle robots and orders',
-    limitations: 'Deterministic combinatorial optimizer (not ML); assumes additive pairwise travel costs.',
-    useCase: 'Globally minimizing total dispatch distance across concurrent batches.',
+    coordination: 'Optimal minimum-cost bipartite matching between idle robots and orders',
+    limitations: 'Deterministic combinatorial solver (not ML); assumes additive pairwise costs.',
+    useCase: 'Minimizing deadhead distance across concurrent order batches.',
   },
   {
     name: 'Genetic Algorithm (GA)',
-    category: 'Evolutionary Metaheuristic (Non-ML)',
+    category: 'Evolutionary metaheuristic (non-ML)',
     complexity: 'O(G · P · Sim_Eval)',
-    coordination: 'Evolves station/rack layouts validated by BFS connectivity & headless sim',
-    limitations: 'Evaluates discrete candidate designs — selects the best tested layout, not a guaranteed global optimum.',
-    useCase: 'Optimizing pickup, dropoff, and charger placement to trim wait ticks and energy.',
+    coordination: 'Evolves station layouts validated via BFS connectivity and simulation evaluation',
+    limitations: 'Returns the best configuration discovered across tested generations, not a global proof.',
+    useCase: 'Optimizing pickup, dropoff, and charger placement.',
   },
   {
-    name: 'Cost / Congestion / Battery Allocators',
-    category: 'Multi-Objective Heuristics (Non-ML)',
+    name: 'Battery / Congestion / Cost Allocators',
+    category: 'Multi-objective heuristics (non-ML)',
     complexity: 'O(R · T)',
-    coordination: 'Scores pickup distance, battery level, queue wait heat, workload & SLA priority',
-    limitations: 'Weighted greedy scoring rules — benchmarked empirically across allocation modes.',
-    useCase: 'Balanced fleet energy longevity and avoiding congested aisles.',
+    coordination: 'Scores distance, remaining battery %, queue congestion, workload, and priority',
+    limitations: 'Weighted heuristic scoring policies benchmarked empirically across experiments.',
+    useCase: 'Balancing battery longevity against order throughput.',
   },
 ];
 
 export default function DocumentationPage() {
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-            WareSwarm Engineering &amp; Algorithm Reference
+          <h1 className="text-2xl font-semibold text-ink tracking-tight">
+            Engineering &amp; algorithm specification
           </h1>
-          <p className="text-xs text-gray-400 mt-1 max-w-2xl">
-            Verified technical specification of path planners, multi-agent coordination rules,
-            combinatorial task allocators, assumptions, complexity, and failure limitations.
+          <p className="text-sm text-muted mt-1 max-w-2xl">
+            Technical reference covering implemented pathfinding algorithms, multi-agent coordination bounds, combinatorial allocators, and runtime assumptions.
           </p>
         </div>
         <div className="flex gap-2">
           <Link
             href="/simulator"
-            className="px-4 py-2 rounded-lg bg-accent hover:opacity-90 text-white text-xs font-bold"
+            className="px-3.5 py-1.5 rounded bg-accent hover:opacity-90 text-white text-xs font-medium"
           >
-            Open Live Simulator
+            Launch Simulator
           </Link>
           <Link
             href="/compare"
-            className="px-4 py-2 rounded-lg bg-surface-2 border border-surface-2 hover:bg-gray-700 text-gray-200 text-xs font-semibold"
+            className="px-3.5 py-1.5 rounded bg-surface-2 border border-subtle hover:bg-gray-700 text-ink text-xs font-medium"
           >
-            Run Benchmarks
+            Algorithm Lab
           </Link>
         </div>
       </div>
 
-      <div className="bg-surface border border-surface-2 rounded-xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-surface-2 flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-gray-300">
-            Implemented Algorithms (Pathfinding, MAPF &amp; Combinatorial Optimization)
+      <div className="bg-surface border border-subtle rounded overflow-hidden">
+        <div className="px-4 py-2.5 border-b border-subtle bg-surface-2 flex items-center justify-between">
+          <h2 className="text-xs font-medium text-ink">
+            Implemented solvers &amp; coordination strategies
           </h2>
-          <span className="text-[11px] font-mono text-gray-400">13 Solvers &amp; Strategies</span>
+          <span className="text-xs font-mono text-muted">13 algorithms</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
-            <thead className="bg-surface-2 text-gray-400 text-[11px]">
+            <thead className="bg-surface-2/60 text-muted text-[11px] border-b border-subtle">
               <tr>
-                <th className="py-2.5 px-3">Algorithm</th>
-                <th className="py-2.5 px-3">Category</th>
-                <th className="py-2.5 px-3">Time Complexity</th>
-                <th className="py-2.5 px-3">Coordination Scope</th>
-                <th className="py-2.5 px-3">Limitations &amp; Assumptions</th>
+                <th className="py-2.5 px-3 font-medium">Algorithm</th>
+                <th className="py-2.5 px-3 font-medium">Category</th>
+                <th className="py-2.5 px-3 font-medium">Complexity</th>
+                <th className="py-2.5 px-3 font-medium">Coordination scope</th>
+                <th className="py-2.5 px-3 font-medium">Limitations &amp; use case</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-surface-2">
+            <tbody className="divide-y divide-subtle">
               {ALGORITHMS.map((a) => (
                 <tr key={a.name} className="hover:bg-surface-2/40 align-top">
-                  <td className="py-2.5 px-3 font-bold text-white whitespace-nowrap">{a.name}</td>
-                  <td className="py-2.5 px-3 text-sky-400 whitespace-nowrap">{a.category}</td>
-                  <td className="py-2.5 px-3 font-mono text-amber-300 whitespace-nowrap">{a.complexity}</td>
-                  <td className="py-2.5 px-3 text-gray-300 min-w-[200px]">{a.coordination}</td>
-                  <td className="py-2.5 px-3 text-gray-400 min-w-[240px]">
+                  <td className="py-2.5 px-3 font-medium text-ink whitespace-nowrap">{a.name}</td>
+                  <td className="py-2.5 px-3 text-accent whitespace-nowrap">{a.category}</td>
+                  <td className="py-2.5 px-3 font-mono text-warning whitespace-nowrap">{a.complexity}</td>
+                  <td className="py-2.5 px-3 text-ink min-w-[200px]">{a.coordination}</td>
+                  <td className="py-2.5 px-3 text-muted min-w-[240px]">
                     <div>{a.limitations}</div>
-                    <div className="text-[11px] text-emerald-400 mt-1">Use: {a.useCase}</div>
+                    <div className="text-[11px] text-success mt-1">Use: {a.useCase}</div>
                   </td>
                 </tr>
               ))}
@@ -176,30 +175,27 @@ export default function DocumentationPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-        <div className="bg-surface border border-surface-2 rounded-xl p-5 space-y-2">
-          <h2 className="text-sm font-bold text-white">Swarm Coordination Architecture</h2>
-          <ul className="space-y-1.5 text-gray-300 list-disc list-inside">
+        <div className="bg-surface border border-subtle rounded p-4 space-y-2">
+          <h2 className="text-base font-medium text-ink">Swarm coordination architecture</h2>
+          <ul className="space-y-1.5 text-muted list-disc list-inside leading-relaxed">
             <li>
-              <strong>Space-Time Reservation Table:</strong> Stores 3D occupancy keys <code>(row, col, t)</code>{' '}
-              and swap transitions <code>(r1, c1, r2, c2, t)</code> in O(1) dictionary lookups.
+              <strong className="text-ink font-medium">Space-Time reservation table:</strong> Keys vertex occupancies <code className="font-mono text-ink">(row, col, t)</code> and swap transitions <code className="font-mono text-ink">(r1, c1, r2, c2, t)</code> in O(1) lookup time.
             </li>
             <li>
-              <strong>Wait-For Deadlock Recovery:</strong> Builds a directed wait-for dependency graph each tick, runs
-              3-color DFS cycle detection (O(R + E)), and backs off the lower-priority agent.
+              <strong className="text-ink font-medium">Deadlock recovery &amp; push-back:</strong> Combines DFS cycle detection with bay pull-overs and BFS transitive chain shifts across congested single-cell aisles.
             </li>
             <li>
-              <strong>Explainable Robot Decisions:</strong> Every wait, conflict detour, deadlock yield, battery detour,
-              and order allocation records live conflict and reservation reasoning on the engine state.
+              <strong className="text-ink font-medium">Explainable telemetry:</strong> Tracks blocker IDs, reserved future slots, detour feasibility, and expanded nodes directly from coordinator ticks.
             </li>
           </ul>
         </div>
 
-        <div className="bg-surface border border-surface-2 rounded-xl p-5 space-y-2">
-          <h2 className="text-sm font-bold text-white">Simulator Controls &amp; Shortcuts</h2>
-          <ul className="space-y-1.5 text-gray-300 list-disc list-inside">
-            <li><strong>User Only 2-Click Dispatch:</strong> First grid click locks Pickup (P); second click sets Destination (D).</li>
-            <li><strong>60 FPS 3D Warehouse:</strong> Includes Full View auto-framing, Isometric, Angled, Top-Down, Flyover &amp; Follow modes.</li>
-            <li><strong>Keyboard Shortcuts:</strong> <code>Space</code> Play/Pause, <code>N</code> Step, <code>R</code> Reset, <code>F</code> Fullscreen, <code>+/-</code> Zoom, <code>Esc</code> Reset Pick, <code>?</code> Help.</li>
+        <div className="bg-surface border border-subtle rounded p-4 space-y-2">
+          <h2 className="text-base font-medium text-ink">Workstation controls</h2>
+          <ul className="space-y-1.5 text-muted list-disc list-inside leading-relaxed">
+            <li><strong className="text-ink font-medium">User Only routing:</strong> Click Pickup (P) then Destination (D) directly on the floor grid.</li>
+            <li><strong className="text-ink font-medium">60 FPS 3D warehouse:</strong> Includes Full View auto-framing, Isometric, Angled, Top-Down, Flyover, and Follow modes.</li>
+            <li><strong className="text-ink font-medium">Shortcuts:</strong> <code className="font-mono text-ink">Space</code> Play/Pause, <code className="font-mono text-ink">N</code> Step, <code className="font-mono text-ink">R</code> Reset, <code className="font-mono text-ink">F</code> Fullscreen, <code className="font-mono text-ink">Esc</code> Reset Pick, <code className="font-mono text-ink">?</code> Help.</li>
           </ul>
         </div>
       </div>

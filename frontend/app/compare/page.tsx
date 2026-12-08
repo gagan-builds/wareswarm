@@ -18,6 +18,17 @@ import type {
   GridData,
 } from '../../lib/types';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import {
+  Play,
+  GitCompare,
+  Shuffle,
+  CheckCircle2,
+  XCircle,
+  MapPin,
+  Flag,
+  ChevronRight,
+  Award,
+} from 'lucide-react';
 import clsx from 'clsx';
 
 type PlannerKey = 'astar' | 'dijkstra' | 'bfs' | 'weighted_astar' | 'dstar_lite';
@@ -394,7 +405,7 @@ export default function ComparePage() {
     return planResult[key];
   };
 
-  const inputCls = 'bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700 w-full focus:outline-none focus:border-accent';
+  const inputCls = 'bg-surface-2 text-ink text-xs rounded px-2.5 py-1.5 border border-subtle w-full focus:outline-none focus:border-accent';
 
   const plannerTableRows: Array<{ key: PlannerKey; name: string; res: PlannerResult | undefined }> = planResult
     ? [
@@ -431,13 +442,13 @@ export default function ComparePage() {
         <option value="random">Random Obstacles</option>
       </optgroup>
       <optgroup label="Active Simulation Map">
-        <option value="current_simulator">⭐ Current Active Map (Simulator)</option>
+        <option value="current_simulator">Current active map (Simulator)</option>
       </optgroup>
       {customMaps.length > 0 && (
         <optgroup label="Custom Maps Library">
           {customMaps.map((cm) => (
             <option key={cm.id} value={`custom_${cm.id}`}>
-              🗺️ {cm.name} ({cm.width}×{cm.height})
+              {cm.name} ({cm.width}×{cm.height})
             </option>
           ))}
         </optgroup>
@@ -446,31 +457,31 @@ export default function ComparePage() {
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      <div className="mb-8">
-        <h1 className="text-3xl font-extrabold text-white mb-1">Algorithm Research Lab</h1>
-        <p className="text-gray-400 text-sm">
-          Single-agent pathfinding (A*, Dijkstra, BFS, Weighted A*) · Multi-agent solvers (CBS vs Prioritized STA*) · Multi-seed SWARM benchmarks
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+      <div className="mb-6 border-b border-subtle pb-4">
+        <h1 className="text-2xl font-semibold text-ink tracking-tight mb-1">Algorithm research lab</h1>
+        <p className="text-muted text-xs">
+          Single-agent pathfinding (A*, Dijkstra, BFS, Weighted A*, D* Lite) · Multi-agent solvers (CBS vs Prioritized STA*) · Multi-seed SWARM benchmarks
         </p>
       </div>
 
       {/* =================================================================== */}
       {/* SECTION 1: 4-Planner Single-Agent Benchmark                         */}
       {/* =================================================================== */}
-      <div className="bg-surface border border-surface-2 rounded-xl p-5 sm:p-6 mb-8">
+      <div className="bg-surface border border-subtle rounded p-5 sm:p-6 mb-6">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
           <div>
-            <h2 className="text-lg font-bold text-white">1. Single-Agent Pathfinding Lab (A*, Dijkstra, BFS, Weighted A*)</h2>
-            <p className="text-xs text-gray-400 mt-0.5">
-              Visualize node expansion side-by-side and compare optimality, expanded nodes, and runtime across all 4 planners.
+            <h2 className="text-base font-semibold text-ink">1. Single-agent pathfinding lab</h2>
+            <p className="text-xs text-muted mt-0.5">
+              Visualize node expansion side-by-side and compare optimality, expanded nodes, and runtime across planners.
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-xs text-gray-400">Map:</span>
+            <span className="text-xs text-muted">Map:</span>
             <select
               value={plannerPreset}
               onChange={(e) => setPlannerPreset(e.target.value)}
-              className="bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700"
+              className="bg-surface-2 text-ink text-xs rounded px-2.5 py-1.5 border border-subtle"
             >
               {mapSelectOptions}
             </select>
@@ -478,12 +489,12 @@ export default function ComparePage() {
         </div>
 
         {planError && (
-          <div className="bg-rose-950/40 border border-rose-500/80 text-rose-300 text-xs rounded-lg p-3 mb-4">
+          <div className="bg-danger/10 border border-danger/40 text-danger text-xs rounded p-3 mb-4">
             {planError}
           </div>
         )}
 
-        <div className="bg-surface-2/60 border border-gray-700/60 rounded-xl p-4 mb-5">
+        <div className="bg-surface-2/60 border border-subtle rounded p-4 mb-5">
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-3">
             <div>
               <label className="text-[11px] text-gray-400 block mb-1">Start Row</label>
@@ -532,25 +543,27 @@ export default function ComparePage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-gray-400">Click Grid:</span>
+              <span className="text-xs text-muted">Click grid:</span>
               <button
                 type="button"
                 onClick={() => setClickTarget('start')}
-                className={clsx('px-2.5 py-1 rounded text-xs font-semibold', clickTarget === 'start' ? 'bg-emerald-600 text-white' : 'bg-surface-2 text-gray-400')}
+                className={clsx('flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border', clickTarget === 'start' ? 'bg-success/15 border-success text-success' : 'bg-surface-2 border-subtle text-muted')}
               >
-                📍 Start ({form.sr}, {form.sc})
+                <MapPin className="w-3 h-3" />
+                Start ({form.sr}, {form.sc})
               </button>
               <button
                 type="button"
                 onClick={() => setClickTarget('goal')}
-                className={clsx('px-2.5 py-1 rounded text-xs font-semibold', clickTarget === 'goal' ? 'bg-rose-600 text-white' : 'bg-surface-2 text-gray-400')}
+                className={clsx('flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border', clickTarget === 'goal' ? 'bg-danger/15 border-danger text-danger' : 'bg-surface-2 border-subtle text-muted')}
               >
-                🏁 Goal ({form.gr}, {form.gc})
+                <Flag className="w-3 h-3" />
+                Goal ({form.gr}, {form.gc})
               </button>
               <select
                 value={leftPlanner}
                 onChange={(e) => setLeftPlanner(e.target.value as PlannerKey)}
-                className="bg-surface-2 text-white text-xs rounded px-2 py-1 border border-gray-700"
+                className="bg-surface-2 text-ink text-xs rounded px-2 py-1 border border-subtle"
               >
                 <option value="astar">Left: A*</option>
                 <option value="weighted_astar">Left: Weighted A*</option>
@@ -561,7 +574,7 @@ export default function ComparePage() {
               <select
                 value={rightPlanner}
                 onChange={(e) => setRightPlanner(e.target.value as PlannerKey)}
-                className="bg-surface-2 text-white text-xs rounded px-2 py-1 border border-gray-700"
+                className="bg-surface-2 text-ink text-xs rounded px-2 py-1 border border-subtle"
               >
                 <option value="dijkstra">Right: Dijkstra</option>
                 <option value="dstar_lite">Right: D* Lite</option>
@@ -574,9 +587,10 @@ export default function ComparePage() {
             <button
               onClick={handleComparePlanners}
               disabled={comparingPlan}
-              className="px-5 py-2 bg-accent text-white text-xs font-semibold rounded-lg hover:bg-blue-500 disabled:opacity-50 transition-colors"
+              className="flex items-center gap-1.5 px-4 py-2 bg-accent text-white text-xs font-medium rounded hover:bg-blue-500 disabled:opacity-50 transition-colors"
             >
-              {comparingPlan ? 'Computing Paths...' : '⚡ Run 4-Planner Benchmark'}
+              <Play className="w-3.5 h-3.5" />
+              {comparingPlan ? 'Computing paths...' : 'Run planner benchmark'}
             </button>
           </div>
         </div>
@@ -609,20 +623,20 @@ export default function ComparePage() {
 
         {/* 4-Planner Benchmark Comparison Table */}
         {plannerTableRows.length > 0 && (
-          <div className="overflow-x-auto rounded-xl border border-gray-800 bg-surface-2/40">
+          <div className="overflow-x-auto rounded border border-subtle bg-surface-2/40">
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-surface-2 text-gray-400 text-left border-b border-gray-800">
+                <tr className="bg-surface-2 text-muted text-left border-b border-subtle">
                   <th className="py-2.5 px-4">Algorithm</th>
-                  <th className="py-2.5 px-4">Path Cost</th>
-                  <th className="py-2.5 px-4">Path Steps</th>
-                  <th className="py-2.5 px-4">Expanded Nodes</th>
+                  <th className="py-2.5 px-4">Path cost</th>
+                  <th className="py-2.5 px-4">Path steps</th>
+                  <th className="py-2.5 px-4">Expanded nodes</th>
                   <th className="py-2.5 px-4">Memory (KB)</th>
                   <th className="py-2.5 px-4">Runtime (ms)</th>
                   <th className="py-2.5 px-4">Nodes vs Dijkstra</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-800 font-mono">
+              <tbody className="divide-y divide-subtle font-mono">
                 {plannerTableRows.map(({ key, name, res }) => {
                   const dNodes = planResult?.dijkstra.expanded_nodes || 0;
                   const diffPct =
@@ -631,19 +645,19 @@ export default function ComparePage() {
                       : 0;
                   return (
                     <tr key={key} className="hover:bg-surface-2/40">
-                      <td className="py-2 px-4 font-sans font-semibold text-white">{name}</td>
-                      <td className="py-2 px-4 text-sky-300">
+                      <td className="py-2 px-4 font-sans font-medium text-ink">{name}</td>
+                      <td className="py-2 px-4 text-accent">
                         {res && res.cost >= 0 ? res.cost.toFixed(2) : '—'}
                       </td>
-                      <td className="py-2 px-4 text-gray-300">{res?.path_length ?? 0}</td>
-                      <td className="py-2 px-4 text-amber-300 font-bold">{res?.expanded_nodes ?? 0}</td>
-                      <td className="py-2 px-4 text-gray-300">{res?.memory_kb ?? 0} KB</td>
-                      <td className="py-2 px-4 text-gray-300">{res?.runtime_ms.toFixed(3)} ms</td>
+                      <td className="py-2 px-4 text-ink">{res?.path_length ?? 0}</td>
+                      <td className="py-2 px-4 text-warning font-semibold">{res?.expanded_nodes ?? 0}</td>
+                      <td className="py-2 px-4 text-muted">{res?.memory_kb ?? 0} KB</td>
+                      <td className="py-2 px-4 text-muted">{res?.runtime_ms.toFixed(3)} ms</td>
                       <td className="py-2 px-4">
                         {key === 'dijkstra' ? (
-                          <span className="text-gray-500">Baseline</span>
+                          <span className="text-muted">Baseline</span>
                         ) : (
-                          <span className={diffPct >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400'}>
+                          <span className={diffPct >= 0 ? 'text-success font-semibold' : 'text-danger'}>
                             {diffPct >= 0 ? `${diffPct}% fewer` : `${Math.abs(diffPct)}% more`}
                           </span>
                         )}
@@ -660,81 +674,94 @@ export default function ComparePage() {
       {/* =================================================================== */}
       {/* SECTION 2: Conflict-Based Search (CBS) vs Prioritized STA*          */}
       {/* =================================================================== */}
-      <div className="bg-surface border border-surface-2 rounded-xl p-5 sm:p-6 mb-8">
+      <div className="bg-surface border border-subtle rounded p-5 sm:p-6 mb-6">
         <div className="mb-4">
-          <h2 className="text-lg font-bold text-white">2. Multi-Agent Solver Lab (Conflict-Based Search vs Prioritized STA*)</h2>
-          <p className="text-xs text-gray-400 mt-0.5">
+          <h2 className="text-base font-semibold text-ink">2. Multi-agent solver lab (CBS vs Prioritized STA*)</h2>
+          <p className="text-xs text-muted mt-0.5">
             Compare optimal two-level Conflict-Based Search (CBS) against fast Prioritized Space-Time A* on sampled multi-agent routes.
           </p>
         </div>
 
         {mapfError && (
-          <div className="bg-rose-950/40 border border-rose-500/80 text-rose-300 text-xs rounded-lg p-3 mb-4">
+          <div className="bg-danger/10 border border-danger/40 text-danger text-xs rounded p-3 mb-4">
             {mapfError}
           </div>
         )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-surface-2/60 border border-gray-700/60 rounded-xl p-4 mb-5 items-end">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-surface-2/60 border border-subtle rounded p-4 mb-5 items-end">
           <div>
-            <label className="text-[11px] text-gray-400 block mb-1">Map Layout</label>
+            <label className="text-[11px] text-muted block mb-1">Map layout</label>
             <select value={mapfPreset} onChange={(e) => setMapfPreset(e.target.value)} className={inputCls}>
               {mapSelectOptions}
             </select>
           </div>
           <div>
-            <label className="text-[11px] text-gray-400 block mb-1">Agents (2–15)</label>
+            <label className="text-[11px] text-muted block mb-1">Agents (2–15)</label>
             <input type="number" min={2} max={15} value={mapfAgents} onChange={(e) => setMapfAgents(Number(e.target.value))} className={inputCls} />
           </div>
           <div>
-            <label className="text-[11px] text-gray-400 block mb-1">Connectivity</label>
+            <label className="text-[11px] text-muted block mb-1">Connectivity</label>
             <select value={mapfConnectivity} onChange={(e) => setMapfConnectivity(Number(e.target.value))} className={inputCls}>
               <option value={4}>4-connected</option>
               <option value={8}>8-connected</option>
             </select>
           </div>
           <div>
-            <label className="text-[11px] text-gray-400 block mb-1">Seed</label>
+            <label className="text-[11px] text-muted block mb-1">Seed</label>
             <input type="number" value={mapfSeed} onChange={(e) => setMapfSeed(Number(e.target.value))} className={inputCls} />
           </div>
           <button
             type="button"
             onClick={handleRunMapfCompare}
             disabled={comparingMapf}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg disabled:opacity-50"
+            className="flex items-center justify-center gap-1.5 px-4 py-2 bg-accent hover:bg-blue-500 text-white text-xs font-medium rounded disabled:opacity-50"
           >
-            {comparingMapf ? 'Solving MAPF...' : '🧠 Compare CBS vs STA*'}
+            <GitCompare className="w-3.5 h-3.5" />
+            {comparingMapf ? 'Solving MAPF...' : 'Compare CBS vs STA*'}
           </button>
         </div>
 
         {mapfResult && (
-          <div className="overflow-x-auto rounded-xl border border-gray-800">
+          <div className="overflow-x-auto rounded border border-subtle">
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-surface-2 text-gray-400 text-left border-b border-gray-800">
+                <tr className="bg-surface-2 text-muted text-left border-b border-subtle">
                   <th className="py-2.5 px-4">Solver</th>
                   <th className="py-2.5 px-4">Solved</th>
-                  <th className="py-2.5 px-4">Sum of Costs</th>
+                  <th className="py-2.5 px-4">Sum of costs</th>
                   <th className="py-2.5 px-4">Makespan (ticks)</th>
-                  <th className="py-2.5 px-4">Conflicts Resolved</th>
-                  <th className="py-2.5 px-4">Low-Level Nodes</th>
+                  <th className="py-2.5 px-4">Conflicts resolved</th>
+                  <th className="py-2.5 px-4">Low-level nodes</th>
                   <th className="py-2.5 px-4">Runtime (ms)</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-800 font-mono">
+              <tbody className="divide-y divide-subtle font-mono">
                 {[
-                  { label: 'Conflict-Based Search (CBS)', m: mapfResult.cbs, color: 'text-indigo-300' },
-                  { label: 'Prioritized Space-Time A*', m: mapfResult.prioritized_sta, color: 'text-sky-300' },
-                  ...(mapfResult.cooperative_astar ? [{ label: 'Cooperative A* (CA*)', m: mapfResult.cooperative_astar, color: 'text-emerald-300' }] : []),
-                  ...(mapfResult.whca_star ? [{ label: 'Windowed Hierarchical CA* (WHCA*)', m: mapfResult.whca_star, color: 'text-amber-300' }] : []),
+                  { label: 'Conflict-Based Search (CBS)', m: mapfResult.cbs, color: 'text-ink' },
+                  { label: 'Prioritized Space-Time A*', m: mapfResult.prioritized_sta, color: 'text-accent' },
+                  ...(mapfResult.cooperative_astar ? [{ label: 'Cooperative A* (CA*)', m: mapfResult.cooperative_astar, color: 'text-success' }] : []),
+                  ...(mapfResult.whca_star ? [{ label: 'Windowed Hierarchical CA* (WHCA*)', m: mapfResult.whca_star, color: 'text-warning' }] : []),
                 ].map(({ label, m, color }) => (
                   <tr key={label} className="hover:bg-surface-2/40">
-                    <td className={`py-2 px-4 font-sans font-bold ${color}`}>{label}</td>
-                    <td className="py-2 px-4">{m.success ? '✅ Yes' : '❌ Timeout/Fail'}</td>
-                    <td className="py-2 px-4 text-white font-bold">{m.success ? m.sum_of_costs : '—'}</td>
-                    <td className="py-2 px-4 text-gray-300">{m.success ? m.makespan : '—'}</td>
-                    <td className="py-2 px-4 text-amber-300">{m.conflicts_resolved}</td>
-                    <td className="py-2 px-4 text-gray-300">{m.expanded_nodes}</td>
-                    <td className="py-2 px-4 text-emerald-300">{m.runtime_ms.toFixed(2)} ms</td>
+                    <td className={`py-2 px-4 font-sans font-medium ${color}`}>{label}</td>
+                    <td className="py-2 px-4">
+                      {m.success ? (
+                        <span className="inline-flex items-center gap-1 text-success">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Yes
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-danger">
+                          <XCircle className="w-3.5 h-3.5" />
+                          Timeout
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2 px-4 text-ink font-semibold">{m.success ? m.sum_of_costs : '—'}</td>
+                    <td className="py-2 px-4 text-muted">{m.success ? m.makespan : '—'}</td>
+                    <td className="py-2 px-4 text-warning">{m.conflicts_resolved}</td>
+                    <td className="py-2 px-4 text-muted">{m.expanded_nodes}</td>
+                    <td className="py-2 px-4 text-success">{m.runtime_ms.toFixed(2)} ms</td>
                   </tr>
                 ))}
               </tbody>
@@ -746,21 +773,21 @@ export default function ComparePage() {
       {/* =================================================================== */}
       {/* SECTION 3: Multi-Seed NAIVE vs SWARM Coordination Benchmark         */}
       {/* =================================================================== */}
-      <div className="bg-surface border border-surface-2 rounded-xl p-5 sm:p-6 mb-8">
+      <div className="bg-surface border border-subtle rounded p-5 sm:p-6 mb-6">
         <div className="mb-4">
-          <h2 className="text-lg font-bold text-white">3. NAIVE vs SWARM Coordination Benchmark (Single or Multi-Seed)</h2>
-          <p className="text-xs text-gray-400 mt-0.5">
+          <h2 className="text-base font-semibold text-ink">3. NAIVE vs SWARM coordination benchmark</h2>
+          <p className="text-xs text-muted mt-0.5">
             Run single-seed comparisons (auto-saved to History) or multi-seed batch experiments across 2–10 deterministic seeds.
           </p>
         </div>
 
         {modeError && (
-          <div className="bg-rose-950/40 border border-rose-500/80 text-rose-300 text-xs rounded-lg p-3 mb-4">
+          <div className="bg-danger/10 border border-danger/40 text-danger text-xs rounded p-3 mb-4">
             {modeError}
           </div>
         )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-surface-2/60 border border-gray-700/60 rounded-xl p-4 mb-5">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-surface-2/60 border border-subtle rounded p-4 mb-5">
           <div>
             <label className="text-[11px] text-gray-400 block mb-1">Map Layout</label>
             <select
@@ -791,21 +818,21 @@ export default function ComparePage() {
               <button
                 type="button"
                 onClick={() => setModeSeed(String(Math.floor(Math.random() * 900000) + 100000))}
-                className="px-2 py-1 bg-surface-2 hover:bg-gray-700 text-xs rounded border border-gray-700 text-gray-300"
+                className="px-2 py-1 bg-surface-2 hover:bg-surface text-xs rounded border border-subtle text-muted hover:text-ink"
                 title="Randomize seed"
               >
-                🎲
+                <Shuffle className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
           <div>
-            <label className="text-[11px] text-gray-400 block mb-1">Max Ticks</label>
+            <label className="text-[11px] text-muted block mb-1">Max ticks</label>
             <input type="number" min={20} max={500} step={50} value={modeMaxTicks} onChange={(e) => setModeMaxTicks(Number(e.target.value))} className={inputCls} />
           </div>
 
           <div>
-            <label className="text-[11px] text-gray-400 block mb-1">Seeds (Batch)</label>
+            <label className="text-[11px] text-muted block mb-1">Seeds (batch)</label>
             <select value={batchSeeds} onChange={(e) => setBatchSeeds(Number(e.target.value))} className={inputCls}>
               <option value={1}>1 Seed (Save Run)</option>
               <option value={3}>3 Seeds (Average)</option>
@@ -819,13 +846,14 @@ export default function ComparePage() {
               type="button"
               onClick={handleRunModesCompare}
               disabled={comparingModes}
-              className="px-6 py-2.5 bg-accent hover:bg-blue-500 text-white text-xs font-bold rounded-lg shadow disabled:opacity-50 transition-colors"
+              className="flex items-center gap-1.5 px-5 py-2 bg-accent hover:bg-blue-500 text-white text-xs font-medium rounded disabled:opacity-50 transition-colors"
             >
+              <Play className="w-3.5 h-3.5" />
               {comparingModes
-                ? 'Running Headless Benchmark...'
+                ? 'Running headless benchmark...'
                 : batchSeeds > 1
-                ? `🚀 Run ${batchSeeds}-Seed Batch Benchmark`
-                : '🚀 Run NAIVE vs SWARM'}
+                ? `Run ${batchSeeds}-seed batch benchmark`
+                : 'Run NAIVE vs SWARM'}
             </button>
           </div>
         </div>
@@ -833,26 +861,26 @@ export default function ComparePage() {
         {/* Single-Seed Output */}
         {modesResult && (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400 bg-surface-2 px-3 py-2 rounded-lg border border-gray-700/60">
-              <span><b>Seed:</b> <code className="text-amber-400">{modesResult.seed}</code></span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted bg-surface-2 px-3 py-2 rounded border border-subtle">
+              <span><b>Seed:</b> <code className="text-warning">{modesResult.seed}</code></span>
               <span><b>Map:</b> {modesResult.map_preset} · <b>Robots:</b> {modesResult.num_robots} · <b>Ticks:</b> {modesResult.max_ticks}</span>
               <div className="flex gap-3">
-                <a href="/history" className="text-accent underline">Saved Run #{modesResult.naive.run_id} (NAIVE)</a>
-                <a href="/history" className="text-accent underline">Saved Run #{modesResult.swarm.run_id} (SWARM)</a>
+                <a href="/history" className="text-accent hover:underline">Saved run #{modesResult.naive.run_id} (NAIVE)</a>
+                <a href="/history" className="text-accent hover:underline">Saved run #{modesResult.swarm.run_id} (SWARM)</a>
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-surface-2">
+            <div className="overflow-x-auto rounded border border-subtle">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="bg-surface-2 text-gray-400 text-left border-b border-surface-2">
-                    <th className="py-2.5 px-4">Performance Metric</th>
-                    <th className="py-2.5 px-4 text-rose-400 font-bold">NAIVE Mode</th>
-                    <th className="py-2.5 px-4 text-emerald-400 font-bold">SWARM Mode</th>
-                    <th className="py-2.5 px-4 text-gray-400">Advantage</th>
+                  <tr className="bg-surface-2 text-muted text-left border-b border-subtle">
+                    <th className="py-2.5 px-4">Performance metric</th>
+                    <th className="py-2.5 px-4 text-danger font-semibold">NAIVE mode</th>
+                    <th className="py-2.5 px-4 text-success font-semibold">SWARM mode</th>
+                    <th className="py-2.5 px-4 text-muted">Advantage</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-surface-2 text-gray-300">
+                <tbody className="divide-y divide-subtle text-ink">
                   {[
                     { label: 'Collisions', naive: modesResult.naive.metrics.collision_count, swarm: modesResult.swarm.metrics.collision_count, lowerBetter: true },
                     { label: 'Collisions Prevented', naive: modesResult.naive.metrics.collisions_prevented, swarm: modesResult.swarm.metrics.collisions_prevented, lowerBetter: false },
@@ -869,12 +897,15 @@ export default function ComparePage() {
                     return (
                       <tr key={i} className="hover:bg-surface-2/40">
                         <td className="py-2 px-4 font-medium">{row.label}</td>
-                        <td className={clsx('py-2 px-4 font-mono font-bold', naiveWon ? 'text-emerald-400' : 'text-gray-300')}>{row.naive}</td>
-                        <td className={clsx('py-2 px-4 font-mono font-bold', swarmWon ? 'text-emerald-400' : 'text-gray-300')}>
-                          {row.swarm} {swarmWon && '🏆'}
+                        <td className={clsx('py-2 px-4 font-mono font-semibold', naiveWon ? 'text-success' : 'text-ink')}>{row.naive}</td>
+                        <td className={clsx('py-2 px-4 font-mono font-semibold', swarmWon ? 'text-success' : 'text-ink')}>
+                          <span className="inline-flex items-center gap-1.5">
+                            {row.swarm}
+                            {swarmWon && <Award className="w-3.5 h-3.5 text-success" />}
+                          </span>
                         </td>
-                        <td className="py-2 px-4 text-xs font-semibold">
-                          {swarmWon ? <span className="text-emerald-400">SWARM Superior</span> : naiveWon ? <span className="text-rose-400">NAIVE Higher</span> : <span className="text-gray-500">Parity</span>}
+                        <td className="py-2 px-4 text-xs font-medium">
+                          {swarmWon ? <span className="text-success">SWARM superior</span> : naiveWon ? <span className="text-danger">NAIVE higher</span> : <span className="text-muted">Parity</span>}
                         </td>
                       </tr>
                     );
@@ -888,21 +919,21 @@ export default function ComparePage() {
         {/* Multi-Seed Batch Output */}
         {batchResult && (
           <div className="space-y-5">
-            <div className="text-xs text-gray-300 bg-surface-2 px-3 py-2 rounded-lg border border-gray-700/60 flex flex-wrap justify-between gap-2">
-              <span><b>Batch Seeds ({batchResult.seeds.length}):</b> <code className="text-amber-400">{batchResult.seeds.join(', ')}</code></span>
+            <div className="text-xs text-muted bg-surface-2 px-3 py-2 rounded border border-subtle flex flex-wrap justify-between gap-2">
+              <span><b>Batch seeds ({batchResult.seeds.length}):</b> <code className="text-warning">{batchResult.seeds.join(', ')}</code></span>
               <span><b>Map:</b> {batchResult.map_preset} · <b>Robots:</b> {batchResult.num_robots}</span>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-surface-2">
+            <div className="overflow-x-auto rounded border border-subtle">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="bg-surface-2 text-gray-400 text-left border-b border-surface-2">
-                    <th className="py-2.5 px-4">Averaged Metric ({batchResult.seeds.length} seeds)</th>
-                    <th className="py-2.5 px-4 text-rose-400">NAIVE (Mean)</th>
-                    <th className="py-2.5 px-4 text-emerald-400">SWARM (Mean)</th>
+                  <tr className="bg-surface-2 text-muted text-left border-b border-subtle">
+                    <th className="py-2.5 px-4">Averaged metric ({batchResult.seeds.length} seeds)</th>
+                    <th className="py-2.5 px-4 text-danger">NAIVE (mean)</th>
+                    <th className="py-2.5 px-4 text-success">SWARM (mean)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-surface-2 font-mono">
+                <tbody className="divide-y divide-subtle font-mono">
                   {[
                     ['Avg Collisions', batchResult.summary.naive.avg_collisions, batchResult.summary.swarm.avg_collisions],
                     ['Avg Collisions Prevented', batchResult.summary.naive.avg_collisions_prevented, batchResult.summary.swarm.avg_collisions_prevented],
@@ -913,9 +944,9 @@ export default function ComparePage() {
                     ['Avg Planning Time (ms)', batchResult.summary.naive.avg_planning_time_ms, batchResult.summary.swarm.avg_planning_time_ms],
                   ].map(([lbl, nv, sv]) => (
                     <tr key={String(lbl)}>
-                      <td className="py-2 px-4 font-sans text-gray-300">{lbl}</td>
-                      <td className="py-2 px-4 text-rose-300 font-bold">{nv}</td>
-                      <td className="py-2 px-4 text-emerald-400 font-bold">{sv}</td>
+                      <td className="py-2 px-4 font-sans text-ink">{lbl}</td>
+                      <td className="py-2 px-4 text-danger font-semibold">{nv}</td>
+                      <td className="py-2 px-4 text-success font-semibold">{sv}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -925,29 +956,29 @@ export default function ComparePage() {
         )}
 
         {(modesResult || batchResult) && chartData.length > 0 && (
-          <div className="mt-6 bg-surface-2/40 border border-gray-700/60 rounded-xl p-4">
-            <h3 className="text-xs font-bold text-gray-300 mb-4">Core Metrics Comparison (NAIVE vs SWARM)</h3>
+          <div className="mt-6 bg-surface-2/40 border border-subtle rounded p-4">
+            <h3 className="text-xs font-semibold text-ink mb-4">Core metrics comparison (NAIVE vs SWARM)</h3>
             <ResponsiveContainer width="100%" height={250}>
               <BarChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
                 <XAxis dataKey="metric" tick={{ fill: '#9ca3af', fontSize: 11 }} />
                 <YAxis tick={{ fill: '#9ca3af', fontSize: 11 }} />
-                <Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border-subtle)', color: 'var(--text-main)', borderRadius: 8, fontSize: 12 }} />
-                <Legend wrapperStyle={{ fontSize: 12, color: '#d1d5db' }} />
-                <Bar dataKey="NAIVE" fill="#ef4444" name="NAIVE" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="SWARM" fill="#10b981" name="SWARM" radius={[4, 4, 0, 0]} />
+                <Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border-subtle)', color: 'var(--text-main)', borderRadius: 6, fontSize: 12 }} />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar dataKey="NAIVE" fill="#ef4444" name="NAIVE" radius={[3, 3, 0, 0]} />
+                <Bar dataKey="SWARM" fill="#22c55e" name="SWARM" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         )}
 
         {/* Section 4: Checkbox Selection of Saved Runs (fixed chevron) */}
-        <details className="mt-8 border border-surface-2 rounded-lg p-4 group">
-          <summary className="cursor-pointer text-gray-300 text-xs font-semibold select-none hover:text-white flex items-center justify-between list-none">
+        <details className="mt-8 border border-subtle rounded p-4 group">
+          <summary className="cursor-pointer text-muted text-xs font-medium select-none hover:text-ink flex items-center justify-between list-none">
             <span className="flex items-center gap-2">
-              <span className="inline-block transition-transform group-open:rotate-90">▸</span>
-              <span>Compare Saved Runs ({selectedRunIds.length} selected)</span>
+              <ChevronRight className="w-3.5 h-3.5 transition-transform group-open:rotate-90" />
+              <span>Compare saved runs ({selectedRunIds.length} selected)</span>
             </span>
-            <span className="text-[11px] font-mono text-gray-400">{availableRuns.length} runs saved</span>
+            <span className="text-[11px] font-mono text-muted">{availableRuns.length} runs saved</span>
           </summary>
           <div className="pt-4 space-y-3">
             {availableRuns.length === 0 ? (

@@ -99,114 +99,114 @@ export default function AdminDashboardPage() {
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px] font-extrabold uppercase">
-                Platform Admin
+              <span className="px-2 py-0.5 rounded bg-danger/15 text-danger border border-danger/30 text-[10px] font-medium uppercase">
+                Platform admin
               </span>
-              <span className="text-xs text-gray-400">Authenticated as @{user?.username}</span>
+              <span className="text-xs text-muted">Authenticated as @{user?.username}</span>
             </div>
-            <h1 className="text-3xl font-extrabold text-white mt-1">SaaS Operations & MRR Telemetry</h1>
+            <h1 className="text-2xl font-semibold text-ink tracking-tight mt-1">Operations & telemetry</h1>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <button
               onClick={loadAdminData}
-              className="text-xs font-semibold px-4 py-2 rounded-xl bg-surface-2 hover:bg-gray-700 text-gray-200 transition-colors"
+              className="text-xs font-medium px-3 py-1.5 rounded bg-surface-2 hover:bg-surface border border-subtle text-ink transition-colors"
             >
-              ↻ Refresh Telemetry
+              Refresh telemetry
             </button>
             <Link
               href="/simulator"
-              className="text-xs font-semibold px-4 py-2 rounded-xl bg-accent hover:bg-blue-500 text-white transition-colors"
+              className="text-xs font-medium px-3 py-1.5 rounded bg-accent hover:bg-blue-500 text-white transition-colors"
             >
-              Open Simulator →
+              Open simulator →
             </Link>
           </div>
         </div>
 
         {/* Business KPIs Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* MRR */}
-          <div className="bg-surface border border-surface-2 rounded-3xl p-6">
-            <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">
-              Monthly Recurring Revenue
+          <div className="bg-surface border border-subtle rounded p-5">
+            <div className="text-[11px] font-medium text-muted uppercase tracking-wider mb-1">
+              Monthly recurring revenue
             </div>
-            <div className="text-3xl font-black text-emerald-400">
+            <div className="text-2xl font-semibold font-mono text-success">
               ${metrics?.mrr?.toFixed(2) || '0.00'}
             </div>
-            <div className="text-[11px] text-gray-400 mt-2">
+            <div className="text-[11px] text-muted mt-2">
               Simulated from active Pro & Team subscriptions
             </div>
           </div>
 
           {/* Active Subscriptions */}
-          <div className="bg-surface border border-surface-2 rounded-3xl p-6">
-            <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">
-              Active Trials
+          <div className="bg-surface border border-subtle rounded p-5">
+            <div className="text-[11px] font-medium text-muted uppercase tracking-wider mb-1">
+              Active trials
             </div>
-            <div className="text-3xl font-black text-accent">
+            <div className="text-2xl font-semibold font-mono text-accent">
               {metrics?.active_trials || 0}
             </div>
-            <div className="text-[11px] text-gray-400 mt-2">
+            <div className="text-[11px] text-muted mt-2">
               14-day Pro trial workspaces currently active
             </div>
           </div>
 
           {/* Organizations & Users */}
-          <div className="bg-surface border border-surface-2 rounded-3xl p-6">
-            <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">
-              Organizations & Users
+          <div className="bg-surface border border-subtle rounded p-5">
+            <div className="text-[11px] font-medium text-muted uppercase tracking-wider mb-1">
+              Organizations & users
             </div>
-            <div className="text-3xl font-black text-white">
+            <div className="text-2xl font-semibold font-mono text-ink">
               {metrics?.total_organizations || 0}
-              <span className="text-sm font-normal text-gray-400 ml-2">
+              <span className="text-sm font-normal text-muted ml-2 font-sans">
                 ({metrics?.total_users || 0} users)
               </span>
             </div>
-            <div className="text-[11px] text-gray-400 mt-2">
+            <div className="text-[11px] text-muted mt-2">
               {metrics?.churned_subscriptions || 0} churned or scheduled cancellations
             </div>
           </div>
 
           {/* Simulation Runs */}
-          <div className="bg-surface border border-surface-2 rounded-3xl p-6">
-            <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">
-              Runs this Month
+          <div className="bg-surface border border-subtle rounded p-5">
+            <div className="text-[11px] font-medium text-muted uppercase tracking-wider mb-1">
+              Runs this month
             </div>
-            <div className="text-3xl font-black text-purple-400">
+            <div className="text-2xl font-semibold font-mono text-ink">
               {metrics?.runs_this_month || 0}
             </div>
-            <div className="text-[11px] text-gray-400 mt-2">
+            <div className="text-[11px] text-muted mt-2">
               Total lifetime runs: {metrics?.total_sim_runs || 0}
             </div>
           </div>
         </div>
 
         {/* Plan Distribution Cards */}
-        <div className="bg-surface border border-surface-2 rounded-3xl p-6 sm:p-7">
-          <h2 className="text-sm font-bold text-white uppercase tracking-wider mb-4">
-            Subscription Plan Breakdown
+        <div className="bg-surface border border-subtle rounded p-5">
+          <h2 className="text-xs font-medium text-muted uppercase tracking-wider mb-4">
+            Subscription plan breakdown
           </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div className="bg-surface-2/60 border border-gray-800 rounded-2xl p-4 text-center">
-              <div className="text-xs text-gray-400 font-semibold mb-1">Free Tier</div>
-              <div className="text-2xl font-black text-white">{planDist.free || 0}</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-surface-2/60 border border-subtle rounded p-4 text-center">
+              <div className="text-xs text-muted font-medium mb-1">Free tier</div>
+              <div className="text-xl font-semibold font-mono text-ink">{planDist.free || 0}</div>
             </div>
-            <div className="bg-surface-2/60 border border-accent/40 rounded-2xl p-4 text-center">
-              <div className="text-xs text-accent font-semibold mb-1">Pro ($29/mo)</div>
-              <div className="text-2xl font-black text-white">{planDist.pro || 0}</div>
+            <div className="bg-surface-2/60 border border-accent/40 rounded p-4 text-center">
+              <div className="text-xs text-accent font-medium mb-1">Pro ($29/mo)</div>
+              <div className="text-xl font-semibold font-mono text-ink">{planDist.pro || 0}</div>
             </div>
-            <div className="bg-surface-2/60 border border-purple-500/40 rounded-2xl p-4 text-center">
-              <div className="text-xs text-purple-400 font-semibold mb-1">Team ($99/mo)</div>
-              <div className="text-2xl font-black text-white">{planDist.team || 0}</div>
+            <div className="bg-surface-2/60 border border-subtle rounded p-4 text-center">
+              <div className="text-xs text-muted font-medium mb-1">Team ($99/mo)</div>
+              <div className="text-xl font-semibold font-mono text-ink">{planDist.team || 0}</div>
             </div>
-            <div className="bg-surface-2/60 border border-amber-500/40 rounded-2xl p-4 text-center">
-              <div className="text-xs text-amber-400 font-semibold mb-1">Enterprise</div>
-              <div className="text-2xl font-black text-white">{planDist.enterprise || 0}</div>
+            <div className="bg-surface-2/60 border border-warning/40 rounded p-4 text-center">
+              <div className="text-xs text-warning font-medium mb-1">Enterprise</div>
+              <div className="text-xl font-semibold font-mono text-ink">{planDist.enterprise || 0}</div>
             </div>
           </div>
         </div>
 
         {/* Searchable Organizations Directory */}
-        <div className="bg-surface border border-surface-2 rounded-3xl p-6 sm:p-7 overflow-x-auto">
+        <div className="bg-surface border border-subtle rounded p-5 overflow-x-auto">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
             <h2 className="text-base font-bold text-white">Workspaces & Plan Overrides</h2>
             <form onSubmit={handleSearch} className="flex items-center gap-2 w-full sm:w-auto">

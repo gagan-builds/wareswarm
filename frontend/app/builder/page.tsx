@@ -10,6 +10,30 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
 import { THEME_CHANGE_EVENT, getActiveCellTheme } from '../../lib/theme';
+import {
+  Undo2,
+  Redo2,
+  Download,
+  Upload,
+  Save,
+  Play,
+  X,
+  Square,
+  Pencil,
+  Blocks,
+  BatteryCharging,
+  Package,
+  Flag,
+  Eraser,
+  Ruler,
+  LayoutTemplate,
+  FolderOpen,
+  Copy,
+  Trash2,
+  ShieldCheck,
+  AlertTriangle,
+  Bot,
+} from 'lucide-react';
 import clsx from 'clsx';
 
 const CELL_FREE = 0;
@@ -671,54 +695,57 @@ export default function MapBuilderPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] p-4 md:p-5 max-w-7xl mx-auto flex flex-col gap-4">
-      {/* Top Header & Action Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-surface border border-surface-2 rounded-2xl p-4 shadow-lg">
+    <div className="min-h-[calc(100vh-3.5rem)] p-4 md:p-5 max-w-[1600px] mx-auto flex flex-col gap-3">
+      {/* Top CAD Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-surface border border-subtle rounded px-4 py-3">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xl">🛠️</span>
-            <h1 className="text-lg sm:text-xl font-extrabold text-white tracking-wide">
-              Warehouse Map Builder
-            </h1>
-          </div>
-          <p className="text-xs text-gray-400 mt-0.5">
-            Paint shelves, robot bays (C), pickups (P), and dropoffs (D) — validated for reachability before simulation.
+          <h1 className="text-lg font-semibold text-ink tracking-tight">
+            Warehouse designer
+          </h1>
+          <p className="text-xs text-muted mt-0.5">
+            Paint racks, robot bays (C), pickups (P), and dropoffs (D) — validated for reachability before simulation.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={handleUndo}
             disabled={undoStack.length === 0}
-            className="px-2.5 py-2 bg-surface-2 hover:bg-gray-700 disabled:opacity-40 text-gray-200 border border-gray-700 text-xs font-semibold rounded-xl"
+            className="flex items-center gap-1 px-2.5 py-1.5 bg-surface-2 hover:bg-surface disabled:opacity-40 text-ink border border-subtle text-xs font-medium rounded"
             title="Undo (Ctrl+Z)"
           >
-            ↶ Undo
+            <Undo2 className="w-3.5 h-3.5 text-muted" />
+            <span>Undo</span>
           </button>
           <button
             type="button"
             onClick={handleRedo}
             disabled={redoStack.length === 0}
-            className="px-2.5 py-2 bg-surface-2 hover:bg-gray-700 disabled:opacity-40 text-gray-200 border border-gray-700 text-xs font-semibold rounded-xl"
+            className="flex items-center gap-1 px-2.5 py-1.5 bg-surface-2 hover:bg-surface disabled:opacity-40 text-ink border border-subtle text-xs font-medium rounded"
             title="Redo (Ctrl+Y)"
           >
-            ↷ Redo
+            <Redo2 className="w-3.5 h-3.5 text-muted" />
+            <span>Redo</span>
           </button>
+
+          <div className="h-4 w-px bg-subtle mx-1 hidden sm:block" />
 
           <button
             type="button"
             onClick={handleExportJson}
-            className="px-3 py-2 bg-surface-2 hover:bg-gray-700 text-gray-200 border border-gray-700 text-xs font-semibold rounded-xl"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-2 hover:bg-surface text-ink border border-subtle text-xs font-medium rounded"
           >
-            ↓ Export JSON
+            <Download className="w-3.5 h-3.5 text-muted" />
+            <span>Export JSON</span>
           </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="px-3 py-2 bg-surface-2 hover:bg-gray-700 text-gray-200 border border-gray-700 text-xs font-semibold rounded-xl"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-2 hover:bg-surface text-ink border border-subtle text-xs font-medium rounded"
           >
-            ↑ Import JSON
+            <Upload className="w-3.5 h-3.5 text-muted" />
+            <span>Import JSON</span>
           </button>
           <input
             ref={fileInputRef}
@@ -732,9 +759,9 @@ export default function MapBuilderPage() {
             type="button"
             onClick={handleSaveMap}
             disabled={loading}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-surface-2 hover:bg-gray-700 text-gray-200 border border-gray-600 font-semibold text-xs rounded-xl"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-surface-2 hover:bg-surface text-ink border border-subtle font-medium text-xs rounded"
           >
-            <span>💾</span>
+            <Save className="w-3.5 h-3.5 text-muted" />
             <span>Save</span>
           </button>
 
@@ -743,118 +770,226 @@ export default function MapBuilderPage() {
             onClick={handleLaunchSimulator}
             disabled={loading || !validation.valid}
             title={!validation.valid ? validation.errors.join(' ') : 'Apply this map and open Simulator'}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl shadow-md transition-all"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-accent hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium text-xs rounded transition-colors"
           >
-            <span>🚀</span>
-            <span>Simulate This Map</span>
+            <Play className="w-3.5 h-3.5" />
+            <span>Simulate map</span>
           </button>
         </div>
       </div>
 
       {saveStatus && (
-        <div className="bg-blue-950/70 border border-blue-600 text-blue-200 text-xs px-4 py-2 rounded-xl flex items-center justify-between">
+        <div className="bg-accent/10 border border-accent/30 text-accent text-xs px-4 py-2 rounded flex items-center justify-between">
           <span>{saveStatus}</span>
-          <button onClick={() => setSaveStatus(null)} className="text-blue-400 hover:text-white">✕</button>
+          <button onClick={() => setSaveStatus(null)} className="text-muted hover:text-ink" aria-label="Dismiss notification">
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
-      {/* Side-by-Side Workspace (Tools Left, Canvas Right on md+ screens) */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-        {/* Left Sidebar */}
-        <div className="md:col-span-4 lg:col-span-3 space-y-3">
-          {/* Painting Tools + Draw Mode */}
-          <div className="bg-surface border border-surface-2 rounded-2xl p-3.5 shadow">
+      {/* CAD 3-Panel Workspace (Tools Left, Viewport Center, Properties Right on lg+) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start flex-1">
+        {/* Left Palette: Drawing Tools */}
+        <div className="lg:col-span-3 xl:col-span-2 space-y-3">
+          <div className="bg-surface border border-subtle rounded p-3">
             <div className="flex items-center justify-between mb-2.5">
-              <h3 className="text-xs font-bold text-gray-300 uppercase tracking-wider">
-                🎨 Painting Tools
+              <h3 className="text-[11px] font-medium text-muted uppercase tracking-wider">
+                Palette
               </h3>
-              <div className="inline-flex rounded-lg bg-surface-2 p-0.5 border border-gray-700 text-[10px]">
+              <div className="inline-flex rounded bg-surface-2 p-0.5 border border-subtle text-[10px]">
                 <button
                   type="button"
                   onClick={() => setDrawMode('brush')}
                   className={clsx(
-                    'px-2 py-0.5 rounded font-bold',
-                    drawMode === 'brush' ? 'bg-accent text-white' : 'text-gray-400 hover:text-white'
+                    'flex items-center gap-1 px-2 py-0.5 rounded font-medium',
+                    drawMode === 'brush' ? 'bg-accent text-white' : 'text-muted hover:text-ink'
                   )}
                 >
+                  <Pencil className="w-2.5 h-2.5" />
                   Brush
                 </button>
                 <button
                   type="button"
                   onClick={() => setDrawMode('rect')}
                   className={clsx(
-                    'px-2 py-0.5 rounded font-bold',
-                    drawMode === 'rect' ? 'bg-accent text-white' : 'text-gray-400 hover:text-white'
+                    'flex items-center gap-1 px-2 py-0.5 rounded font-medium',
+                    drawMode === 'rect' ? 'bg-accent text-white' : 'text-muted hover:text-ink'
                   )}
                 >
-                  ▭ Rect
+                  <Square className="w-2.5 h-2.5" />
+                  Rect
                 </button>
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-1.5">
               {[
-                { id: 'obstacle' as Tool, label: '🧱 Obstacle / Shelf', activeBg: 'bg-slate-800/80 border-slate-400 text-slate-100' },
-                { id: 'robot' as Tool, label: '🔋 Charging / Spawn (C)', activeBg: 'bg-indigo-950/60 border-indigo-500 text-indigo-200' },
-                { id: 'pickup' as Tool, label: '📦 Pickup Station (P)', activeBg: 'bg-amber-950/60 border-amber-500 text-amber-200' },
-                { id: 'dropoff' as Tool, label: '🏁 Dropoff Station (D)', activeBg: 'bg-emerald-950/60 border-emerald-500 text-emerald-200' },
-                { id: 'erase' as Tool, label: '🧹 Free / Erase', activeBg: 'bg-gray-800 border-gray-400 text-white' },
-              ].map((t) => (
+                { id: 'obstacle' as Tool, label: 'Obstacle / Shelf', Icon: Blocks, activeBg: 'bg-surface-2 border-ink text-ink' },
+                { id: 'robot' as Tool, label: 'Charging / Spawn (C)', Icon: BatteryCharging, activeBg: 'bg-accent/15 border-accent text-accent' },
+                { id: 'pickup' as Tool, label: 'Pickup station (P)', Icon: Package, activeBg: 'bg-warning/15 border-warning text-warning' },
+                { id: 'dropoff' as Tool, label: 'Dropoff station (D)', Icon: Flag, activeBg: 'bg-success/15 border-success text-success' },
+                { id: 'erase' as Tool, label: 'Free / Erase', Icon: Eraser, activeBg: 'bg-surface-2 border-muted text-ink' },
+              ].map(({ id, label, Icon, activeBg }) => (
                 <button
-                  key={t.id}
-                  onClick={() => setActiveTool(t.id)}
+                  key={id}
+                  onClick={() => setActiveTool(id)}
                   className={clsx(
-                    'w-full text-left px-2.5 py-2 rounded-xl border transition-all text-xs font-semibold',
-                    activeTool === t.id
-                      ? `${t.activeBg} shadow-sm`
-                      : 'bg-surface-2/60 border-gray-700/60 text-gray-300 hover:bg-surface-2'
+                    'w-full flex items-center gap-2 text-left px-2.5 py-2 rounded border transition-colors text-xs font-medium',
+                    activeTool === id
+                      ? activeBg
+                      : 'bg-surface-2/40 border-subtle text-muted hover:text-ink hover:bg-surface-2'
                   )}
                 >
-                  {t.label}
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{label}</span>
                 </button>
               ))}
             </div>
-            <p className="text-[10px] text-gray-500 mt-2">
+            <p className="text-[11px] text-muted mt-2.5 leading-snug">
               {drawMode === 'rect'
-                ? 'Drag diagonally to fill a rectangular shelf/zone. Right-drag erases.'
-                : 'Click & drag to paint. Right-click erases.'}
+                ? 'Drag diagonally to fill a rectangular rack or zone. Right-drag erases.'
+                : 'Click and drag to paint cells. Right-click erases.'}
             </p>
           </div>
 
+          {/* Template Starters */}
+          <div className="bg-surface border border-subtle rounded p-3">
+            <h3 className="flex items-center gap-1.5 text-[11px] font-medium text-muted uppercase tracking-wider mb-2">
+              <LayoutTemplate className="w-3.5 h-3.5" />
+              Templates
+            </h3>
+            <div className="grid grid-cols-2 gap-1.5 text-xs">
+              <button onClick={() => loadPresetTemplate('warehouse')} className="px-2 py-1.5 bg-surface-2 hover:bg-surface border border-subtle rounded text-ink">
+                Warehouse
+              </button>
+              <button onClick={() => loadPresetTemplate('congested')} className="px-2 py-1.5 bg-surface-2 hover:bg-surface border border-subtle rounded text-ink">
+                Congested
+              </button>
+              <button onClick={() => loadPresetTemplate('open_floor')} className="px-2 py-1.5 bg-surface-2 hover:bg-surface border border-subtle rounded text-ink">
+                Open floor
+              </button>
+              <button onClick={() => loadPresetTemplate('random')} className="px-2 py-1.5 bg-surface-2 hover:bg-surface border border-subtle rounded text-ink">
+                Random
+              </button>
+              <button onClick={() => loadPresetTemplate('blank')} className="col-span-2 flex items-center justify-center gap-1.5 px-2 py-1.5 bg-danger/10 hover:bg-danger/20 border border-danger/40 rounded text-danger font-medium">
+                <Eraser className="w-3.5 h-3.5" />
+                Clear grid
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Center Viewport & Validation Bar */}
+        <div className="lg:col-span-6 xl:col-span-7 flex flex-col gap-3">
+          {/* Validation Banner */}
+          <div
+            className={clsx(
+              'px-3.5 py-2 rounded border text-xs flex flex-wrap items-center justify-between gap-2',
+              validation.valid
+                ? 'bg-success/10 border-success/40 text-success'
+                : 'bg-danger/10 border-danger/40 text-danger'
+            )}
+          >
+            {validation.valid ? (
+              <span className="flex items-center gap-1.5 font-medium">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                Reachability verified: all {stats.pickups} pickups and {stats.dropoffs} dropoffs are connected to bays.
+              </span>
+            ) : (
+              <span className="flex items-center gap-1.5 font-medium">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                Validation: {validation.errors.join(' · ')}
+              </span>
+            )}
+            <span className="text-[11px] font-mono text-muted">
+              {width} × {height} ({(width * cellScaleM).toFixed(0)}m × {(height * cellScaleM).toFixed(0)}m)
+            </span>
+          </div>
+
+          {/* Canvas Viewport */}
+          <div className="bg-surface border border-subtle rounded overflow-hidden p-2.5 flex flex-col">
+            <div className="relative w-full h-[480px] sm:h-[540px] rounded overflow-hidden border border-subtle bg-background">
+              <canvas
+                ref={canvasRef}
+                className="w-full h-full cursor-crosshair"
+                onMouseDown={handleMouseDown}
+                onMouseMove={handleMouseMove}
+                onMouseUp={handleMouseUp}
+                onMouseLeave={handleMouseUp}
+                onContextMenu={(e) => e.preventDefault()}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Right Properties & Validation Inspector */}
+        <div className="lg:col-span-3 space-y-3">
+          {/* Layout Telemetry */}
+          <div className="bg-surface border border-subtle rounded p-3 space-y-2">
+            <h3 className="text-[11px] font-medium text-muted uppercase tracking-wider">
+              Inspection
+            </h3>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="bg-surface-2/60 px-2.5 py-1.5 rounded border border-subtle flex items-center justify-between">
+                <span className="flex items-center gap-1 text-[11px] text-muted"><Bot className="w-3 h-3 text-success" />Bays</span>
+                <span className="font-mono font-semibold text-success">{stats.robots}</span>
+              </div>
+              <div className="bg-surface-2/60 px-2.5 py-1.5 rounded border border-subtle flex items-center justify-between">
+                <span className="flex items-center gap-1 text-[11px] text-muted"><Package className="w-3 h-3 text-warning" />Pickups</span>
+                <span className="font-mono font-semibold text-warning">{stats.pickups}</span>
+              </div>
+              <div className="bg-surface-2/60 px-2.5 py-1.5 rounded border border-subtle flex items-center justify-between">
+                <span className="flex items-center gap-1 text-[11px] text-muted"><Flag className="w-3 h-3 text-accent" />Dropoffs</span>
+                <span className="font-mono font-semibold text-accent">{stats.dropoffs}</span>
+              </div>
+              <div className="bg-surface-2/60 px-2.5 py-1.5 rounded border border-subtle flex items-center justify-between">
+                <span className="flex items-center gap-1 text-[11px] text-muted"><Blocks className="w-3 h-3 text-muted" />Racks</span>
+                <span className="font-mono font-semibold text-ink">{stats.obstacles}</span>
+              </div>
+            </div>
+            <div className="bg-surface-2/60 px-2.5 py-1.5 rounded border border-subtle flex items-center justify-between text-xs">
+              <span className="text-[11px] text-muted">Cursor coordinate</span>
+              <span className="font-mono text-ink">
+                {hovered ? `(${hovered.r}, ${hovered.c})` : '—'}
+              </span>
+            </div>
+          </div>
+
           {/* Grid Dimensions & Real-World Scale */}
-          <div className="bg-surface border border-surface-2 rounded-2xl p-3.5 shadow space-y-2.5">
-            <h3 className="text-xs font-bold text-gray-300 uppercase tracking-wider">
-              📏 Dimensions & Scale
+          <div className="bg-surface border border-subtle rounded p-3 space-y-2.5">
+            <h3 className="flex items-center gap-1.5 text-[11px] font-medium text-muted uppercase tracking-wider">
+              <Ruler className="w-3.5 h-3.5" />
+              Dimensions & scale
             </h3>
             <div className="grid grid-cols-3 gap-1.5 text-xs">
               <div>
-                <label className="text-[10px] text-gray-400 block mb-0.5">Width</label>
+                <label className="text-[10px] text-muted block mb-0.5">Width</label>
                 <input
                   type="number"
                   min={10}
                   max={60}
                   value={pendingWidth}
                   onChange={(e) => setPendingWidth(Number(e.target.value))}
-                  className="w-full bg-surface-2 text-white text-xs px-2 py-1 rounded border border-gray-700 font-mono"
+                  className="w-full bg-surface-2 text-ink text-xs px-2 py-1 rounded border border-subtle font-mono"
                 />
               </div>
               <div>
-                <label className="text-[10px] text-gray-400 block mb-0.5">Height</label>
+                <label className="text-[10px] text-muted block mb-0.5">Height</label>
                 <input
                   type="number"
                   min={10}
                   max={40}
                   value={pendingHeight}
                   onChange={(e) => setPendingHeight(Number(e.target.value))}
-                  className="w-full bg-surface-2 text-white text-xs px-2 py-1 rounded border border-gray-700 font-mono"
+                  className="w-full bg-surface-2 text-ink text-xs px-2 py-1 rounded border border-subtle font-mono"
                 />
               </div>
               <div>
-                <label className="text-[10px] text-gray-400 block mb-0.5">Scale/Cell</label>
+                <label className="text-[10px] text-muted block mb-0.5">Scale/cell</label>
                 <select
                   value={cellScaleM}
                   onChange={(e) => setCellScaleM(Number(e.target.value))}
-                  className="w-full bg-surface-2 text-white text-xs px-1.5 py-1 rounded border border-gray-700 font-mono"
+                  className="w-full bg-surface-2 text-ink text-xs px-1.5 py-1 rounded border border-subtle font-mono"
                 >
                   <option value={0.5}>0.5m</option>
                   <option value={1}>1.0m</option>
@@ -866,48 +1001,26 @@ export default function MapBuilderPage() {
             <button
               type="button"
               onClick={handleResizeGrid}
-              className="w-full py-1.5 bg-surface-2 hover:bg-gray-700 border border-gray-700 rounded-lg text-xs text-gray-200 font-semibold"
+              className="w-full py-1.5 bg-surface-2 hover:bg-surface border border-subtle rounded text-xs text-ink font-medium"
             >
-              Apply Dimensions ({(width * cellScaleM).toFixed(0)}m × {(height * cellScaleM).toFixed(0)}m)
+              Apply ({(width * cellScaleM).toFixed(0)}m × {(height * cellScaleM).toFixed(0)}m)
             </button>
           </div>
 
-          {/* Template Starters */}
-          <div className="bg-surface border border-surface-2 rounded-2xl p-3.5 shadow">
-            <h3 className="text-xs font-bold text-gray-300 uppercase tracking-wider mb-2">
-              📐 Templates
-            </h3>
-            <div className="grid grid-cols-2 gap-1.5 text-xs">
-              <button onClick={() => loadPresetTemplate('warehouse')} className="px-2 py-1.5 bg-surface-2 hover:bg-gray-700 border border-gray-700 rounded-lg text-gray-300">
-                Warehouse
-              </button>
-              <button onClick={() => loadPresetTemplate('congested')} className="px-2 py-1.5 bg-surface-2 hover:bg-gray-700 border border-gray-700 rounded-lg text-gray-300">
-                Congested
-              </button>
-              <button onClick={() => loadPresetTemplate('open_floor')} className="px-2 py-1.5 bg-surface-2 hover:bg-gray-700 border border-gray-700 rounded-lg text-gray-300">
-                Open Floor
-              </button>
-              <button onClick={() => loadPresetTemplate('random')} className="px-2 py-1.5 bg-surface-2 hover:bg-gray-700 border border-gray-700 rounded-lg text-gray-300">
-                Random
-              </button>
-              <button onClick={() => loadPresetTemplate('blank')} className="col-span-2 px-2 py-1.5 bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/80 rounded-lg text-rose-300 font-semibold">
-                🧹 Clear Grid
-              </button>
-            </div>
-          </div>
-
           {/* Saved Maps & Duplicate */}
-          <div className="bg-surface border border-surface-2 rounded-2xl p-3.5 shadow space-y-2">
+          <div className="bg-surface border border-subtle rounded p-3 space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold text-gray-300 uppercase tracking-wider">
-                📂 Saved Maps
+              <h3 className="flex items-center gap-1.5 text-[11px] font-medium text-muted uppercase tracking-wider">
+                <FolderOpen className="w-3.5 h-3.5" />
+                Saved maps
               </h3>
               <button
                 type="button"
                 onClick={handleDuplicateMap}
-                className="text-[11px] text-accent hover:underline font-semibold"
+                className="flex items-center gap-1 text-[11px] text-accent hover:underline font-medium"
               >
-                ⧉ Duplicate
+                <Copy className="w-3 h-3" />
+                Duplicate
               </button>
             </div>
             <input
@@ -915,14 +1028,14 @@ export default function MapBuilderPage() {
               value={mapName}
               onChange={(e) => setMapName(e.target.value)}
               placeholder="Map name..."
-              className="w-full bg-surface-2 text-white text-xs px-2.5 py-1.5 rounded-lg border border-gray-700 focus:outline-none focus:border-accent"
+              className="w-full bg-surface-2 text-ink text-xs px-2.5 py-1.5 rounded border border-subtle focus:outline-none focus:border-accent"
             />
             {savedMaps.length > 0 && (
               <div className="flex gap-1.5">
                 <select
                   value={selectedSavedId || ''}
                   onChange={(e) => handleLoadSavedMap(Number(e.target.value))}
-                  className="flex-1 bg-surface-2 text-white text-xs px-2 py-1.5 rounded-lg border border-gray-700"
+                  className="flex-1 bg-surface-2 text-ink text-xs px-2 py-1.5 rounded border border-subtle"
                 >
                   <option value="">-- Load saved map --</option>
                   {savedMaps.map((m) => (
@@ -934,81 +1047,15 @@ export default function MapBuilderPage() {
                 {selectedSavedId && (
                   <button
                     onClick={() => handleDeleteSavedMap(selectedSavedId)}
-                    className="px-2.5 py-1 bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-300 rounded text-xs"
+                    className="px-2.5 py-1 bg-danger/10 hover:bg-danger/20 border border-danger/40 text-danger rounded text-xs"
                     title="Delete saved map"
+                    aria-label="Delete saved map"
                   >
-                    🗑️
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
             )}
-          </div>
-        </div>
-
-        {/* Right Canvas & Live Validation */}
-        <div className="md:col-span-8 lg:col-span-9 flex flex-col gap-3">
-          {/* Stats & Validation Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-surface border border-surface-2 rounded-xl p-2.5 text-xs">
-            <div className="bg-surface-2/60 px-2.5 py-1.5 rounded-lg border border-gray-700/60">
-              <span className="text-[10px] text-gray-400 block">🤖 Bays (C)</span>
-              <span className="font-mono font-bold text-emerald-400">{stats.robots}</span>
-            </div>
-            <div className="bg-surface-2/60 px-2.5 py-1.5 rounded-lg border border-gray-700/60">
-              <span className="text-[10px] text-gray-400 block">📦 Pickups (P)</span>
-              <span className="font-mono font-bold text-orange-400">{stats.pickups}</span>
-            </div>
-            <div className="bg-surface-2/60 px-2.5 py-1.5 rounded-lg border border-gray-700/60">
-              <span className="text-[10px] text-gray-400 block">🏁 Dropoffs (D)</span>
-              <span className="font-mono font-bold text-indigo-400">{stats.dropoffs}</span>
-            </div>
-            <div className="bg-surface-2/60 px-2.5 py-1.5 rounded-lg border border-gray-700/60">
-              <span className="text-[10px] text-gray-400 block">🧱 Obstacles</span>
-              <span className="font-mono font-bold text-amber-400">{stats.obstacles}</span>
-            </div>
-            <div className="bg-surface-2/60 px-2.5 py-1.5 rounded-lg border border-gray-700/60">
-              <span className="text-[10px] text-gray-400 block">Hovered Cell</span>
-              <span className="font-mono text-gray-300">
-                {hovered ? `(${hovered.r}, ${hovered.c})` : '—'}
-              </span>
-            </div>
-          </div>
-
-          {/* BFS Reachability Validation Banner */}
-          <div
-            className={clsx(
-              'px-3.5 py-2 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2',
-              validation.valid
-                ? 'bg-emerald-950/35 border-emerald-700/60 text-emerald-300'
-                : 'bg-rose-950/40 border-rose-700/70 text-rose-300'
-            )}
-          >
-            {validation.valid ? (
-              <span className="font-semibold">
-                ✓ Map Validated: All {stats.pickups} pickups and {stats.dropoffs} dropoffs are reachable from robot bays.
-              </span>
-            ) : (
-              <span className="font-semibold">
-                ⚠ Validation: {validation.errors.join(' · ')}
-              </span>
-            )}
-            <span className="text-[11px] font-mono text-gray-400">
-              {width} × {height} cells ({(width * cellScaleM).toFixed(0)}m × {(height * cellScaleM).toFixed(0)}m)
-            </span>
-          </div>
-
-          {/* Canvas Viewport */}
-          <div className="bg-surface border border-surface-2 rounded-2xl overflow-hidden p-3 flex flex-col shadow-inner">
-            <div className="relative w-full h-[480px] sm:h-[520px] rounded-xl overflow-hidden border border-gray-800 bg-background">
-              <canvas
-                ref={canvasRef}
-                className="w-full h-full cursor-crosshair"
-                onMouseDown={handleMouseDown}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseUp}
-                onContextMenu={(e) => e.preventDefault()}
-              />
-            </div>
           </div>
         </div>
       </div>

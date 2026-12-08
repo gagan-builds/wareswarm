@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { Download, Printer } from 'lucide-react';
 import { api } from '../../lib/api';
 import type { SavedRun, SimState } from '../../lib/types';
 
@@ -81,110 +82,132 @@ export default function ReportsPage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
         <div>
-          <h1 className="text-3xl font-extrabold text-white">Automated Research Reports</h1>
-          <p className="text-xs text-gray-400 mt-1">
-            Statistical analysis across recorded runs (mean ± std dev) with PDF/Print, CSV, Excel, and JSON export.
+          <h1 className="text-2xl font-semibold text-ink tracking-tight">Experimental reports</h1>
+          <p className="text-sm text-muted mt-1">
+            Statistical summary across saved simulation runs with printable PDF, CSV, Excel, and JSON export.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2 text-xs">
-          <button type="button" onClick={() => window.print()} className="px-4 py-2 bg-accent hover:bg-blue-500 text-white font-bold rounded-lg">
-            🖨️ Print / Save PDF
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="px-3.5 py-1.5 bg-accent hover:opacity-90 text-white font-medium rounded inline-flex items-center gap-1.5"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print / PDF</span>
           </button>
-          <button type="button" onClick={exportCsv} className="px-3.5 py-2 bg-surface-2 hover:bg-gray-700 border border-gray-700 text-gray-200 font-semibold rounded-lg">
-            ↓ CSV
+          <button
+            type="button"
+            onClick={exportCsv}
+            className="px-3 py-1.5 bg-surface-2 hover:bg-gray-700 border border-subtle text-ink font-medium rounded inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>CSV</span>
           </button>
-          <button type="button" onClick={exportExcel} className="px-3.5 py-2 bg-surface-2 hover:bg-gray-700 border border-gray-700 text-gray-200 font-semibold rounded-lg">
-            ↓ Excel (.xls)
+          <button
+            type="button"
+            onClick={exportExcel}
+            className="px-3 py-1.5 bg-surface-2 hover:bg-gray-700 border border-subtle text-ink font-medium rounded inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Excel</span>
           </button>
-          <button type="button" onClick={exportJson} className="px-3.5 py-2 bg-surface-2 hover:bg-gray-700 border border-gray-700 text-gray-200 font-semibold rounded-lg">
-            ↓ JSON
+          <button
+            type="button"
+            onClick={exportJson}
+            className="px-3 py-1.5 bg-surface-2 hover:bg-gray-700 border border-subtle text-ink font-medium rounded inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>JSON</span>
           </button>
         </div>
       </div>
 
-      <div className="bg-surface border border-surface-2 rounded-2xl p-6 space-y-6">
-        <div className="border-b border-surface-2 pb-4">
-          <h2 className="text-xl font-extrabold text-white">WareSwarm Experimental Evaluation Report</h2>
-          <p className="text-xs text-gray-400 mt-1">
-            Methodology: Discrete-tick warehouse robotics simulation comparing uncoordinated single-agent navigation (NAIVE) against priority-ordered Space-Time (x, y, t) reservation & cycle deadlock recovery (SWARM).
+      <div className="bg-surface border border-subtle rounded p-6 space-y-6">
+        <div className="border-b border-subtle pb-4">
+          <h2 className="text-lg font-medium text-ink">WareSwarm quantitative evaluation report</h2>
+          <p className="text-xs text-muted mt-1 leading-relaxed">
+            Methodology: Discrete-tick simulation benchmark evaluating uncoordinated single-agent navigation (Naive) against Space-Time (x, y, t) reservation tables paired with cycle/push-back deadlock recovery (Swarm).
           </p>
         </div>
 
         {stats ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-            <div className="bg-surface-2/60 border border-gray-800 rounded-xl p-3.5">
-              <span className="text-gray-400 block">Recorded Experiments</span>
-              <span className="text-2xl font-extrabold text-white font-mono">{stats.totalRuns}</span>
-              <span className="text-[11px] text-gray-500 block mt-0.5">SWARM: {stats.swarmCount} · NAIVE: {stats.naiveCount}</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-subtle rounded divide-y sm:divide-y-0 sm:divide-x divide-subtle text-xs">
+            <div className="p-3.5">
+              <span className="text-muted block">Recorded experiments</span>
+              <span className="text-xl font-semibold text-ink font-mono mt-1 block">{stats.totalRuns}</span>
+              <span className="text-[11px] text-muted font-mono">Swarm: {stats.swarmCount} · Naive: {stats.naiveCount}</span>
             </div>
-            <div className="bg-surface-2/60 border border-gray-800 rounded-xl p-3.5">
-              <span className="text-gray-400 block">SWARM Collisions (Mean ± SD)</span>
-              <span className="text-2xl font-extrabold text-emerald-400 font-mono">
+            <div className="p-3.5">
+              <span className="text-muted block">Swarm collisions (Mean ± SD)</span>
+              <span className="text-xl font-semibold text-success font-mono mt-1 block">
                 {stats.swarmCollisions.mean} ± {stats.swarmCollisions.std}
               </span>
             </div>
-            <div className="bg-surface-2/60 border border-gray-800 rounded-xl p-3.5">
-              <span className="text-gray-400 block">NAIVE Collisions (Mean ± SD)</span>
-              <span className="text-2xl font-extrabold text-rose-400 font-mono">
+            <div className="p-3.5">
+              <span className="text-muted block">Naive collisions (Mean ± SD)</span>
+              <span className="text-xl font-semibold text-danger font-mono mt-1 block">
                 {stats.naiveCollisions.mean} ± {stats.naiveCollisions.std}
               </span>
             </div>
-            <div className="bg-surface-2/60 border border-gray-800 rounded-xl p-3.5">
-              <span className="text-gray-400 block">SWARM Throughput (Mean ± SD)</span>
-              <span className="text-2xl font-extrabold text-sky-400 font-mono">
+            <div className="p-3.5">
+              <span className="text-muted block">Swarm throughput (Mean ± SD)</span>
+              <span className="text-xl font-semibold text-accent font-mono mt-1 block">
                 {stats.swarmThroughput.mean} ± {stats.swarmThroughput.std}
               </span>
             </div>
           </div>
         ) : (
-          <p className="text-xs text-gray-400">
-            No saved runs found yet. Run a simulation or NAIVE vs SWARM comparison to populate statistical summaries.
+          <p className="text-xs text-muted">
+            No saved runs available yet. Run or save benchmarks in the Simulator or Algorithm Lab to populate statistics.
           </p>
         )}
 
         {liveState && (
-          <div className="bg-surface-2/40 border border-gray-800 rounded-xl p-4 text-xs space-y-1">
-            <div className="font-bold text-white mb-1">Active Simulator Snapshot (Tick {liveState.tick})</div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-gray-300">
-              <span>Mode: {liveState.coordination.toUpperCase()}</span>
+          <div className="border border-subtle rounded p-3.5 bg-surface-2/40 text-xs">
+            <div className="font-medium text-ink mb-1.5">Active session telemetry (Tick {liveState.tick})</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-muted">
+              <span>Mode: {liveState.coordination}</span>
               <span>Planner: {liveState.config?.planner}</span>
-              <span>Completed: {liveState.metrics.tasks_completed}</span>
+              <span>Deliveries: {liveState.metrics.tasks_completed}</span>
               <span>Energy: {liveState.metrics.total_energy_wh ?? 0} Wh</span>
             </div>
           </div>
         )}
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto border border-subtle rounded">
           <table className="w-full text-xs">
             <thead>
-              <tr className="bg-surface-2 text-gray-400 text-left border-b border-surface-2">
-                <th className="py-2 px-3">Run</th>
-                <th className="py-2 px-3">Map</th>
-                <th className="py-2 px-3">Mode</th>
-                <th className="py-2 px-3">Planner</th>
-                <th className="py-2 px-3">Robots</th>
-                <th className="py-2 px-3">Seed</th>
-                <th className="py-2 px-3">Tasks</th>
-                <th className="py-2 px-3">Collisions</th>
-                <th className="py-2 px-3">Throughput</th>
+              <tr className="bg-surface-2 text-muted text-left border-b border-subtle">
+                <th className="py-2 px-3 font-medium">Run</th>
+                <th className="py-2 px-3 font-medium">Preset</th>
+                <th className="py-2 px-3 font-medium">Mode</th>
+                <th className="py-2 px-3 font-medium">Planner</th>
+                <th className="py-2 px-3 font-medium">Robots</th>
+                <th className="py-2 px-3 font-medium">Seed</th>
+                <th className="py-2 px-3 font-medium">Tasks</th>
+                <th className="py-2 px-3 font-medium">Collisions</th>
+                <th className="py-2 px-3 font-medium">Throughput</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-surface-2 font-mono">
+            <tbody className="divide-y divide-subtle font-mono">
               {runs.slice(0, 25).map((r) => (
-                <tr key={r.id}>
-                  <td className="py-2 px-3 text-white">#{r.id}</td>
-                  <td className="py-2 px-3 text-gray-300">{r.map_preset}</td>
-                  <td className="py-2 px-3 uppercase">{r.coordination}</td>
-                  <td className="py-2 px-3">{r.planner}</td>
-                  <td className="py-2 px-3">{r.num_robots}</td>
-                  <td className="py-2 px-3">{r.seed ?? '—'}</td>
-                  <td className="py-2 px-3 text-emerald-400">{r.metrics?.tasks_completed ?? 0}</td>
-                  <td className="py-2 px-3 text-rose-400">{r.metrics?.collision_count ?? 0}</td>
-                  <td className="py-2 px-3 text-sky-400">{r.metrics?.throughput ?? 0}</td>
+                <tr key={r.id} className="hover:bg-surface-2/40">
+                  <td className="py-2 px-3 text-ink">#{r.id}</td>
+                  <td className="py-2 px-3 text-muted">{r.map_preset}</td>
+                  <td className="py-2 px-3 text-ink">{r.coordination}</td>
+                  <td className="py-2 px-3 text-muted">{r.planner}</td>
+                  <td className="py-2 px-3 text-ink">{r.num_robots}</td>
+                  <td className="py-2 px-3 text-muted">{r.seed ?? '—'}</td>
+                  <td className="py-2 px-3 text-ink">{r.metrics?.tasks_completed ?? 0}</td>
+                  <td className={`py-2 px-3 ${(r.metrics?.collision_count ?? 0) > 0 ? 'text-danger' : 'text-success'}`}>
+                    {r.metrics?.collision_count ?? 0}
+                  </td>
+                  <td className="py-2 px-3 text-ink">{r.metrics?.throughput ?? 0}</td>
                 </tr>
               ))}
             </tbody>

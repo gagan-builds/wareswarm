@@ -15,9 +15,22 @@
 
 
 import { useState, useEffect } from 'react';
-
 import Link from 'next/link';
-
+import {
+  Battery,
+  Bot,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  Pause,
+  Play,
+  RotateCcw,
+  Shuffle,
+  StepForward,
+  User,
+  Wrench,
+} from 'lucide-react';
 import { api } from '../lib/api';
 
 import type { ManualPickDraft, SimState } from '../lib/types';
@@ -249,11 +262,11 @@ export default function ControlPanel({
         // Automatically enter 2-click grid selection mode (1. Pickup -> 2. Destination)
         setManualDraft?.({ pickup: null, dest: null, step: 'pickup' });
         setClickMode('assign_robot');
-        setAppliedNotice('👤 User Only: Click Pickup (P) then Destination (D) on the warehouse grid');
+        setAppliedNotice('User Only: Click Pickup (P) then Destination (D) on grid');
       } else {
         setManualDraft?.({ pickup: null, dest: null, step: 'pickup' });
         if (clickMode === 'assign_robot') setClickMode('none');
-        setAppliedNotice('⚡ Auto-Task Assignment Enabled');
+        setAppliedNotice('Auto-assignment enabled');
       }
       setTimeout(() => setAppliedNotice(null), 4000);
     } catch (e) {
@@ -492,145 +505,112 @@ export default function ControlPanel({
 
 
   return (
-
-    <div className="flex flex-col h-full bg-surface border border-surface-2 rounded-xl text-sm overflow-hidden select-none">
-
-      {/* Sticky Header with Playback Controls */}
-
-      <div className="p-3.5 border-b border-surface-2 bg-surface/95 backdrop-blur z-10">
-
-        <div className="flex items-center justify-between mb-2.5">
-
-          <h2 className="text-white font-bold text-sm tracking-wide">Fleet Controls</h2>
-
+    <div className="flex flex-col h-full bg-surface border border-subtle rounded text-sm overflow-hidden select-none">
+      {/* Header with Playback Controls */}
+      <div className="p-3 border-b border-subtle bg-surface z-10">
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-ink font-medium text-xs">Simulation controls</h2>
           <span
-
             className={clsx(
-
-              'text-[10px] uppercase font-bold px-2 py-0.5 rounded border',
-
+              'text-[11px] font-mono px-1.5 py-0.5 rounded-sm border',
               running
-
                 ? paused
-
-                  ? 'bg-amber-950/60 text-amber-400 border-amber-800'
-
-                  : 'bg-emerald-950/60 text-emerald-400 border-emerald-800 animate-pulse'
-
-                : 'bg-slate-800 text-slate-400 border-slate-700'
-
+                  ? 'bg-warning/10 text-warning border-warning/30'
+                  : 'bg-success/10 text-success border-success/30'
+                : 'bg-surface-2 text-muted border-subtle'
             )}
-
           >
-
             {running ? (paused ? 'Paused' : 'Running') : 'Stopped'}
-
           </span>
-
         </div>
-
-
 
         {/* Playback Buttons */}
         <div className="flex items-center gap-1.5">
           {!running ? (
             <button
               onClick={onStart}
-              title="Start Simulation [Space]"
-              className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+              title="Start simulation (Space)"
+              className="flex-1 px-2.5 py-1.5 rounded text-xs font-medium bg-accent hover:opacity-90 text-white transition-opacity duration-150 flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
-              ▶ Start <span className="text-[10px] opacity-80">[Space]</span>
+              <Play className="w-3.5 h-3.5" />
+              <span>Start</span>
             </button>
           ) : paused ? (
             <button
               onClick={onResume}
-              title="Resume Simulation [Space]"
-              className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+              title="Resume simulation (Space)"
+              className="flex-1 px-2.5 py-1.5 rounded text-xs font-medium bg-accent hover:opacity-90 text-white transition-opacity duration-150 flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
-              ▶ Resume <span className="text-[10px] opacity-80">[Space]</span>
+              <Play className="w-3.5 h-3.5" />
+              <span>Resume</span>
             </button>
           ) : (
             <button
               onClick={onPause}
-              title="Pause Simulation [Space]"
-              className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white shadow transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+              title="Pause simulation (Space)"
+              className="flex-1 px-2.5 py-1.5 rounded text-xs font-medium bg-warning hover:opacity-90 text-white transition-opacity duration-150 flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
-              ⏸ Pause <span className="text-[10px] opacity-80">[Space]</span>
+              <Pause className="w-3.5 h-3.5" />
+              <span>Pause</span>
             </button>
           )}
 
-          {/* Step Button: Enabled only when stopped or paused */}
           <button
             onClick={onStep}
             disabled={isRunningActive}
-            title={isRunningActive ? 'Pause first to step single ticks' : 'Step 1 Tick [N]'}
+            title={isRunningActive ? 'Pause first to step single ticks' : 'Step 1 tick (N)'}
             className={clsx(
-              'px-2 py-1.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1 whitespace-nowrap',
+              'px-2 py-1.5 rounded text-xs font-medium border transition-colors duration-150 flex items-center gap-1 whitespace-nowrap',
               isRunningActive
-                ? 'bg-surface-2/60 text-gray-400 border-gray-700 cursor-not-allowed opacity-60'
-                : 'bg-surface-2 hover:bg-gray-700 text-gray-200 border-gray-700'
+                ? 'bg-surface-2/60 text-muted border-subtle cursor-not-allowed opacity-60'
+                : 'bg-surface-2 hover:bg-gray-700 text-ink border-subtle'
             )}
           >
-            ⏭ Step <span className="text-[10px] opacity-75">[N]</span>
+            <StepForward className="w-3.5 h-3.5" />
+            <span>Step</span>
           </button>
 
-          {/* Stop / Reset Button */}
           <button
             onClick={() => handleApplyAndReset()}
-            title="Stop & Reset to Tick 0 [R]"
-            className="px-2 py-1.5 rounded-lg text-xs font-semibold bg-rose-950/70 hover:bg-rose-900 border border-rose-800 text-rose-200 transition-colors flex items-center gap-1 whitespace-nowrap"
+            title="Stop & Reset to Tick 0 (R)"
+            className="px-2 py-1.5 rounded text-xs font-medium bg-surface-2 hover:bg-danger/15 border border-subtle hover:border-danger/40 text-danger transition-colors duration-150 flex items-center gap-1 whitespace-nowrap"
           >
-            ⏹ Reset <span className="text-[10px] opacity-75">[R]</span>
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset</span>
           </button>
         </div>
-
       </div>
 
-
-
-      {/* Independently Scrollable Body for 1366x768 screens */}
-
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
-
-        {/* Accordion 1: Canvas Click Mode */}
-
-        <div className="bg-surface-2/40 border border-gray-700/50 rounded-xl overflow-hidden">
-
+      {/* Scrollable Body */}
+      <div className="flex-1 overflow-y-auto divide-y divide-subtle">
+        {/* Section 1: Canvas Click Mode */}
+        <div>
           <button
-
             type="button"
-
             onClick={() => toggleSection('clickMode')}
-
-            className="w-full px-3 py-2 text-left flex justify-between items-center text-xs font-semibold text-gray-300 hover:text-white bg-surface-2/60"
-
+            className="w-full px-3 py-2 text-left flex justify-between items-center text-xs font-medium text-ink hover:bg-surface-2/50 transition-colors duration-150"
           >
-
-            <span>INTERACTIVE CLICK MODE</span>
-
-            <span className="text-gray-500">{openSections.clickMode ? '▴' : '▾'}</span>
-
+            <span>Grid interaction tools</span>
+            {openSections.clickMode ? <ChevronUp className="w-3.5 h-3.5 text-muted" /> : <ChevronDown className="w-3.5 h-3.5 text-muted" />}
           </button>
 
           {openSections.clickMode && (
-
-            <div className="p-2.5">
-
+            <div className="px-3 pb-3 pt-1">
               {isRunningActive && (
-                <div className="mb-2 px-2 py-1.5 rounded bg-amber-950/50 border border-amber-700/60 text-amber-300 text-[10px] font-medium">
-                  ⏸ Grid editing is locked while running. Pause simulation to modify layout cells.
+                <div className="mb-2 px-2 py-1.5 rounded bg-warning/10 border border-warning/30 text-warning text-[11px]">
+                  Grid edits disabled while running. Pause to edit cells.
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-1">
                 {[
-                  { mode: 'none', label: '🔍 Inspect', edit: false },
-                  { mode: 'assign_robot', label: '🎯 Assign Route', edit: false },
-                  { mode: 'obstacle', label: '🧱 Obstacle', edit: true },
-                  { mode: 'robot', label: '🤖 Robot (C)', edit: true },
-                  { mode: 'task_pickup', label: '📦 Pickup (P)', edit: true },
-                  { mode: 'dropoff', label: '🏁 Dropoff (D)', edit: true },
-                  { mode: 'free', label: '🧹 Free / Erase', edit: true },
+                  { mode: 'none', label: 'Inspect unit', edit: false },
+                  { mode: 'assign_robot', label: 'Assign route', edit: false },
+                  { mode: 'obstacle', label: 'Wall / shelf', edit: true },
+                  { mode: 'robot', label: 'Charger (C)', edit: true },
+                  { mode: 'task_pickup', label: 'Pickup (P)', edit: true },
+                  { mode: 'dropoff', label: 'Dropoff (D)', edit: true },
+                  { mode: 'free', label: 'Erase cell', edit: true },
                 ].map(({ mode, label, edit }) => {
                   const disabled = edit && isRunningActive;
                   return (
@@ -641,12 +621,12 @@ export default function ControlPanel({
                       onClick={() => setClickMode(mode)}
                       title={disabled ? 'Pause simulation to edit grid cells' : label}
                       className={clsx(
-                        'px-2 py-1.5 rounded text-xs font-medium text-left transition-colors border whitespace-nowrap',
+                        'px-2 py-1 rounded text-xs font-medium text-left transition-colors duration-150 border whitespace-nowrap',
                         disabled
-                          ? 'bg-surface-2/40 border-gray-800 text-gray-500 cursor-not-allowed'
+                          ? 'bg-surface-2/40 border-subtle text-muted cursor-not-allowed opacity-60'
                           : clickMode === mode
-                            ? 'bg-accent border-blue-400 text-white font-bold shadow'
-                            : 'bg-surface-2 border-gray-700/70 text-gray-300 hover:bg-gray-700'
+                            ? 'bg-accent border-accent text-white'
+                            : 'bg-surface-2 border-subtle text-muted hover:text-ink'
                       )}
                     >
                       {label}
@@ -655,87 +635,49 @@ export default function ControlPanel({
                 })}
               </div>
 
-              {/* Guidance for active mode */}
-              <div className="mt-2 p-1.5 rounded bg-surface border border-gray-700/60 text-[11px] text-gray-300">
-                {clickMode === 'task_pickup' && (
-                  <span className="text-amber-400 font-medium">
-                    📦 <strong>Pickup Mode</strong>: Click grid cells to place Pickup (P) points.
-                  </span>
-                )}
-                {clickMode === 'dropoff' && (
-                  <span className="text-emerald-400 font-medium">
-                    🏁 <strong>Dropoff Mode</strong>: Click grid cells to place Dropoff (D) points.
-                  </span>
-                )}
-                {clickMode === 'obstacle' && (
-                  <span className="text-gray-300 font-medium">
-                    🧱 <strong>Obstacle Mode</strong>: Click cells to place/remove shelf walls.
-                  </span>
-                )}
-                {clickMode === 'robot' && (
-                  <span className="text-blue-400 font-medium">
-                    🤖 <strong>Robot Mode</strong>: Click cells to place a charging/spawn pad (C).
-                  </span>
-                )}
-                {clickMode === 'free' && (
-                  <span className="text-gray-300 font-medium">
-                    🧹 <strong>Free / Erase Mode</strong>: Click any cell to clear it to open floor.
-                  </span>
-                )}
-                {clickMode === 'assign_robot' && (
-                  <span className="text-sky-400 font-medium">
-                    🎯 <strong>Assign Route Mode</strong>: Click <strong>1. Pickup (P)</strong> then <strong>2. Destination (D)</strong> directly on the grid.
-                  </span>
-                )}
-                {clickMode === 'none' && (
-                  <span className="text-gray-400">
-                    Click any robot on the floor to inspect its live telemetry.
-                  </span>
-                )}
+              <div className="mt-2 p-2 rounded bg-surface-2/60 border border-subtle text-[11px] text-muted">
+                {clickMode === 'task_pickup' && 'Click grid cells to place Pickup (P) stations.'}
+                {clickMode === 'dropoff' && 'Click grid cells to place Dropoff (D) stations.'}
+                {clickMode === 'obstacle' && 'Click cells to add or remove shelf walls.'}
+                {clickMode === 'robot' && 'Click cells to add charging / spawn bays (C).'}
+                {clickMode === 'free' && 'Click cells to clear back to open aisle.'}
+                {clickMode === 'assign_robot' && 'Click 1. Pickup (P), then 2. Destination (D) on the grid.'}
+                {clickMode === 'none' && 'Click any robot on the floor to inspect live telemetry.'}
               </div>
-
-              {appliedNotice && (
-                <div className="mt-2 py-1 px-2 rounded bg-emerald-950/80 border border-emerald-600/70 text-emerald-300 text-[11px] font-semibold text-center flex items-center justify-center gap-1 shadow">
-                  <span>✓</span> {appliedNotice}
-                </div>
-              )}
-
             </div>
-
           )}
-
         </div>
 
 
 
-        {/* Accordion: User Robot Priority & Destination Assignment */}
-        <div className="bg-surface-2/40 border border-sky-500/40 rounded-xl overflow-hidden shadow-lg shadow-sky-950/20">
+        {/* Section 2: Robot Routing & Priority */}
+        <div>
           <button
             type="button"
             onClick={() => toggleSection('manualAssign')}
-            className="w-full px-3 py-2 text-left flex justify-between items-center text-xs font-semibold text-sky-300 hover:text-white bg-sky-950/40 border-b border-sky-500/20"
+            className="w-full px-3 py-2 text-left flex justify-between items-center text-xs font-medium text-ink hover:bg-surface-2/50 transition-colors duration-150"
           >
             <span className="flex items-center gap-1.5">
-              <span>🎯</span>
-              <span>ROBOT ROUTE & PRIORITY</span>
+              <Crosshair className="w-3.5 h-3.5 text-accent" />
+              <span>Task mode &amp; routing</span>
             </span>
-            <span className="text-sky-400">{openSections.manualAssign ? '▴' : '▾'}</span>
+            {openSections.manualAssign ? <ChevronUp className="w-3.5 h-3.5 text-muted" /> : <ChevronDown className="w-3.5 h-3.5 text-muted" />}
           </button>
 
           {(openSections.manualAssign ?? true) && (
-            <div className="p-3 space-y-3">
-              {/* Feature Toggle: User Manual Tasking vs Auto-Assign */}
-              <div className="bg-surface/90 border border-sky-500/30 rounded-lg p-2.5 space-y-2 shadow-sm">
+            <div className="px-3 pb-3 pt-1 space-y-3">
+              {/* Task Mode Toggle */}
+              <div className="bg-surface-2/50 border border-subtle rounded p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-white flex items-center gap-1">
-                    <span>⚡</span> Task Mode:
-                  </span>
-                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${
-                    state?.config?.auto_assign_tasks
-                      ? 'bg-emerald-950 text-emerald-300 border border-emerald-600/50'
-                      : 'bg-indigo-950 text-indigo-300 border border-indigo-600/50'
-                  }`}>
-                    {state?.config?.auto_assign_tasks ? 'AUTO-ASSIGN' : 'USER-ASSIGNED'}
+                  <span className="text-[11px] font-medium text-ink">Dispatch mode</span>
+                  <span
+                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded-sm border whitespace-nowrap ${
+                      state?.config?.auto_assign_tasks
+                        ? 'bg-success/10 text-success border-success/30'
+                        : 'bg-accent/10 text-accent border-accent/30'
+                    }`}
+                  >
+                    {state?.config?.auto_assign_tasks ? 'Auto' : 'User only'}
                   </span>
                 </div>
 
@@ -743,47 +685,50 @@ export default function ControlPanel({
                   <button
                     type="button"
                     onClick={() => handleToggleAutoAssign(false)}
-                    className={`py-1.5 px-2 rounded text-[11px] font-bold transition-all border flex items-center justify-center gap-1 ${
+                    className={`py-1.5 px-2 rounded text-[11px] font-medium transition-colors duration-150 border flex items-center justify-center gap-1.5 ${
                       !state?.config?.auto_assign_tasks
-                        ? 'bg-indigo-600 text-white border-indigo-300 shadow-md ring-1 ring-indigo-400'
-                        : 'bg-surface-2 border-gray-700 text-gray-400 hover:text-white'
+                        ? 'bg-accent text-white border-accent'
+                        : 'bg-surface border-subtle text-muted hover:text-ink'
                     }`}
                   >
-                    <span>👤 User Only</span>
+                    <User className="w-3.5 h-3.5" />
+                    <span>User Only</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleToggleAutoAssign(true)}
-                    className={`py-1.5 px-2 rounded text-[11px] font-bold transition-all border flex items-center justify-center gap-1 ${
+                    className={`py-1.5 px-2 rounded text-[11px] font-medium transition-colors duration-150 border flex items-center justify-center gap-1.5 ${
                       state?.config?.auto_assign_tasks
-                        ? 'bg-emerald-600 text-white border-emerald-300 shadow-md ring-1 ring-emerald-400'
-                        : 'bg-surface-2 border-gray-700 text-gray-400 hover:text-white'
+                        ? 'bg-success text-white border-success'
+                        : 'bg-surface border-subtle text-muted hover:text-ink'
                     }`}
                   >
-                    <span>🤖 Auto-Assign</span>
+                    <Bot className="w-3.5 h-3.5" />
+                    <span>Auto-Assign</span>
                   </button>
                 </div>
 
-                <p className="text-[10px] text-gray-400 leading-tight">
+                <p className="text-[11px] text-muted leading-snug">
                   {!state?.config?.auto_assign_tasks
-                    ? '🎯 Click 1 on grid: Pickup station (P) · Click 2 on grid: Destination (D).'
-                    : '⚡ Active: System autonomously generates random warehouse orders and assigns them to idle robots.'}
+                    ? 'Click 1 on grid: Pickup station (P) · Click 2: Destination (D).'
+                    : 'System generates orders automatically and dispatches idle robots.'}
                 </p>
 
                 {appliedNotice && (
-                  <div className="py-1 px-2 rounded bg-emerald-950/80 border border-emerald-600/70 text-emerald-300 text-[10px] font-semibold text-center">
-                    ✓ {appliedNotice}
+                  <div className="py-1 px-2 rounded bg-success/10 border border-success/30 text-success text-[11px] font-medium text-center flex items-center justify-center gap-1">
+                    <Check className="w-3 h-3 shrink-0" />
+                    <span>{appliedNotice}</span>
                   </div>
                 )}
               </div>
 
               {/* Robot Selector */}
               <div>
-                <label className="block text-[11px] font-semibold text-gray-300 mb-1">
-                  Select Robot to Assign:
+                <label className="block text-[11px] font-medium text-muted mb-1">
+                  Target robot
                 </label>
-                <div className="grid grid-cols-5 gap-1.5 max-h-28 overflow-y-auto p-1 bg-surface-2 rounded-lg border border-gray-700">
-                  {(state?.robots || []).map(r => {
+                <div className="grid grid-cols-5 gap-1 max-h-24 overflow-y-auto p-1 bg-surface-2 rounded border border-subtle">
+                  {(state?.robots || []).map((r) => {
                     const isSel = selectedRobotId === r.id;
                     const p = r.priority ?? 2;
                     return (
@@ -791,17 +736,19 @@ export default function ControlPanel({
                         key={r.id}
                         type="button"
                         onClick={() => setSelectedRobotId && setSelectedRobotId(r.id)}
-                        className={`py-1.5 px-1 rounded flex flex-col items-center justify-center text-xs font-bold transition-all border ${
+                        className={`py-1 px-1 rounded-sm flex flex-col items-center justify-center text-[11px] font-mono font-medium transition-colors duration-150 border ${
                           isSel
-                            ? 'bg-sky-600 text-white border-sky-300 shadow-md scale-105'
-                            : 'bg-surface border-gray-700 text-gray-300 hover:bg-gray-700'
+                            ? 'bg-accent text-white border-accent'
+                            : 'bg-surface border-subtle text-ink hover:bg-surface-2'
                         }`}
                         style={{ borderLeftColor: r.color, borderLeftWidth: '3px' }}
                       >
                         <span>R{r.id}</span>
-                        <span className={`text-[9px] font-mono px-1 rounded ${
-                          p === 4 ? 'bg-rose-950 text-rose-300' : p === 3 ? 'bg-amber-950 text-amber-300' : 'text-gray-400'
-                        }`}>
+                        <span
+                          className={`text-[9px] ${
+                            isSel ? 'text-white/80' : p === 4 ? 'text-danger' : p === 3 ? 'text-warning' : 'text-muted'
+                          }`}
+                        >
                           P{p}
                         </span>
                       </button>
@@ -812,53 +759,60 @@ export default function ControlPanel({
 
               {/* Selected Robot Controls */}
               {(() => {
-                const activeR = (state?.robots || []).find(r => r.id === selectedRobotId) || state?.robots?.[0];
+                const activeR = (state?.robots || []).find((r) => r.id === selectedRobotId) || state?.robots?.[0];
                 if (!activeR) {
                   return (
-                    <div className="text-center text-xs text-gray-500 py-2">
-                      Spawn robots first to customize priority and routing.
+                    <div className="text-center text-xs text-muted py-2">
+                      Spawn robots to configure priority and routing.
                     </div>
                   );
                 }
 
                 return (
-                  <div className="bg-surface/80 rounded-lg p-2.5 border border-gray-700/80 space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between pb-1.5 border-b border-gray-700/60">
+                  <div className="bg-surface-2/40 rounded p-2.5 border border-subtle space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between pb-1.5 border-b border-subtle">
                       <div className="flex items-center gap-2">
-                        <span
-                          className="w-3 h-3 rounded-full border border-white/60"
-                          style={{ backgroundColor: activeR.color }}
-                        />
-                        <span className="font-bold text-white">Robot #{activeR.id}</span>
-                        <span className="text-[10px] text-gray-400 uppercase font-mono px-1.5 py-0.5 rounded bg-surface-2">
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: activeR.color }} />
+                        <span className="font-medium text-ink">R{activeR.id}</span>
+                        <span className="text-[10px] text-muted font-mono px-1.5 py-0.5 rounded-sm bg-surface">
                           {activeR.state}
                         </span>
                       </div>
-                      <span className="text-gray-400 font-mono text-[11px]">
-                        Pos: ({activeR.row}, {activeR.col})
+                      <span className="text-muted font-mono text-[11px]">
+                        ({activeR.row}, {activeR.col})
                       </span>
                     </div>
 
-                    {/* Robot Priority Selector */}
+                    {/* Priority Selector */}
                     <div>
-                      <div className="flex justify-between items-center mb-1 text-[11px] font-medium text-gray-300">
-                        <span>Swarm Right-of-Way Priority:</span>
-                        <span className={`font-bold ${
-                          (activeR.priority ?? 2) === 4 ? 'text-rose-400' :
-                          (activeR.priority ?? 2) === 3 ? 'text-amber-400' :
-                          (activeR.priority ?? 2) === 1 ? 'text-gray-400' : 'text-sky-400'
-                        }`}>
-                          { (activeR.priority ?? 2) === 4 ? 'Critical (Highest)' :
-                            (activeR.priority ?? 2) === 3 ? 'High Priority' :
-                            (activeR.priority ?? 2) === 1 ? 'Low Priority' : 'Normal (Med)' }
+                      <div className="flex justify-between items-center mb-1 text-[11px]">
+                        <span className="text-muted">Right-of-way priority</span>
+                        <span
+                          className={`font-mono font-medium ${
+                            (activeR.priority ?? 2) === 4
+                              ? 'text-danger'
+                              : (activeR.priority ?? 2) === 3
+                                ? 'text-warning'
+                                : (activeR.priority ?? 2) === 1
+                                  ? 'text-muted'
+                                  : 'text-accent'
+                          }`}
+                        >
+                          {(activeR.priority ?? 2) === 4
+                            ? 'Critical'
+                            : (activeR.priority ?? 2) === 3
+                              ? 'High'
+                              : (activeR.priority ?? 2) === 1
+                                ? 'Low'
+                                : 'Normal'}
                         </span>
                       </div>
                       <div className="grid grid-cols-4 gap-1">
                         {[
-                          { level: 1, label: 'Low', col: 'hover:border-gray-500' },
-                          { level: 2, label: 'Med', col: 'hover:border-sky-500' },
-                          { level: 3, label: 'High', col: 'hover:border-amber-500' },
-                          { level: 4, label: 'Top', col: 'hover:border-rose-500' },
+                          { level: 1, label: 'Low' },
+                          { level: 2, label: 'Med' },
+                          { level: 3, label: 'High' },
+                          { level: 4, label: 'Top' },
                         ].map(({ level, label }) => {
                           const isCur = (activeR.priority ?? 2) === level;
                           return (
@@ -866,13 +820,16 @@ export default function ControlPanel({
                               key={level}
                               type="button"
                               onClick={() => onSetPriority && onSetPriority(activeR.id, level)}
-                              className={`py-1 text-[11px] font-bold rounded border transition-all ${
+                              className={`py-1 text-[11px] font-medium rounded-sm border transition-colors duration-150 ${
                                 isCur
-                                  ? level === 4 ? 'bg-rose-600 text-white border-rose-400 shadow' :
-                                    level === 3 ? 'bg-amber-600 text-white border-amber-400 shadow' :
-                                    level === 1 ? 'bg-gray-600 text-white border-gray-400 shadow' :
-                                    'bg-sky-600 text-white border-sky-400 shadow'
-                                  : 'bg-surface-2 border-gray-700 text-gray-400 hover:text-white'
+                                  ? level === 4
+                                    ? 'bg-danger text-white border-danger'
+                                    : level === 3
+                                      ? 'bg-warning text-white border-warning'
+                                      : level === 1
+                                        ? 'bg-muted text-white border-muted'
+                                        : 'bg-accent text-white border-accent'
+                                  : 'bg-surface border-subtle text-muted hover:text-ink'
                               }`}
                             >
                               {label}
@@ -880,15 +837,12 @@ export default function ControlPanel({
                           );
                         })}
                       </div>
-                      <div className="text-[10px] text-gray-400 mt-1 italic">
-                        Higher priority robots never yield in narrow aisles and reserve paths first.
-                      </div>
                     </div>
 
-                    {/* Manual Pickup -> Destination Controls */}
-                    <div className="pt-1.5 border-t border-gray-700/60 space-y-2">
+                    {/* 2-Click Pickup -> Destination Controls */}
+                    <div className="pt-2 border-t border-subtle space-y-2">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-medium text-gray-300 text-[11px]">Route on Grid (2-Click):</span>
+                        <span className="font-medium text-ink text-[11px]">Manual route (2-click)</span>
                         <button
                           type="button"
                           onClick={() => {
@@ -900,86 +854,84 @@ export default function ControlPanel({
                               setClickMode('assign_robot');
                             }
                           }}
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors whitespace-nowrap ${
+                          className={`px-2 py-0.5 rounded-sm text-[11px] font-medium border transition-colors duration-150 whitespace-nowrap ${
                             clickMode === 'assign_robot'
                               ? manualDraft?.step === 'dest'
-                                ? 'bg-emerald-600 text-white border-emerald-400 animate-pulse'
-                                : 'bg-amber-500 text-black border-amber-300 animate-pulse'
-                              : 'bg-surface-2 text-sky-300 border-sky-500/50 hover:bg-sky-950'
+                                ? 'bg-success text-white border-success'
+                                : 'bg-warning text-white border-warning'
+                              : 'bg-surface text-accent border-subtle hover:bg-surface-2'
                           }`}
                         >
                           {clickMode === 'assign_robot'
                             ? manualDraft?.step === 'dest'
-                              ? '2. Click Dest (D)'
-                              : '1. Click Pickup (P)'
-                            : '🖱️ Pick on Grid'}
+                              ? '2. Click dest'
+                              : '1. Click pickup'
+                            : 'Pick on grid'}
                         </button>
                       </div>
 
-                      {/* Step status indicator */}
                       {clickMode === 'assign_robot' && (
-                        <div className="grid grid-cols-2 gap-1 text-[10px]">
+                        <div className="grid grid-cols-2 gap-1 text-[10px] font-mono">
                           <button
                             type="button"
                             onClick={() => setManualDraft?.({ pickup: null, dest: null, step: 'pickup' })}
-                            className={`px-1.5 py-1 rounded border text-left font-semibold transition-colors ${
+                            className={`px-1.5 py-1 rounded-sm border text-left transition-colors duration-150 ${
                               manualDraft?.step !== 'dest'
-                                ? 'bg-amber-950/60 border-amber-500 text-amber-300'
-                                : 'bg-surface-2 border-gray-700 text-gray-300'
+                                ? 'bg-warning/15 border-warning text-warning'
+                                : 'bg-surface border-subtle text-ink'
                             }`}
                           >
-                            1. Pickup: {manualDraft?.pickup ? `(${manualDraft.pickup[0]}, ${manualDraft.pickup[1]})` : 'Click grid...'}
+                            1. P: {manualDraft?.pickup ? `(${manualDraft.pickup[0]},${manualDraft.pickup[1]})` : 'waiting'}
                           </button>
                           <div
-                            className={`px-1.5 py-1 rounded border text-left font-semibold ${
+                            className={`px-1.5 py-1 rounded-sm border text-left ${
                               manualDraft?.step === 'dest'
-                                ? 'bg-emerald-950/60 border-emerald-500 text-emerald-300'
-                                : 'bg-surface-2 border-gray-700 text-gray-400'
+                                ? 'bg-success/15 border-success text-success'
+                                : 'bg-surface border-subtle text-muted'
                             }`}
                           >
-                            2. Dest: {manualDraft?.dest ? `(${manualDraft.dest[0]}, ${manualDraft.dest[1]})` : 'Next click...'}
+                            2. D: {manualDraft?.dest ? `(${manualDraft.dest[0]},${manualDraft.dest[1]})` : 'next'}
                           </div>
                         </div>
                       )}
 
-                      {/* Manual Coordinates Inputs */}
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <span className="text-[10px] text-amber-400 block mb-0.5 font-medium">1. Pickup (R, C):</span>
+                          <span className="text-[10px] text-muted block mb-0.5">Pickup (r, c)</span>
                           <div className="flex gap-1">
                             <input
                               type="number"
                               placeholder="Row"
                               value={pickupRowInput}
                               onChange={(e) => setPickupRowInput(e.target.value)}
-                              className="w-full bg-surface-2 text-white text-xs rounded px-1.5 py-1 border border-gray-700 font-mono"
+                              className="w-full bg-surface text-ink text-xs rounded-sm px-1.5 py-1 border border-subtle font-mono"
                             />
                             <input
                               type="number"
                               placeholder="Col"
                               value={pickupColInput}
                               onChange={(e) => setPickupColInput(e.target.value)}
-                              className="w-full bg-surface-2 text-white text-xs rounded px-1.5 py-1 border border-gray-700 font-mono"
+                              className="w-full bg-surface text-ink text-xs rounded-sm px-1.5 py-1 border border-subtle font-mono"
                             />
                           </div>
                         </div>
 
                         <div>
-                          <span className="text-[10px] text-emerald-400 block mb-0.5 font-medium">2. Dest (R, C):</span>
+                          <span className="text-[10px] text-muted block mb-0.5">Destination (r, c)</span>
                           <div className="flex gap-1">
                             <input
                               type="number"
                               placeholder="Row"
                               value={destRowInput}
                               onChange={(e) => setDestRowInput(e.target.value)}
-                              className="w-full bg-surface-2 text-white text-xs rounded px-1.5 py-1 border border-gray-700 font-mono"
+                              className="w-full bg-surface text-ink text-xs rounded-sm px-1.5 py-1 border border-subtle font-mono"
                             />
                             <input
                               type="number"
                               placeholder="Col"
                               value={destColInput}
                               onChange={(e) => setDestColInput(e.target.value)}
-                              className="w-full bg-surface-2 text-white text-xs rounded px-1.5 py-1 border border-gray-700 font-mono"
+                              className="w-full bg-surface text-ink text-xs rounded-sm px-1.5 py-1 border border-subtle font-mono"
                             />
                           </div>
                         </div>
@@ -999,9 +951,9 @@ export default function ControlPanel({
                             });
                           }
                         }}
-                        className="w-full py-1.5 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow transition-colors flex items-center justify-center gap-1.5"
+                        className="w-full py-1.5 px-3 rounded bg-accent hover:opacity-90 text-white font-medium text-xs transition-opacity duration-150"
                       >
-                        <span>🚀</span> Dispatch R{activeR.id}: Pickup → Dest
+                        Dispatch R{activeR.id} route
                       </button>
                     </div>
                   </div>
@@ -1011,154 +963,85 @@ export default function ControlPanel({
           )}
         </div>
 
-        {/* Accordion 2: Fleet & Map Configuration */}
-
-        <div className="bg-surface-2/40 border border-gray-700/50 rounded-xl overflow-hidden">
-
+        {/* Section 3: Fleet & Map Config */}
+        <div>
           <button
-
             type="button"
-
             onClick={() => toggleSection('fleet')}
-
-            className="w-full px-3 py-2 text-left flex justify-between items-center text-xs font-semibold text-gray-300 hover:text-white bg-surface-2/60"
-
+            className="w-full px-3 py-2 text-left flex justify-between items-center text-xs font-medium text-ink hover:bg-surface-2/50 transition-colors duration-150"
           >
-
-            <span>FLEET & MAP CONFIG</span>
-
-            <span className="text-gray-500">{openSections.fleet ? '▴' : '▾'}</span>
-
+            <span>Fleet &amp; layout configuration</span>
+            {openSections.fleet ? <ChevronUp className="w-3.5 h-3.5 text-muted" /> : <ChevronDown className="w-3.5 h-3.5 text-muted" />}
           </button>
 
           {openSections.fleet && (
-
-            <div className="p-3">
-
+            <div className="px-3 pb-3 pt-1">
               {field(
-
-                'Map Preset',
-
+                'Map preset',
                 <div className="relative">
-
                   {select(
-
                     'map_preset',
-
                     [
-
-                      { label: '🏢 Warehouse (Parallel Aisles)', value: 'warehouse' },
-
-                      { label: '⚠️ Congested (Narrow Chokepoints)', value: 'congested' },
-
-                      { label: '⬜ Open Floor (Free Routing)', value: 'open_floor' },
-
-                      { label: '🎲 Random Obstacles', value: 'random' },
-
-                      ...customTemplates.map(t => ({
-
-                        label: `🎨 Template: ${t.name} (${t.robot_count || 5} AGVs)`,
-
+                      { label: 'Warehouse (Parallel Aisles)', value: 'warehouse' },
+                      { label: 'Congested (Narrow Chokepoints)', value: 'congested' },
+                      { label: 'Open Floor (Sparse Obstacles)', value: 'open_floor' },
+                      { label: 'Random Obstacles', value: 'random' },
+                      ...customTemplates.map((t) => ({
+                        label: `Template: ${t.name} (${t.robot_count || 5} AGVs)`,
                         value: `custom_${t.id}`,
-
                       })),
-
-                      ...(cfg.map_preset === 'custom' && !customTemplates.some(t => `custom_${t.id}` === cfg.map_preset)
-
-                        ? [{ label: `🎨 Custom: ${(state?.config as any)?.custom_map_name || 'Active Map'}`, value: 'custom' }]
-
+                      ...(cfg.map_preset === 'custom' && !customTemplates.some((t) => `custom_${t.id}` === cfg.map_preset)
+                        ? [{ label: `Custom: ${(state?.config as any)?.custom_map_name || 'Active Map'}`, value: 'custom' }]
                         : []),
-
                     ],
-
                     (val) => handlePresetChange(val),
-
                     (() => {
-
                       if (cfg.map_preset === 'custom' || cfg.map_preset.startsWith('custom_')) {
-
                         const activeName = (state?.config as any)?.custom_map_name;
-
                         if (activeName) {
-
-                          const matched = customTemplates.find(t => t.name === activeName);
-
+                          const matched = customTemplates.find((t) => t.name === activeName);
                           if (matched) return `custom_${matched.id}`;
-
                         }
-
                         return cfg.map_preset;
-
                       }
-
                       return cfg.map_preset;
-
                     })()
-
                   )}
-
                   {switchingPreset && (
-
-                    <span className="absolute right-7 top-2 text-[10px] text-accent animate-pulse font-semibold pointer-events-none">
-
+                    <span className="absolute right-7 top-2 text-[10px] text-accent font-medium pointer-events-none">
                       Applying...
-
                     </span>
-
                   )}
-
                 </div>
-
               )}
 
-
-
-              <div className="mt-1.5 mb-3">
-
+              <div className="mt-1 mb-3">
                 <Link
-
                   href="/builder"
-
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 bg-blue-950/60 hover:bg-blue-900 border border-blue-700/80 rounded-lg text-xs font-semibold text-blue-300 transition-colors shadow-sm"
-
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 bg-surface-2 hover:bg-gray-700 border border-subtle rounded text-xs font-medium text-ink transition-colors duration-150"
                 >
-
-                  🛠️ Map Builder (Custom Map)
-
+                  <Wrench className="w-3.5 h-3.5 text-muted" />
+                  <span>Open Map Designer</span>
                 </Link>
-
               </div>
 
-
-
               {field(
-
-                'Coordination Mode',
-
+                'Coordination mode',
                 select('coordination', [
-
-                  { label: 'SWARM (Decentralized + Priority)', value: 'swarm' },
-
-                  { label: 'NAIVE (Uncoordinated Baseline)', value: 'naive' },
-
+                  { label: 'Swarm (Decentralized + Priority)', value: 'swarm' },
+                  { label: 'Naive (Uncoordinated Baseline)', value: 'naive' },
                 ])
-
               )}
-
-
 
               {field(
-                `Robots Count (1-${maxRobots})`,
-                <div>
-                  {numInput('num_robots', 1, maxRobots)}
-                </div>
+                `Robots count (1-${maxRobots})`,
+                <div>{numInput('num_robots', 1, maxRobots)}</div>
               )}
 
-              {/* Speed Slider in Basic Settings */}
               <div className="mb-1">
-                <div className="flex justify-between text-[11px] font-medium text-gray-400 mb-1">
-                  <span>Simulation Speed</span>
-                  <span className="text-accent font-mono font-bold">{cfg.speed}x</span>
+                <div className="flex justify-between text-[11px] font-medium text-muted mb-1">
+                  <span>Simulation speed</span>
+                  <span className="text-accent font-mono">{cfg.speed}x</span>
                 </div>
                 <input
                   type="range"
@@ -1166,10 +1049,10 @@ export default function ControlPanel({
                   max="10"
                   step="0.25"
                   value={cfg.speed}
-                  onChange={e => setCfg(p => ({ ...p, speed: Number(e.target.value) }))}
+                  onChange={(e) => setCfg((p) => ({ ...p, speed: Number(e.target.value) }))}
                   className="w-full accent-accent cursor-pointer"
                 />
-                <div className="flex justify-between text-[9px] text-gray-500 font-mono">
+                <div className="flex justify-between text-[10px] text-muted font-mono">
                   <span>0.25x</span>
                   <span>1x</span>
                   <span>5x</span>
@@ -1180,30 +1063,30 @@ export default function ControlPanel({
           )}
         </div>
 
-        {/* Accordion 3: Advanced Planner & Dynamics Settings */}
-        <div className="bg-surface-2/40 border border-gray-700/50 rounded-xl overflow-hidden">
+        {/* Section 4: Planner & Dynamics */}
+        <div>
           <button
             type="button"
             onClick={() => toggleSection('advanced')}
-            className="w-full px-3 py-2 text-left flex justify-between items-center text-xs font-semibold text-gray-300 hover:text-white bg-surface-2/60"
+            className="w-full px-3 py-2 text-left flex justify-between items-center text-xs font-medium text-ink hover:bg-surface-2/50 transition-colors duration-150"
           >
-            <span>ADVANCED PLANNER & DYNAMICS</span>
-            <span className="text-gray-500">{openSections.advanced ? '▴' : '▾'}</span>
+            <span>Planner &amp; dynamics</span>
+            {openSections.advanced ? <ChevronUp className="w-3.5 h-3.5 text-muted" /> : <ChevronDown className="w-3.5 h-3.5 text-muted" />}
           </button>
 
           {openSections.advanced && (
-            <div className="p-3">
+            <div className="px-3 pb-3 pt-1">
               {field(
-                'Path Planning Algorithm',
+                'Path planner',
                 select('planner', [
                   { label: 'A* (Informed Heuristic)', value: 'astar' },
-                  { label: 'Dijkstra (Uniform Cost Search)', value: 'dijkstra' },
+                  { label: 'Dijkstra (Uniform Cost)', value: 'dijkstra' },
                   { label: 'Space-Time A* (3D MAPF)', value: 'space_time_astar' },
                 ])
               )}
 
               {field(
-                'A* Heuristic Metric',
+                'Heuristic',
                 select('heuristic', [
                   { label: 'Manhattan (4-Connected)', value: 'manhattan' },
                   { label: 'Euclidean', value: 'euclidean' },
@@ -1212,7 +1095,7 @@ export default function ControlPanel({
               )}
 
               {field(
-                'Grid Connectivity',
+                'Grid connectivity',
                 select('connectivity', [
                   { label: '4-Connected (N, S, E, W)', value: 4 },
                   { label: '8-Connected (+ Diagonals)', value: 8 },
@@ -1220,27 +1103,29 @@ export default function ControlPanel({
               )}
 
               {field(
-                'Task Allocation Strategy',
+                'Task allocation strategy',
                 select('allocation', [
                   { label: 'Greedy Nearest Robot', value: 'nearest' },
                   { label: 'First Come First Served (FCFS)', value: 'fcfs' },
                   { label: 'Round Robin (Balanced)', value: 'round_robin' },
-                  { label: 'Hungarian Global Optimal', value: 'hungarian' },
-                  { label: 'Order Priority-Based', value: 'priority' },
-                  { label: 'Battery-Aware Allocation', value: 'battery_aware' },
-                  { label: 'Congestion-Aware Allocation', value: 'congestion_aware' },
+                  { label: 'Hungarian Optimal', value: 'hungarian' },
+                  { label: 'Priority-Based', value: 'priority' },
+                  { label: 'Battery-Aware', value: 'battery_aware' },
+                  { label: 'Congestion-Aware', value: 'congestion_aware' },
                   { label: 'Cost-Optimized Multi-Objective', value: 'cost_optimized' },
                 ])
               )}
 
-              {/* Battery & Charging Settings */}
-              <div className="mt-2 pt-2 border-t border-gray-700/60 space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-gray-300 font-semibold">
-                  <span>🔋 Battery Simulation</span>
+              <div className="mt-2 pt-2 border-t border-subtle space-y-2">
+                <div className="flex items-center justify-between text-[11px] text-ink font-medium">
+                  <span className="flex items-center gap-1.5">
+                    <Battery className="w-3.5 h-3.5 text-muted" />
+                    <span>Battery model</span>
+                  </span>
                   <input
                     type="checkbox"
                     checked={Boolean(cfg.battery_enabled)}
-                    onChange={e => setCfg(p => ({ ...p, battery_enabled: e.target.checked }))}
+                    onChange={(e) => setCfg((p) => ({ ...p, battery_enabled: e.target.checked }))}
                     className="accent-accent"
                   />
                 </div>
@@ -1251,60 +1136,58 @@ export default function ControlPanel({
                 </div>
               </div>
 
-              {/* Seed with Randomize Button */}
               {field(
-                'Seed (Blank = Auto-generate)',
+                'Deterministic seed',
                 <div className="flex gap-1.5">
                   <input
                     type="text"
-                    placeholder="e.g. 42"
-                    className="flex-1 bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700 focus:outline-none focus:border-accent font-mono"
+                    placeholder="Auto"
+                    className="flex-1 bg-surface-2 text-ink text-xs rounded-sm px-2 py-1.5 border border-subtle focus:outline-none focus:border-accent font-mono"
                     value={cfg.seed}
-                    onChange={e => setCfg(p => ({ ...p, seed: e.target.value }))}
+                    onChange={(e) => setCfg((p) => ({ ...p, seed: e.target.value }))}
                   />
                   <button
                     type="button"
                     onClick={randomizeSeed}
-                    title="Generate new random seed"
-                    className="px-2.5 py-1.5 bg-surface-2 hover:bg-gray-700 text-xs rounded border border-gray-700 text-gray-300 font-bold"
+                    title="Generate random seed"
+                    className="px-2 py-1.5 bg-surface-2 hover:bg-gray-700 rounded-sm border border-subtle text-muted hover:text-ink transition-colors duration-150"
                   >
-                    🎲
+                    <Shuffle className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
 
-              {field(
-                'Task Generation Rate (prob/tick)',
-                numInput('task_rate', 0, 1, 0.05)
-              )}
+              {field('Order arrival rate (prob/tick)', numInput('task_rate', 0, 1, 0.05))}
 
               <div className="grid grid-cols-2 gap-2">
-                {field('Grid Width', numInput('grid_width', 5, 60))}
-                {field('Grid Height', numInput('grid_height', 5, 40))}
+                {field('Width', numInput('grid_width', 5, 60))}
+                {field('Height', numInput('grid_height', 5, 40))}
               </div>
             </div>
           )}
         </div>
+      </div>
 
-        {/* Single Unified Apply & Reset Bar */}
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          <button
-            type="button"
-            onClick={handleApplyOnly}
-            className="py-2 px-3 rounded-lg bg-accent hover:bg-blue-500 text-white text-xs font-bold shadow transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
-            title="Apply parameter and grid changes to simulation"
-          >
-            <span>✓</span> Apply Config
-          </button>
-          <button
-            type="button"
-            onClick={handleResetOnly}
-            className="py-2 px-3 rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-800 text-rose-200 text-xs font-bold shadow transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
-            title="Reset simulation to Tick 0 and respawn fleet"
-          >
-            <span>↺</span> Reset
-          </button>
-        </div>
+      {/* Footer Apply & Reset Bar */}
+      <div className="p-3 border-t border-subtle bg-surface grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={handleApplyOnly}
+          className="py-1.5 px-3 rounded bg-accent hover:opacity-90 text-white text-xs font-medium transition-opacity duration-150 flex items-center justify-center gap-1 whitespace-nowrap"
+          title="Apply parameters to active simulation"
+        >
+          <Check className="w-3.5 h-3.5" />
+          <span>Apply</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleResetOnly}
+          className="py-1.5 px-3 rounded bg-surface-2 hover:bg-danger/15 border border-subtle hover:border-danger/40 text-danger text-xs font-medium transition-colors duration-150 flex items-center justify-center gap-1 whitespace-nowrap"
+          title="Reset simulation to Tick 0"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Reset fleet</span>
+        </button>
       </div>
     </div>
   );

@@ -210,3 +210,55 @@ def test_manual_pickup_and_destination_workflow():
     assert picked_up is True
     assert robot.tasks_done >= 1
     assert (robot.row, robot.col) == (dr, dc)
+
+
+def test_explainable_decisions_debugger_and_scenarios():
+    from app.api.routes_sim import list_scenarios, load_scenario_endpoint
+    from app.core.simulator import simulator
+
+    listing = _run_coro(list_scenarios())
+    assert len(listing["scenarios"]) == 15
+
+    # Load narrow aisle / high-traffic scenario cleanly
+    res = _run_coro(load_scenario_endpoint("high_traffic_warehouse"))
+    assert res["status"] == "loaded"
+    for _ in range(15):
+        simulator._tick_once()
+
+    snap = simulator.get_state()
+    assert "charging" in snap["heatmaps"]
+    assert "debug_overlay" in snap
+    assert "reservations" in snap["debug_overlay"]
+    assert len(snap["robots"]) == 15
+    assert any("decision" in r and r["decision"]["summary"] for r in snap["robots"])
+    assert any(len(r.get("trail", [])) > 0 for r in snap["robots"])
+
+
+def test_batch_compare_statistical_ci95():
+    from app.api.routes_compare import BatchCompareRequest, compare_batch_seeds
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        res = _run_coro(
+            compare_batch_seeds(
+                BatchCompareRequest(
+                    map_preset="congested",
+                    num_robots=6,
+                    num_seeds=3,
+                    base_seed=42,
+                    max_ticks=40,
+                ),
+                db=db,
+            )
+        )
+    finally:
+        db.close()
+
+    for mode in ("naive", "swarm"):
+        dists = res["summary"][mode]["distributions"]
+        for metric_key in ("collisions", "throughput", "tasks_completed", "wait_ticks"):
+            stat = dists[metric_key]
+            assert {"mean", "median", "std", "min", "max", "ci95"} <= set(stat.keys())
+            assert stat["min"] <= stat["median"] <= stat["max"]
+            assert stat["ci95"] >= 0.0

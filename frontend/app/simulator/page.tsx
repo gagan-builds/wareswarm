@@ -7,16 +7,25 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { useSimWebSocket } from '../../lib/useSimWebSocket';
 import { api } from '../../lib/api';
 import WarehouseCanvas from '../../components/WarehouseCanvas';
-import Warehouse3D from '../../components/Warehouse3D';
+
+const Warehouse3D = dynamic(() => import('../../components/Warehouse3D'), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-full flex items-center justify-center text-xs text-gray-400 font-mono">
+      Initializing 60 FPS 3D Warehouse...
+    </div>
+  ),
+});
 import ControlPanel from '../../components/ControlPanel';
 import MetricsPanel from '../../components/MetricsPanel';
 import EventFeed from '../../components/EventFeed';
 import RobotInspector from '../../components/RobotInspector';
 import clsx from 'clsx';
-import type { ManualPickDraft, SimState } from '../../lib/types';
+import type { ManualPickDraft, ScenarioMeta, SimState } from '../../lib/types';
 
 const HEALTH_BADGE: Record<string, { dot: string; label: string; cls: string }> = {
   healthy: { dot: 'bg-emerald-500', label: 'Backend Healthy', cls: 'text-emerald-300 border-emerald-700/60 bg-emerald-950/40' },
@@ -51,8 +60,16 @@ export default function SimulatorPage() {
   });
   const [rightTab, setRightTab] = useState<'metrics' | 'inspector'>('metrics');
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
-  const [heatmapMode, setHeatmapMode] = useState<'none' | 'movement' | 'waiting' | 'deadlock' | 'energy'>('none');
+  const [heatmapMode, setHeatmapMode] = useState<'none' | 'movement' | 'waiting' | 'deadlock' | 'energy' | 'charging'>('none');
   const [heatmapOpacity, setHeatmapOpacity] = useState(0.6);
+  const [showDebugger, setShowDebugger] = useState(false);
+  const [showTrail, setShowTrail] = useState(true);
+
+  // 15-Scenario Library modal state
+  const [showScenarios, setShowScenarios] = useState(false);
+  const [scenarios, setScenarios] = useState<ScenarioMeta[]>([]);
+  const [activeScenario, setActiveScenario] = useState<ScenarioMeta | null>(null);
+  const [loadingScenarioId, setLoadingScenarioId] = useState<string | null>(null);
 
   // Canvas Zoom, Pan, Fullscreen
   const [zoom, setZoom] = useState(1);
@@ -77,7 +94,26 @@ export default function SimulatorPage() {
     if (typeof window !== 'undefined') {
       setCustomApiInput(localStorage.getItem('wareswarm_api_url') || '');
     }
+    api.getScenarios()
+      .then((res) => setScenarios(res.scenarios || []))
+      .catch(() => {});
   }, []);
+
+  const handleLoadScenario = async (scenarioId: string) => {
+    setLoadingScenarioId(scenarioId);
+    try {
+      const res: any = await api.loadScenario(scenarioId);
+      if (res?.scenario) setActiveScenario(res.scenario);
+      await refresh();
+      setShowScenarios(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load scenario';
+      setEditWarning(msg);
+      setTimeout(() => setEditWarning(null), 3500);
+    } finally {
+      setLoadingScenarioId(null);
+    }
+  };
 
   // Capture state snapshots for replay timeline
   useEffect(() => {
@@ -452,6 +488,16 @@ export default function SimulatorPage() {
 
           <button
             type="button"
+            onClick={() => setShowScenarios(true)}
+            title="Launch one of 15 built-in warehouse scenarios"
+            className="px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-gray-700 border border-gray-700 text-sky-300 font-semibold text-xs flex items-center gap-1 whitespace-nowrap"
+          >
+            <span>📚</span>
+            <span>Scenarios (15)</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowShortcuts(true)}
             title="Keyboard shortcuts (?)"
             className="px-2 py-1 rounded-lg bg-surface-2 hover:bg-gray-700 border border-gray-700 text-gray-300 font-bold"
@@ -575,6 +621,7 @@ export default function SimulatorPage() {
                     <option value="waiting">Heat: Waiting</option>
                     <option value="deadlock">Heat: Deadlocks</option>
                     <option value="energy">Heat: Energy</option>
+                    <option value="charging">Heat: Charging</option>
                   </select>
                   {heatmapMode !== 'none' && (
                     <input
@@ -588,6 +635,34 @@ export default function SimulatorPage() {
                       title="Heatmap Opacity"
                     />
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowTrail((t) => !t)}
+                    className={clsx(
+                      'px-2 py-0.5 rounded border font-semibold transition-colors',
+                      showTrail
+                        ? 'bg-emerald-600/90 text-white border-emerald-400'
+                        : 'bg-surface text-gray-300 border-gray-700 hover:bg-gray-700'
+                    )}
+                    title="Toggle completed robot path trail overlay"
+                  >
+                    👣 Trails
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowDebugger((d) => !d)}
+                    className={clsx(
+                      'px-2 py-0.5 rounded border font-semibold transition-colors',
+                      showDebugger
+                        ? 'bg-purple-600 text-white border-purple-400'
+                        : 'bg-surface text-gray-300 border-gray-700 hover:bg-gray-700'
+                    )}
+                    title="Visualize Space-Time reservations & wait-for conflict edges"
+                  >
+                    🔬 Debugger
+                  </button>
                 </>
               )}
             </div>
@@ -655,6 +730,50 @@ export default function SimulatorPage() {
               </div>
             )}
 
+            {activeScenario && (
+              <div className="px-3 py-1 bg-surface-2/90 border-b border-gray-700/70 flex flex-wrap items-center justify-between gap-2 text-[11px] z-10">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-1.5 py-0.5 rounded bg-sky-950 border border-sky-500/40 text-sky-300 font-bold text-[10px]">
+                    {activeScenario.title}
+                  </span>
+                  <span className="text-gray-300">{activeScenario.learning_objective}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveScenario(null)}
+                  className="text-gray-400 hover:text-white text-[10px] font-semibold"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {viewMode === '2d' && showDebugger && activeState?.debug_overlay && (
+              <div className="px-3 py-1 bg-purple-950/60 border-b border-purple-500/40 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono z-10">
+                <div className="flex flex-wrap items-center gap-3 text-gray-200">
+                  <span className="text-purple-300 font-bold">🔬 ALGORITHM DEBUGGER</span>
+                  <span>
+                    Space-Time Reservations (t..t+3):{' '}
+                    <strong className="text-cyan-300">{activeState.debug_overlay.reservations.length}</strong>
+                  </span>
+                  <span>
+                    Wait-For Edges:{' '}
+                    <strong className={activeState.debug_overlay.wait_edges.length > 0 ? 'text-rose-400' : 'text-emerald-400'}>
+                      {activeState.debug_overlay.wait_edges.length}
+                    </strong>
+                  </span>
+                  <span>
+                    Tick Expanded Nodes: <strong className="text-amber-300">{activeState.debug_overlay.expanded_nodes}</strong>
+                  </span>
+                </div>
+                {activeState.bottleneck_insights && activeState.bottleneck_insights.length > 0 && (
+                  <span className="text-amber-300">
+                    Hotspot: ({activeState.bottleneck_insights[0].row},{activeState.bottleneck_insights[0].col}) [{activeState.bottleneck_insights[0].wait_ticks}t wait]
+                  </span>
+                )}
+              </div>
+            )}
+
             {viewMode === '2d' && clickMode === 'assign_robot' && !isOfflineDemo && (
               <div className="px-3 py-1.5 bg-indigo-950/85 border-b border-indigo-500/40 flex flex-wrap items-center justify-between gap-2 text-[11px] z-10">
                 <div className="flex items-center gap-2">
@@ -699,6 +818,8 @@ export default function SimulatorPage() {
                 state={activeState}
                 selectedRobotId={selectedRobotId}
                 onSelectRobot={(id) => handleSelectRobotFromCanvas(id)}
+                isFullscreen={isFullscreen}
+                onToggleFullscreen={toggleFullscreen}
               />
             ) : (
               <WarehouseCanvas
@@ -715,6 +836,8 @@ export default function SimulatorPage() {
                 panMode={panMode}
                 heatmapMode={heatmapMode}
                 heatmapOpacity={heatmapOpacity}
+                showDebugger={showDebugger}
+                showTrail={showTrail}
               />
             )}
           </div>
@@ -876,6 +999,65 @@ export default function SimulatorPage() {
           </div>
         </div>
       </div>
+
+      {/* 15-Scenario Library Modal */}
+      {showScenarios && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowScenarios(false)}
+        >
+          <div
+            className="bg-surface border border-surface-2 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-surface-2 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-white">Simulation Scenario Library (15 Industrial Scenarios)</h3>
+                <p className="text-[11px] text-gray-400">
+                  1-click deterministic presets with tuned maps, fault injections, and learning objectives.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowScenarios(false)}
+                className="text-gray-400 hover:text-white text-sm px-2 py-1"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              {scenarios.map((sc) => (
+                <div
+                  key={sc.id}
+                  className="bg-surface-2/60 border border-gray-700/70 rounded-xl p-3 flex flex-col justify-between gap-2.5"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-white leading-tight">{sc.title}</span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface border border-gray-700 text-sky-300 shrink-0">
+                        {sc.difficulty}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-gray-400 font-mono">
+                      {sc.grid_width}×{sc.grid_height} · {sc.num_robots} AGVs · {sc.allocation}
+                    </div>
+                    <p className="text-[11px] text-gray-300 leading-snug">{sc.expected_behavior}</p>
+                    <p className="text-[10px] text-amber-300/90 leading-snug">Objective: {sc.learning_objective}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loadingScenarioId === sc.id}
+                    onClick={() => handleLoadScenario(sc.id)}
+                    className="w-full py-1.5 rounded-lg bg-accent hover:bg-blue-500 text-white font-bold text-[11px] transition-colors disabled:opacity-50"
+                  >
+                    {loadingScenarioId === sc.id ? 'Loading...' : '▶ Load Scenario'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Keyboard Shortcuts Modal */}
       {showShortcuts && (

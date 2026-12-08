@@ -374,8 +374,26 @@ async def compare_batch_seeds(
         })
 
     def _agg(mode: str) -> dict:
+        import math
+        import statistics
         items = [r[mode] for r in runs_out]
         n = len(items)
+
+        def stats(k: str) -> dict:
+            vals = [float(x.get(k, 0) or 0) for x in items]
+            mean_v = round(sum(vals) / n, 2)
+            med_v = round(float(statistics.median(vals)), 2)
+            std_v = round(float(statistics.pstdev(vals)), 2) if n > 1 else 0.0
+            ci95_v = round(1.96 * std_v / math.sqrt(n), 2) if n > 1 else 0.0
+            return {
+                "mean": mean_v,
+                "median": med_v,
+                "std": std_v,
+                "min": round(min(vals), 2),
+                "max": round(max(vals), 2),
+                "ci95": ci95_v,
+            }
+
         avg = lambda k: round(sum(float(x.get(k, 0) or 0) for x in items) / n, 2)
         return {
             "avg_collisions": avg("collision_count"),
@@ -388,6 +406,12 @@ async def compare_batch_seeds(
             "avg_distance": avg("total_distance"),
             "avg_planning_time_ms": avg("avg_planning_time_ms"),
             "avg_replan_count": avg("replan_count"),
+            "distributions": {
+                "collisions": stats("collision_count"),
+                "throughput": stats("throughput"),
+                "tasks_completed": stats("tasks_completed"),
+                "wait_ticks": stats("total_wait_ticks"),
+            },
         }
 
     return {

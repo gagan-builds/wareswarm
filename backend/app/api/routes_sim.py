@@ -536,3 +536,82 @@ async def live_metrics():
 
     return state.get("metrics", {})
 
+
+@router.get("/scenarios")
+async def list_scenarios():
+    """Return all 15 built-in industrial and research simulation scenarios."""
+    from app.core.scenarios import SCENARIOS
+    return {"scenarios": SCENARIOS}
+
+
+@router.post("/scenarios/{scenario_id}/load")
+async def load_scenario_endpoint(scenario_id: str):
+    """Apply one of the 15 curated simulation scenarios cleanly and reset the world."""
+    from app.core.scenarios import get_scenario_by_id
+    from app.core.simulator import SimConfig
+    from app.core.grid import CellType
+    import random
+
+    sc = get_scenario_by_id(scenario_id)
+    if not sc:
+        raise HTTPException(404, f"Unknown scenario '{scenario_id}'")
+
+    cfg = SimConfig(
+        num_robots=int(sc.get("num_robots", 5)),
+        planner=sc.get("planner", "astar"),
+        heuristic="manhattan",
+        connectivity=4,
+        coordination=sc.get("coordination", "swarm"),
+        allocation=sc.get("allocation", "nearest"),
+        task_rate=float(sc.get("task_rate", 0.45)),
+        auto_assign_tasks=bool(sc.get("auto_assign_tasks", True)),
+        seed=sc.get("seed", 42),
+        speed=1.0,
+        map_preset=sc.get("map_preset", "warehouse"),
+        grid_width=int(sc.get("grid_width", 30)),
+        grid_height=int(sc.get("grid_height", 20)),
+        battery_enabled=bool(sc.get("battery_enabled", True)),
+        battery_capacity_wh=float(sc.get("battery_capacity_wh", 100.0)),
+        low_battery_threshold=float(sc.get("low_battery_threshold", 20.0)),
+        charging_speed_pct=float(sc.get("charging_speed_pct", 8.0)),
+    )
+    simulator.configure(cfg)
+    simulator.reset(preserve_grid=False)
+
+    # Seed initial order backlog when scenario requires peak rush
+    initial_orders = int(sc.get("initial_orders", 0))
+    if initial_orders > 0:
+        storage = simulator.grid.find_cells(CellType.STORAGE)
+        dropoffs = simulator.grid.find_cells(CellType.DROPOFF)
+        rng = random.Random(sc.get("seed", 42))
+        if storage and dropoffs:
+            for _ in range(initial_orders):
+                pr, pc = rng.choice(storage)
+                dr, dc = rng.choice(dropoffs)
+                simulator.task_queue.create_task(pr, pc, dr, dc, 0)
+
+    # Optional initial disruption (breakdown / charger failure / aisle blockage)
+    disruption = sc.get("initial_disruption")
+    if disruption == "robot_breakdown" and simulator.robots:
+        target = simulator.robots[0]
+        target.failed = True
+        target.set_decision("failed", "Hardware fault — immobilized", reason=f"Scenario {sc['id']} fault")
+    elif disruption == "charger_failure":
+        chargers = simulator.grid.find_cells(CellType.CHARGING)
+        if chargers:
+            simulator.disabled_chargers.add(chargers[0])
+    elif disruption == "aisle_blockage":
+        cx, cy = simulator.grid.height // 2, simulator.grid.width // 2
+        for dr, dc in [(0, 0), (0, 1)]:
+            rr, cc = cx + dr, cy + dc
+            if simulator.grid.in_bounds(rr, cc) and simulator.grid.cell_type(rr, cc) == CellType.FREE:
+                simulator.grid.set_cell(rr, cc, CellType.OBSTACLE)
+                simulator.temp_obstacles[(rr, cc)] = 150
+
+    await _notify()
+    return {
+        "status": "loaded",
+        "scenario": sc,
+        "state": simulator.get_state(),
+    }
+

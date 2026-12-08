@@ -253,6 +253,15 @@ export const api = {
       body: JSON.stringify({ enabled, task_rate: task_rate ?? (enabled ? 0.3 : 0.0) }),
     }),
 
+  /** HTTP GET /api/sim/scenarios */
+  getScenarios: () => request<{ scenarios: any[] }>('/api/sim/scenarios'),
+
+  /** HTTP POST /api/sim/scenarios/{id}/load */
+  loadScenario: (scenarioId: string) =>
+    request(`/api/sim/scenarios/${scenarioId}/load`, {
+      method: 'POST',
+    }),
+
   // ---- Map ----
 
   /**

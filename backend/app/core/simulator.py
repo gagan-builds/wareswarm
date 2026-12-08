@@ -123,6 +123,7 @@ class Simulator:
         self.wait_heat: list[list[float]] = []
         self.deadlock_heat: list[list[float]] = []
         self.energy_heat: list[list[float]] = []
+        self.charging_heat: list[list[float]] = []
         self.time_series: list[dict] = []
         # Failure / Stress simulation tracking
         self.disabled_chargers: set[tuple[int, int]] = set()
@@ -244,6 +245,7 @@ class Simulator:
         self.wait_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
         self.deadlock_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
         self.energy_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
+        self.charging_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
         self.time_series = []
         self.disabled_chargers.clear()
         self.disabled_dropoffs.clear()
@@ -388,6 +390,8 @@ class Simulator:
                 elif r.state == RobotState.WAITING:
                     self.wait_heat[r.row][r.col] += 1.0
                     self.energy_heat[r.row][r.col] += 0.05
+                elif r.state == RobotState.CHARGING and len(self.charging_heat) == self.grid.height:
+                    self.charging_heat[r.row][r.col] += 1.0
             for ev in tick_events:
                 if ev.get("type") in ("deadlock_detected", "deadlock_resolved"):
                     rid = ev.get("leader") or ev.get("robot_id")
@@ -635,6 +639,11 @@ class Simulator:
                     if res.success:
                         robot.set_path(res.path, pickup_goal)
                         robot.state = RobotState.MOVING_TO_PICKUP
+                robot.set_decision(
+                    "manual_route",
+                    f"User dispatch: Pickup ({p_row}, {p_col}) -> Dest ({dest_row}, {dest_col})",
+                    reason="Manually assigned two-leg route via User Only grid selection",
+                )
             else:
                 robot.carrying_task = True
                 task.status = TaskStatus.IN_FLIGHT
@@ -647,6 +656,11 @@ class Simulator:
                     if res.success:
                         robot.set_path(res.path, goal)
                         robot.state = RobotState.MOVING_TO_DROPOFF
+                robot.set_decision(
+                    "manual_route",
+                    f"User dispatch direct to Dest ({dest_row}, {dest_col})",
+                    reason="Manually assigned direct destination route",
+                )
 
             self.events_log.append({
                 "type": "user_assigned_route",
@@ -779,6 +793,34 @@ class Simulator:
         metrics = self.metrics.snapshot(
             self.tick, self.robots, len(pending), len(in_flight)
         )
+        reservations_preview: list[dict] = []
+        wait_edges: list[dict] = []
+        expanded_nodes = 0
+        if self.coordinator:
+            expanded_nodes = self.coordinator.tick_expanded_nodes
+            wait_edges = list(self.coordinator.last_wait_for_edges)
+            max_t = self.tick + 3
+            for (rr, cc, rt), rid in self.coordinator.reservation.vertex.items():
+                if self.tick <= rt <= max_t:
+                    reservations_preview.append({
+                        "row": rr,
+                        "col": cc,
+                        "t_offset": rt - self.tick,
+                        "robot_id": rid,
+                    })
+                    if len(reservations_preview) >= 200:
+                        break
+
+        # Compute data-driven bottleneck hotspots from wait_heat
+        hotspots: list[dict] = []
+        for hr in range(len(self.wait_heat)):
+            for hc in range(len(self.wait_heat[hr])):
+                wv = self.wait_heat[hr][hc]
+                if wv >= 3.0:
+                    hotspots.append({"row": hr, "col": hc, "wait_ticks": int(wv)})
+        hotspots.sort(key=lambda x: x["wait_ticks"], reverse=True)
+        hotspots = hotspots[:5]
+
         return {
             "tick": self.tick,
             "running": self.running,
@@ -819,7 +861,14 @@ class Simulator:
                 "waiting": self.wait_heat,
                 "deadlock": self.deadlock_heat,
                 "energy": self.energy_heat,
+                "charging": self.charging_heat,
             },
+            "debug_overlay": {
+                "reservations": reservations_preview,
+                "wait_edges": wait_edges,
+                "expanded_nodes": expanded_nodes,
+            },
+            "bottleneck_insights": hotspots,
             "time_series": self.time_series[-60:],
             "grid": {
                 "width": self.grid.width,

@@ -100,6 +100,8 @@ class SwarmCoordinator:
         self.charging_speed_pct = charging_speed_pct
         self.disabled_chargers: set[tuple[int, int]] = disabled_chargers if disabled_chargers is not None else set()
         self.events: list[dict] = []
+        self.last_wait_for_edges: list[dict] = []
+        self.tick_expanded_nodes: int = 0
 
     # ------------------------------------------------------------------
     # Public entry point
@@ -112,6 +114,8 @@ class SwarmCoordinator:
         Returns the list of events generated this tick.
         """
         self.events = []
+        self.tick_expanded_nodes = 0
+        self.last_wait_for_edges = []
 
         # 0. Battery, failure, & charging management
         self._manage_batteries_and_charging(current_tick)
@@ -127,10 +131,21 @@ class SwarmCoordinator:
         self._rebuild_reservations(current_tick)
 
         # 4. Deadlock detection and resolution
+        from app.swarm.deadlock import build_wait_for_graph
+        wf = build_wait_for_graph(self.robots)
+        self.last_wait_for_edges = [{"waiter": w, "blocker": b} for w, b in wf.items()]
         dl_events = detect_and_resolve_deadlocks(self.robots, self.grid, current_tick)
         for ev in dl_events:
             self.metrics.record_deadlock_detected()
             self.metrics.record_deadlock_resolved()
+            yielder = next((r for r in self.robots if r.robot_id == ev.get("yielder")), None)
+            if yielder:
+                yielder.set_decision(
+                    "deadlock_recovery",
+                    f"Resolving deadlock cycle — yielding to R{ev.get('leader', '?')}",
+                    reason=f"Cycle {ev.get('cycle')} detected on wait-for graph; pulling aside",
+                    conflicting_robot_id=ev.get("leader"),
+                )
         self.events.extend(dl_events)
 
         # 5. Move robots in priority order
@@ -163,6 +178,7 @@ class SwarmCoordinator:
             if robot.failed:
                 robot.state = RobotState.BLOCKED
                 robot.path = []
+                robot.set_decision("failed", "Hardware fault — immobilized", reason="Simulated breakdown active")
                 continue
 
             if robot.battery_pct <= 0.0:
@@ -171,6 +187,7 @@ class SwarmCoordinator:
                     robot.state = RobotState.BLOCKED
                     robot.path = []
                     self._release_task_for_reassignment(robot)
+                    robot.set_decision("battery_depleted", "Battery depleted (0%)", reason="Task released to fleet")
                     self.events.append({
                         "type": "battery_depleted",
                         "tick": tick,
@@ -183,11 +200,18 @@ class SwarmCoordinator:
                 if (robot.row, robot.col) in self.disabled_chargers:
                     robot.state = RobotState.IDLE
                     robot.charging_target = None
+                    robot.set_decision("idle", "Charger offline — seeking alternative bay")
                 else:
                     robot.charge_tick(self.charging_speed_pct)
+                    robot.set_decision(
+                        "charging",
+                        f"Charging at ({robot.row}, {robot.col}) — {robot.battery_pct:.0f}%",
+                        reason=f"Recharging at +{self.charging_speed_pct:.0f}%/tick toward 95%",
+                    )
                     if robot.battery_pct >= 95.0:
                         robot.state = RobotState.IDLE
                         robot.charging_target = None
+                        robot.set_decision("idle", "Charge complete (>=95%) — ready for dispatch")
                         self.events.append({
                             "type": "charging_completed",
                             "tick": tick,
@@ -207,6 +231,7 @@ class SwarmCoordinator:
                     robot.path = []
                     robot.goal = None
                     robot.charging_target = (robot.row, robot.col)
+                    robot.set_decision("charging", f"Docked at charger ({robot.row}, {robot.col})")
                     self.events.append({
                         "type": "charging_started",
                         "tick": tick,
@@ -224,6 +249,11 @@ class SwarmCoordinator:
                     pad_load[best_pad] += 1
                     if self._plan_for_robot(robot, best_pad, tick):
                         robot.state = RobotState.MOVING_TO_DROPOFF
+                        robot.set_decision(
+                            "battery_charge",
+                            f"Routing to charger {best_pad} — battery {robot.battery_pct:.1f}%",
+                            reason=f"Below {self.low_battery_threshold:.0f}% threshold; selected least-loaded bay",
+                        )
 
     def _release_task_for_reassignment(self, robot: Robot) -> None:
         if not robot.task_id:
@@ -256,6 +286,12 @@ class SwarmCoordinator:
             task.assigned_tick = tick
             robot.assign_task(task.task_id, tick)
             robot.payload_weight_kg = getattr(task, "weight_kg", 2.0)
+            dist = abs(robot.row - task.pickup_row) + abs(robot.col - task.pickup_col)
+            robot.set_decision(
+                "task_assigned",
+                f"Assigned ORD-{task.task_id:03d} via {self.allocation} allocator",
+                reason=f"Pickup ({task.pickup_row}, {task.pickup_col}) at Manhattan distance {dist}, priority {robot.priority}",
+            )
             self.events.append({
                 "type": "task_assigned",
                 "tick": tick,
@@ -270,6 +306,7 @@ class SwarmCoordinator:
     def _plan_for_robot(self, robot: Robot, goal: tuple[int, int], tick: int) -> bool:
         """Plan a path for a robot.  Returns True on success."""
         result = self._run_planner(robot, goal)
+        self.tick_expanded_nodes += result.expanded_nodes
         self.metrics.record_plan(result.expanded_nodes, result.runtime_ms)
 
         if result.success and result.path:
@@ -416,6 +453,8 @@ class SwarmCoordinator:
 
             if vertex_conflict or edge_conflict:
                 conflict_type = "vertex" if vertex_conflict else "edge"
+                edge_holder = self.reservation.edge.get((next_r, next_c, robot.row, robot.col, tick))
+                actual_blocker = blocker_id if vertex_conflict else edge_holder
                 # Collision prevention: block the move
                 self.metrics.record_collision_prevented()
 
@@ -428,6 +467,7 @@ class SwarmCoordinator:
                         connectivity=self.connectivity,
                         penalised_cells={(next_r, next_c)},
                     )
+                    self.tick_expanded_nodes += detour.expanded_nodes
                     if detour.success and detour.path and detour.path[0] != (next_r, next_c):
                         detour_next = detour.path[0]
                         detour_edge = self.reservation.has_edge_conflict(
@@ -436,6 +476,18 @@ class SwarmCoordinator:
                         if detour_next not in occupied and not detour_edge:
                             robot.set_path(detour.path, robot.goal)
                             robot.waiting_ticks = 0
+                            robot.set_decision(
+                                "detour_replan",
+                                f"Replanned detour around ({next_r}, {next_c})",
+                                reason=(
+                                    f"Avoided {conflict_type} conflict"
+                                    + (f" with R{actual_blocker:02d}" if actual_blocker is not None else "")
+                                ),
+                                conflicting_robot_id=actual_blocker,
+                                reserved_cells=[[next_r, next_c]],
+                                alt_route_available=True,
+                                expected_wait_ticks=0,
+                            )
                             self.events.append({
                                 "type": "replan",
                                 "tick": tick,
@@ -460,6 +512,15 @@ class SwarmCoordinator:
                             robot.set_path(detour.path, robot.goal)
                             robot.waiting_ticks = 0
                             resolved_by_detour = True
+                            robot.set_decision(
+                                "detour_replan",
+                                f"Updated route around ({next_r}, {next_c}); waiting 1t to enter",
+                                reason=f"{conflict_type} conflict ahead; detour scheduled",
+                                conflicting_robot_id=actual_blocker,
+                                reserved_cells=[[next_r, next_c]],
+                                alt_route_available=True,
+                                expected_wait_ticks=1,
+                            )
                             self.events.append({
                                 "type": "replan",
                                 "tick": tick,
@@ -470,12 +531,28 @@ class SwarmCoordinator:
                 if not resolved_by_detour:
                     robot.state = RobotState.WAITING
                     robot.wait()
+                    blocker_txt = f"R{actual_blocker:02d}" if actual_blocker is not None else "higher-priority AGV"
+                    robot.set_decision(
+                        "conflict_wait",
+                        f"Waiting — cell ({next_r}, {next_c}) held/reserved by {blocker_txt}",
+                        reason=f"Priority P{robot.priority} yielded to prevent {conflict_type} collision",
+                        conflicting_robot_id=actual_blocker,
+                        reserved_cells=[[next_r, next_c]],
+                        alt_route_available=bool(robot.goal),
+                        expected_wait_ticks=max(1, 2 - robot.waiting_ticks),
+                    )
+                    if actual_blocker is not None:
+                        self.last_wait_for_edges.append({
+                            "waiter": robot.robot_id,
+                            "blocker": actual_blocker,
+                            "cell": [next_r, next_c],
+                        })
                     self.events.append({
                         "type": "conflict_resolved",
                         "tick": tick,
                         "robot_id": robot.robot_id,
                         "conflict": conflict_type,
-                        "blocker": blocker_id,
+                        "blocker": actual_blocker,
                     })
                 continue
 
@@ -491,6 +568,17 @@ class SwarmCoordinator:
                 robot.state = (
                     RobotState.CARRYING if robot.carrying_task
                     else (RobotState.MOVING_TO_DROPOFF if robot.carrying_task else RobotState.MOVING_TO_PICKUP)
+                )
+
+            if robot.path and robot.goal:
+                leg = "Dropoff" if robot.carrying_task else ("Charger" if robot.charging_target else "Pickup")
+                next_preview = [[r, c] for r, c in robot.path[:3]]
+                robot.set_decision(
+                    "transit",
+                    f"En route to {leg} {list(robot.goal)} (ETA {len(robot.path)}t)",
+                    reason=f"Following space-time reserved corridor via {self.planner}",
+                    reserved_cells=next_preview,
+                    alt_route_available=True,
                 )
 
             # Check arrival after move
@@ -543,6 +631,11 @@ class SwarmCoordinator:
             robot.task_id = None
             robot.goal = None
             robot.path = []
+            robot.set_decision(
+                "idle",
+                f"Completed ORD-{task.task_id:03d} in {ct} ticks — awaiting dispatch",
+                reason="Delivery confirmed at dropoff station",
+            )
             self.events.append({
                 "type": "task_completed",
                 "tick": tick,

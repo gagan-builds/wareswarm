@@ -30,6 +30,35 @@ export interface RobotMetrics {
   utilization_pct?: number;
 }
 
+export interface RobotDecision {
+  type: string;
+  summary: string;
+  reason?: string;
+  conflicting_robot_id?: number | null;
+  reserved_cells?: [number, number][];
+  alt_route_available?: boolean;
+  expected_wait_ticks?: number;
+}
+
+export interface ScenarioMeta {
+  id: string;
+  title: string;
+  category: string;
+  difficulty: string;
+  map_preset: string;
+  grid_width: number;
+  grid_height: number;
+  num_robots: number;
+  planner: string;
+  coordination: string;
+  allocation: string;
+  auto_assign_tasks: boolean;
+  task_rate: number;
+  seed: number;
+  expected_behavior: string;
+  learning_objective: string;
+}
+
 /** Complete runtime snapshot of a single robot transmitted over WebSocket or REST. */
 export interface RobotData {
   id: number;                          // Unique integer robot identifier (e.g. 0, 1, 2)
@@ -56,6 +85,8 @@ export interface RobotData {
   payload_weight_kg?: number;
   charging_target?: [number, number] | null;
   failed?: boolean;
+  trail?: [number, number][];
+  decision?: RobotDecision;
   metrics: RobotMetrics;               // Robot-level cumulative statistics
 }
 
@@ -162,7 +193,14 @@ export interface SimState {
     waiting: number[][];
     deadlock: number[][];
     energy: number[][];
+    charging?: number[][];
   };
+  debug_overlay?: {
+    reservations: Array<{ row: number; col: number; t_offset: number; robot_id: number }>;
+    wait_edges: Array<{ waiter: number; blocker: number; cell?: [number, number] }>;
+    expanded_nodes: number;
+  };
+  bottleneck_insights?: Array<{ row: number; col: number; wait_ticks: number }>;
   time_series?: Array<{
     tick: number;
     tasks_completed: number;

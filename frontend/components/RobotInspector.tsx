@@ -91,6 +91,8 @@ export default function RobotInspector({
     { label: 'Priority', value: prioText },
   ];
 
+  const dec = active.decision;
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -153,6 +155,48 @@ export default function RobotInspector({
           </div>
         </div>
       </div>
+
+      {/* Engine-Generated Explainable Decision System */}
+      {dec && (
+        <div className="p-2.5 rounded-lg bg-surface-2/60 border border-surface-2 space-y-1.5 text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-accent">
+              Decision Explanation
+            </span>
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface border border-surface-2 text-gray-300 uppercase">
+              {dec.type.replace(/_/g, ' ')}
+            </span>
+          </div>
+          <div className="font-semibold text-white leading-snug">{dec.summary}</div>
+          {dec.reason && <div className="text-[10px] text-gray-400 leading-snug">{dec.reason}</div>}
+          {(dec.conflicting_robot_id !== null && dec.conflicting_robot_id !== undefined) ||
+          (dec.reserved_cells && dec.reserved_cells.length > 0) ||
+          (dec.expected_wait_ticks ?? 0) > 0 ? (
+            <div className="pt-1 border-t border-surface-2 flex flex-wrap gap-1.5 text-[10px] font-mono">
+              {dec.conflicting_robot_id !== null && dec.conflicting_robot_id !== undefined && (
+                <span className="px-1.5 py-0.5 rounded bg-rose-950/60 border border-rose-500/40 text-rose-300">
+                  Blocker: R{String(dec.conflicting_robot_id).padStart(2, '0')}
+                </span>
+              )}
+              {dec.reserved_cells && dec.reserved_cells.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-sky-950/60 border border-sky-500/40 text-sky-300">
+                  Reserved: {dec.reserved_cells.slice(0, 2).map(([r, c]) => `(${r},${c})`).join(' ')}
+                </span>
+              )}
+              {(dec.expected_wait_ticks ?? 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/40 text-amber-300">
+                  Est Wait: {dec.expected_wait_ticks}t
+                </span>
+              )}
+              {dec.alt_route_available !== undefined && (
+                <span className="px-1.5 py-0.5 rounded bg-surface border border-surface-2 text-gray-300">
+                  Detour: {dec.alt_route_available ? 'Yes' : 'No'}
+                </span>
+              )}
+            </div>
+          ) : null}
+        </div>
+      )}
 
       {/* Telemetry Table */}
       <div className="divide-y divide-gray-800/80 border border-gray-800 rounded-lg bg-surface-2/30 text-xs">

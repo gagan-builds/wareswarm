@@ -106,6 +106,17 @@ class Robot:
     charging_target: tuple[int, int] | None = None
     battery_depleted: bool = False
     failed: bool = False
+    # Completed trail & Explainable Decision (Phase 9)
+    trail: list[tuple[int, int]] = field(default_factory=list)
+    decision: dict = field(default_factory=lambda: {
+        "type": "idle",
+        "summary": "Idle — awaiting assignment",
+        "reason": "No pending task or reservation active",
+        "conflicting_robot_id": None,
+        "reserved_cells": [],
+        "alt_route_available": False,
+        "expected_wait_ticks": 0,
+    })
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -136,11 +147,35 @@ class Robot:
         self.path = list(path)
         self.goal = goal
 
+    def set_decision(
+        self,
+        decision_type: str,
+        summary: str,
+        reason: str = "",
+        conflicting_robot_id: int | None = None,
+        reserved_cells: list[list[int]] | None = None,
+        alt_route_available: bool = False,
+        expected_wait_ticks: int = 0,
+    ) -> None:
+        """Record an engine-grounded explanation for the robot's current action."""
+        self.decision = {
+            "type": decision_type,
+            "summary": summary,
+            "reason": reason,
+            "conflicting_robot_id": conflicting_robot_id,
+            "reserved_cells": reserved_cells or [],
+            "alt_route_available": alt_route_available,
+            "expected_wait_ticks": expected_wait_ticks,
+        }
+
     def move_to_next(self) -> tuple[int, int]:
         """
         Advance one step along the path.  Returns the new (row, col).
         Caller is responsible for checking path is non-empty.
         """
+        self.trail.append((self.row, self.col))
+        if len(self.trail) > 24:
+            self.trail = self.trail[-24:]
         nr, nc = self.path.pop(0)
         import math
         dist = math.sqrt((nr - self.row) ** 2 + (nc - self.col) ** 2)
@@ -188,6 +223,8 @@ class Robot:
             "payload_weight_kg": self.payload_weight_kg,
             "charging_target": list(self.charging_target) if self.charging_target else None,
             "failed": self.failed,
+            "trail": [[r, c] for r, c in self.trail],
+            "decision": self.decision,
             "metrics": {
                 "total_distance": round(self.total_distance, 2),
                 "total_wait": self.total_wait,

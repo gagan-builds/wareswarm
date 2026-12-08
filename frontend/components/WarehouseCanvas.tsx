@@ -46,8 +46,10 @@ interface Props {
   onZoomChange?: (z: number) => void;
   onPanChange?: (p: { x: number; y: number }) => void;
   panMode?: boolean;
-  heatmapMode?: 'none' | 'movement' | 'waiting' | 'deadlock' | 'energy';
+  heatmapMode?: 'none' | 'movement' | 'waiting' | 'deadlock' | 'energy' | 'charging';
   heatmapOpacity?: number;
+  showDebugger?: boolean;
+  showTrail?: boolean;
 }
 
 /**
@@ -69,6 +71,8 @@ export default function WarehouseCanvas({
   panMode = false,
   heatmapMode = 'none',
   heatmapOpacity = 0.6,
+  showDebugger = false,
+  showTrail = true,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);
@@ -82,6 +86,8 @@ export default function WarehouseCanvas({
   const hoverCellRef = useRef<[number, number] | null>(null);
   const heatmapModeRef = useRef(heatmapMode);
   const heatmapOpacityRef = useRef(heatmapOpacity);
+  const showDebuggerRef = useRef(showDebugger);
+  const showTrailRef = useRef(showTrail);
   const draggingPanRef = useRef<{ startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
 
   // Keep refs fresh for the continuous animation loop
@@ -93,6 +99,8 @@ export default function WarehouseCanvas({
   manualDraftRef.current = manualDraft;
   heatmapModeRef.current = heatmapMode;
   heatmapOpacityRef.current = heatmapOpacity;
+  showDebuggerRef.current = showDebugger;
+  showTrailRef.current = showTrail;
 
   const getTransform = (canvas: HTMLCanvasElement, grid: SimState['grid']) => {
     const baseCell = Math.min(canvas.width / grid.width, canvas.height / grid.height);
@@ -195,8 +203,9 @@ export default function WarehouseCanvas({
 
     // 2.5 Optional Congestion Heatmap Overlay (Green -> Yellow -> Orange -> Red)
     const hMode = heatmapModeRef.current;
-    if (hMode !== 'none' && currentState.heatmaps?.[hMode]) {
-      const mat = currentState.heatmaps[hMode];
+    const heatMatrix = hMode !== 'none' ? currentState.heatmaps?.[hMode] : undefined;
+    if (heatMatrix) {
+      const mat = heatMatrix;
       let maxVal = 0;
       for (let r = 0; r < grid.height; r++) {
         for (let c = 0; c < grid.width; c++) {
@@ -219,6 +228,47 @@ export default function WarehouseCanvas({
             ctx.fillRect(offsetX + c * CELL + 1, offsetY + r * CELL + 1, CELL - 2, CELL - 2);
           }
         }
+      }
+    }
+
+    // 2.8 Optional Visual Algorithm Debugger (Space-Time Reservations)
+    if (showDebuggerRef.current && currentState.debug_overlay?.reservations) {
+      for (const res of currentState.debug_overlay.reservations) {
+        const rx = offsetX + res.col * CELL;
+        const ry = offsetY + res.row * CELL;
+        ctx.fillStyle = res.t_offset <= 1 ? 'rgba(6, 182, 212, 0.22)' : 'rgba(139, 92, 246, 0.14)';
+        ctx.fillRect(rx + 2, ry + 2, Math.max(1, CELL - 4), Math.max(1, CELL - 4));
+        ctx.strokeStyle = res.t_offset <= 1 ? 'rgba(6, 182, 212, 0.7)' : 'rgba(139, 92, 246, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(rx + 2, ry + 2, Math.max(1, CELL - 4), Math.max(1, CELL - 4));
+        if (CELL >= 16) {
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = 'bold 8px monospace';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText(`t+${res.t_offset}`, rx + 3, ry + 3);
+        }
+      }
+    }
+
+    // 2.9 Optional Completed Robot Trails
+    if (showTrailRef.current || showDebuggerRef.current) {
+      for (const robot of currentState.robots) {
+        if (!robot.trail || robot.trail.length < 2) continue;
+        ctx.beginPath();
+        ctx.strokeStyle = robot.color + '33';
+        ctx.lineWidth = Math.max(1.5, CELL * 0.1);
+        ctx.moveTo(
+          offsetX + robot.trail[0][1] * CELL + CELL / 2,
+          offsetY + robot.trail[0][0] * CELL + CELL / 2
+        );
+        for (let i = 1; i < robot.trail.length; i++) {
+          ctx.lineTo(
+            offsetX + robot.trail[i][1] * CELL + CELL / 2,
+            offsetY + robot.trail[i][0] * CELL + CELL / 2
+          );
+        }
+        ctx.stroke();
       }
     }
 
@@ -428,6 +478,35 @@ export default function WarehouseCanvas({
           batPct > 50 ? '#10b981' :
           batPct > 20 ? '#f59e0b' : '#ef4444';
         ctx.fillRect(bx, by, barW * (Math.min(100, Math.max(0, batPct)) / 100), barH);
+      }
+    }
+
+    // 4.5 Visual Algorithm Debugger: Wait-for Dependency Arrows
+    if (showDebuggerRef.current && currentState.debug_overlay?.wait_edges?.length) {
+      const robotMap = new Map(currentState.robots.map((r) => [r.id, r]));
+      for (const edge of currentState.debug_overlay.wait_edges) {
+        const w = robotMap.get(edge.waiter);
+        const b = robotMap.get(edge.blocker);
+        if (!w || !b) continue;
+        const wx = offsetX + w.col * CELL + CELL / 2;
+        const wy = offsetY + w.row * CELL + CELL / 2;
+        const bx = offsetX + b.col * CELL + CELL / 2;
+        const by = offsetY + b.row * CELL + CELL / 2;
+        ctx.beginPath();
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.moveTo(wx, wy);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+        const ang = Math.atan2(by - wy, bx - wx);
+        const head = Math.max(5, CELL * 0.25);
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx - head * Math.cos(ang - Math.PI / 6), by - head * Math.sin(ang - Math.PI / 6));
+        ctx.lineTo(bx - head * Math.cos(ang + Math.PI / 6), by - head * Math.sin(ang + Math.PI / 6));
+        ctx.closePath();
+        ctx.fillStyle = '#ef4444';
+        ctx.fill();
       }
     }
 

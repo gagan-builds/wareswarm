@@ -7,25 +7,11 @@
 
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import HomeDemoCanvas from '../components/HomeDemoCanvas';
-import { getApiUrl } from '../lib/api';
 
 export default function LandingPage() {
-  const [docsUrl, setDocsUrl] = useState('/simulator');
-
-  useEffect(() => {
-    const base = getApiUrl();
-    if (base && !base.includes('localhost')) {
-      setDocsUrl(`${base}/docs`);
-    } else if (typeof window !== 'undefined' && window.location.hostname === 'localhost') {
-      setDocsUrl(`${base}/docs`);
-    } else {
-      setDocsUrl('/compare');
-    }
-  }, []);
-
   return (
     <div className="min-h-screen bg-background text-white selection:bg-cyan-600 selection:text-white">
       {/* Subtle Ambient Hero Glow */}
@@ -41,25 +27,24 @@ export default function LandingPage() {
         </div>
 
         <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.12] mb-5 max-w-5xl">
-          WareSwarm —{' '}
-          <span className="text-accent">
-            Simulate, Coordinate and Optimize
-          </span>{' '}
-          Autonomous Warehouse Robot Fleets
+          Intelligent Warehouse Robotics{' '}
+          <span className="text-accent">Simulation &amp; Optimization</span>{' '}
+          Platform
         </h1>
 
         <p className="max-w-2xl text-sm sm:text-base text-gray-400 leading-relaxed mb-8">
-          Design custom warehouse layouts, run decentralized{' '}
-          <strong className="text-white">Space-Time A* (x, y, t)</strong> and{' '}
-          <strong className="text-white">Conflict-Based Search</strong>, and benchmark how priority reservations
-          eliminate gridlock and collisions in real time — no account required.
+          Simulate multi-agent AGV fleets, explain coordination decisions live, compare{' '}
+          <strong className="text-white">Space-Time A* (x, y, t)</strong>,{' '}
+          <strong className="text-white">Conflict-Based Search</strong>, and{' '}
+          <strong className="text-white">Hungarian / Genetic Optimizers</strong>, and benchmark how deadlock
+          recovery eliminates collisions in real time — no registration required.
         </p>
 
         {/* Product-First Action Buttons */}
         <div className="flex flex-wrap items-center justify-center gap-3 mb-10">
           <Link
             href="/simulator"
-            className="flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-accent hover:opacity-90 text-slate-950 font-extrabold text-sm shadow-xl transition-all transform hover:scale-[1.02] active:scale-[0.98]"
+            className="flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-accent hover:opacity-90 text-white font-extrabold text-sm shadow-xl transition-all transform hover:scale-[1.02] active:scale-[0.98]"
           >
             <span>🚀</span>
             <span>Launch Live Demo →</span>
@@ -69,16 +54,16 @@ export default function LandingPage() {
             href="/compare"
             className="flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-surface-2 hover:bg-gray-800 text-gray-200 border border-gray-700 font-semibold text-sm shadow transition-colors"
           >
-            <span>⚖️</span>
-            <span>Explore Algorithm Lab</span>
+            <span>🔬</span>
+            <span>Explore Research Lab</span>
           </Link>
 
           <Link
-            href="/builder"
+            href="/docs"
             className="flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-surface/80 hover:bg-surface-2 text-gray-300 hover:text-white border border-gray-800 text-sm font-semibold transition-colors"
           >
-            <span>🛠️</span>
-            <span>Design Map</span>
+            <span>📖</span>
+            <span>Algorithm Docs</span>
           </Link>
         </div>
 
@@ -238,9 +223,9 @@ export default function LandingPage() {
             <Link href="/compare" className="hover:text-white transition-colors">Algorithm Lab</Link>
             <Link href="/history" className="hover:text-white transition-colors">History</Link>
             <Link href="/dashboard" className="hover:text-white transition-colors">Dashboard</Link>
-            <a href={docsUrl} target="_blank" rel="noreferrer" className="hover:text-accent transition-colors font-mono">
-              API Docs
-            </a>
+            <Link href="/docs" className="hover:text-accent transition-colors font-mono">
+              Documentation
+            </Link>
           </div>
         </div>
       </footer>

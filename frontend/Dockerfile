@@ -10,8 +10,8 @@ FROM node:20-alpine AS base
 WORKDIR /app
 
 # Copy dependency manifests and install packages
-COPY package.json ./
-RUN npm install
+COPY package*.json ./
+RUN npm ci --legacy-peer-deps || npm install --legacy-peer-deps
 
 # Copy application source code
 COPY . .

@@ -942,10 +942,14 @@ export const api = {
       { method: 'POST', body: JSON.stringify(data) }
     ),
   askAssistant: (question: string) =>
-    request<{ question: string; answer: string; mode: string; evidence: any }>(
-      '/api/lab/assistant',
-      { method: 'POST', body: JSON.stringify({ question }) }
-    ),
+    request<{
+      question: string;
+      answer: string;
+      highlights?: string[];
+      recommendations?: Array<{ label: string; href: string }>;
+      mode: string;
+      evidence: any;
+    }>('/api/lab/assistant', { method: 'POST', body: JSON.stringify({ question }) }),
 };
 
 /** Authenticated user profile information returned by auth endpoints. */

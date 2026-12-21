@@ -322,3 +322,43 @@ def test_scaling_benchmark_and_share_and_demo():
     for phase in ("naive_collisions", "swarm_avoidance", "deadlock_recovery"):
         d = _run(start_demo_phase(DemoPhaseRequest(phase=phase, start_simulation=False)))
         assert d["phase"] == phase
+
+
+def test_ai_warehouse_assistant_grounded_insights():
+    from app.api.routes_lab import AssistantAskRequest, ask_ai_assistant
+    from app.db.session import SessionLocal, init_db
+    from app.core.simulator import simulator
+
+    init_db()
+    simulator.configure(SimConfig(
+        num_robots=4,
+        planner="astar",
+        coordination="swarm",
+        map_preset="warehouse",
+        auto_assign_tasks=True,
+        task_rate=0.5,
+        seed=42,
+        battery_safety_margin_pct=14.0,
+    ))
+    simulator.reset()
+    for _ in range(10):
+        simulator._tick_once()
+
+    db = SessionLocal()
+    try:
+        r_wait = _run(ask_ai_assistant(AssistantAskRequest(question="Why are robots waiting or blocked?"), db=db))
+        assert "tick" in r_wait["evidence"]
+        assert isinstance(r_wait["highlights"], list) and len(r_wait["highlights"]) >= 1
+        assert any(rec["href"] == "/simulator" for rec in r_wait["recommendations"])
+
+        r_sla = _run(ask_ai_assistant(AssistantAskRequest(question="Urgent vs normal order SLA performance"), db=db))
+        assert "Urgent On-Time" in r_sla["answer"]
+        assert "urgent_on_time_pct" in r_sla["evidence"]
+
+        r_bat = _run(ask_ai_assistant(AssistantAskRequest(question="Battery safety margin & energy report"), db=db))
+        assert "14.0%" in r_bat["answer"]
+
+        r_alg = _run(ask_ai_assistant(AssistantAskRequest(question="Which planner is performing best?"), db=db))
+        assert "BFS" not in r_alg["answer"] and "Weighted A*" not in r_alg["answer"] and "D* Lite" not in r_alg["answer"]
+    finally:
+        db.close()

@@ -529,23 +529,33 @@ async def ask_ai_assistant(req: AssistantAskRequest, db: Session = Depends(get_d
 
     st = simulator.get_state()
     m = st["metrics"]
+    cfg = st["config"]
     robots = st["robots"]
     runs = db.query(SimRun).order_by(SimRun.id.desc()).limit(10).all()
 
     # Summarize real observed telemetry
     least_eff = min(robots, key=lambda r: r["metrics"]["tasks_done"]) if robots else None
     most_wait = max(robots, key=lambda r: r["metrics"]["total_wait"]) if robots else None
-    low_bat = [r["name"] for r in robots if r["battery_pct"] <= st["config"]["low_battery_threshold"]]
+    low_bat = [r["name"] for r in robots if r.get("battery_pct", 100.0) <= cfg.get("low_battery_threshold", 20.0)]
+    waiting_robots = [r for r in robots if r.get("waiting_ticks", 0) > 0 or r.get("state") == "waiting"]
+    blocked_robots = [r for r in robots if r.get("flagged_blocked") or r.get("state") == "blocked"]
+    failed_robots = [r for r in robots if r.get("failed")]
 
-    # Find hottest congestion cell
-    wait_heat = st["heatmaps"]["waiting"]
-    max_wait_val = 0.0
-    max_wait_cell = None
-    for r_idx, row in enumerate(wait_heat):
-        for c_idx, val in enumerate(row):
-            if val > max_wait_val:
-                max_wait_val = val
-                max_wait_cell = (r_idx, c_idx)
+    # Use engine bottleneck_insights (combined waits + prevented conflicts), fallback to wait matrix
+    bottlenecks = st.get("bottleneck_insights") or []
+    if bottlenecks:
+        top_b = bottlenecks[0]
+        max_wait_cell = (top_b["row"], top_b["col"])
+        max_wait_val = float(top_b.get("total_congestion", top_b.get("wait_ticks", 0)))
+    else:
+        wait_heat = st["heatmaps"]["waiting"]
+        max_wait_val = 0.0
+        max_wait_cell = None
+        for r_idx, row in enumerate(wait_heat):
+            for c_idx, val in enumerate(row):
+                if val > max_wait_val:
+                    max_wait_val = val
+                    max_wait_cell = (r_idx, c_idx)
 
     # Compare recent saved SWARM vs NAIVE runs from DB
     swarm_runs = [r for r in runs if r.coordination == "swarm" and r.metrics]
@@ -555,75 +565,141 @@ async def ask_ai_assistant(req: AssistantAskRequest, db: Session = Depends(get_d
     evidence = {
         "tick": st["tick"],
         "coordination": st["coordination"],
-        "planner": st["config"]["planner"],
-        "allocation": st["config"]["allocation"],
+        "planner": cfg["planner"],
+        "allocation": cfg["allocation"],
         "tasks_completed": m["tasks_completed"],
+        "tasks_pending": m.get("tasks_pending", 0),
         "collision_count": m["collision_count"],
+        "collisions_prevented": m.get("collisions_prevented", 0),
         "deadlocks_detected": m["deadlocks_detected"],
         "deadlocks_resolved": m["deadlocks_resolved"],
         "total_wait_ticks": m["total_wait_ticks"],
-        "total_energy_wh": m["total_energy_wh"],
-        "avg_battery_pct": m["avg_battery_pct"],
+        "total_energy_wh": m.get("total_energy_wh", 0.0),
+        "avg_battery_pct": m.get("avg_battery_pct", 100.0),
+        "blocked_count": len(blocked_robots),
+        "failed_count": len(failed_robots),
+        "urgent_on_time_pct": m.get("urgent_on_time_pct", 100.0),
+        "urgent_avg_delay": m.get("urgent_avg_delay", 0.0),
+        "normal_on_time_pct": m.get("normal_on_time_pct", 100.0),
+        "normal_avg_delay": m.get("normal_avg_delay", 0.0),
         "hottest_congestion_cell": list(max_wait_cell) if max_wait_cell else None,
         "hottest_wait_score": round(max_wait_val, 1),
     }
 
     ql = q.lower()
-    bullets = []
+    bullets: list[str] = []
+    recommendations: list[dict[str, str]] = []
 
-    if "stuck" in ql or "deadlock" in ql or "collision" in ql:
+    if any(k in ql for k in ("wait", "why", "block", "obstacle", "disable", "fail", "stuck", "deadlock", "collision")):
         bullets.append(
-            f"Current run (tick {st['tick']}, mode={st['coordination'].upper()}) recorded "
-            f"{m['collision_count']} collisions, {m['deadlocks_detected']} deadlocks detected, "
-            f"and {m['deadlocks_resolved']} resolved."
+            f"At tick {st['tick']} ({st['coordination'].upper()} / {cfg['planner']}): "
+            f"{m['collision_count']} collisions, {m.get('collisions_prevented', 0)} conflicts prevented, "
+            f"{m['deadlocks_detected']} deadlocks detected ({m['deadlocks_resolved']} resolved), "
+            f"{len(blocked_robots)} blocked, {len(failed_robots)} disabled."
         )
+        for wr in (waiting_robots + blocked_robots)[:3]:
+            dec = wr.get("decision") or {}
+            reason_txt = wr.get("blocked_reason") or dec.get("summary") or "Awaiting corridor clearance"
+            replan_ms = wr.get("last_replan_ms", 0.0)
+            bullets.append(f"{wr['name']}: {reason_txt} (last replan {replan_ms:.2f} ms).")
+        if failed_robots:
+            bullets.append(
+                f"Disabled AGVs acting as static obstacles: {', '.join(fr['name'] for fr in failed_robots)}. "
+                "Healthy robots detour automatically and collect interrupted payloads."
+            )
         if st["coordination"] == "naive":
             bullets.append("Switch Coordination Mode to SWARM + Space-Time A* to enforce (x, y, t) vertex/edge reservations.")
         if max_wait_cell:
-            bullets.append(f"Highest wait congestion occurred at cell {max_wait_cell} ({round(max_wait_val, 1)} wait ticks) — widen aisles or use Congestion-Aware allocation.")
+            bullets.append(f"Peak congestion cell is {max_wait_cell} (score {round(max_wait_val, 1)}).")
+        recommendations.append({"label": "Inspect Robots in Simulator", "href": "/simulator"})
+        recommendations.append({"label": "Run Stress Lab", "href": "/stress-lab"})
 
-    elif "algorithm" in ql or "better" in ql or "planner" in ql:
-        bullets.append(f"Active planner is '{st['config']['planner']}' with mean planning time {m['avg_planning_time_ms']} ms and {m['avg_nodes_expanded']} nodes expanded/plan.")
+    elif any(k in ql for k in ("urgent", "priority", "sla", "deadline", "delay", "order")):
+        bullets.append(
+            f"Priority SLA metrics — Urgent On-Time: {m.get('urgent_on_time_pct', 100.0):.1f}% "
+            f"(avg delay {m.get('urgent_avg_delay', 0.0):.1f} ticks) · "
+            f"Normal On-Time: {m.get('normal_on_time_pct', 100.0):.1f}% "
+            f"(avg delay {m.get('normal_avg_delay', 0.0):.1f} ticks)."
+        )
+        bullets.append(
+            f"Queue state: {m['tasks_completed']} completed, {m.get('tasks_pending', 0)} pending, "
+            f"{m.get('tasks_in_flight', 0)} in flight using '{cfg['allocation']}' allocation."
+        )
+        if cfg["allocation"] not in ("priority", "cost_optimized"):
+            bullets.append("Switch Task Allocation to 'priority' or 'cost_optimized' to prioritize tight urgent deadlines without starving aged normal orders.")
+        recommendations.append({"label": "Manage Orders & SLA", "href": "/operations"})
+        recommendations.append({"label": "Open Simulator", "href": "/simulator"})
+
+    elif any(k in ql for k in ("algorithm", "better", "planner", "scaling", "compare")):
+        bullets.append(
+            f"Active planner is '{cfg['planner']}' (mean planning time {m['avg_planning_time_ms']} ms, "
+            f"{m['avg_nodes_expanded']} expanded nodes/plan)."
+        )
         if swarm_runs and naive_runs:
             avg_sw_col = round(sum(r.metrics.get("collision_count", 0) for r in swarm_runs) / len(swarm_runs), 2)
             avg_nv_col = round(sum(r.metrics.get("collision_count", 0) for r in naive_runs) / len(naive_runs), 2)
-            bullets.append(f"Across your saved DB runs: SWARM averaged {avg_sw_col} collisions vs NAIVE {avg_nv_col} collisions.")
-        bullets.append("Use the Algorithm Research Lab (/compare) to benchmark A*, Dijkstra, Space-Time A*, and CBS on identical seeds.")
+            bullets.append(f"Saved DB runs: SWARM averaged {avg_sw_col} collisions vs NAIVE {avg_nv_col} collisions.")
+        bullets.append("Benchmark A*, Dijkstra, Space-Time A*, CBS, CA*, WHCA*, and 1–30 robot scaling curves on identical seeds in Algorithm Lab.")
+        recommendations.append({"label": "Open Algorithm Lab", "href": "/compare"})
 
-    elif "congest" in ql or "throughput" in ql or "improve" in ql or "layout" in ql:
+    elif any(k in ql for k in ("congest", "throughput", "improve", "layout", "bottleneck", "heatmap")):
         bullets.append(
-            f"Measured throughput is {m['throughput']} tasks/100 ticks with {m['utilisation_moving']}% moving vs {m['utilisation_waiting']}% waiting."
+            f"Throughput is {m['throughput']} tasks/100t with {m['utilisation_moving']}% moving vs "
+            f"{m['utilisation_waiting']}% waiting and {m.get('collisions_prevented', 0)} prevented conflicts."
         )
-        if max_wait_cell:
-            bullets.append(f"Bottleneck detected near {max_wait_cell} ({round(max_wait_val, 1)} wait ticks). Run the Layout Optimizer (/optimizer) to relocate dropoffs/chargers closer to pickup centroids.")
-        if st["config"]["allocation"] == "nearest":
+        if bottlenecks:
+            top_list = ", ".join(
+                f"({b['row']},{b['col']}): {b.get('wait_ticks', 0)}w/{b.get('conflicts_prevented', 0)}c"
+                for b in bottlenecks[:5]
+            )
+            bullets.append(f"Top bottlenecks: {top_list}.")
+        elif max_wait_cell:
+            bullets.append(f"Hotspot detected near {max_wait_cell} ({round(max_wait_val, 1)} wait ticks).")
+        if cfg["allocation"] == "nearest":
             bullets.append("Switch Task Allocation from 'nearest' to 'congestion_aware' or 'cost_optimized' to reduce corridor pileups.")
+        recommendations.append({"label": "Run Layout Optimizer", "href": "/optimizer"})
+        recommendations.append({"label": "View Congestion Heatmap", "href": "/simulator"})
 
-    elif "optimal" in ql or "robot" in ql or "least efficient" in ql or "fleet" in ql:
+    elif any(k in ql for k in ("optimal", "robot", "least efficient", "fleet")):
         if least_eff:
             bullets.append(
                 f"Lowest-output robot right now is {least_eff['name']} ({least_eff['metrics']['tasks_done']} tasks, "
-                f"{least_eff['metrics']['utilization_pct']}% utilization, {least_eff['battery_pct']}% battery)."
+                f"{least_eff['metrics']['utilization_pct']}% utilization, {least_eff['battery_pct']}% battery, state={least_eff['state']})."
             )
+            dec = least_eff.get("decision") or {}
+            if dec.get("summary"):
+                bullets.append(f"Latest decision for {least_eff['name']}: {dec['summary']}.")
         if most_wait:
-            bullets.append(f"Most delayed robot is {most_wait['name']} with {most_wait['metrics']['total_wait']} wait ticks.")
-        bullets.append("Run the Fleet Size Optimizer (/optimizer) to sweep robot counts and find the empirical knee point before congestion outweighs fleet size.")
+            bullets.append(f"Most delayed robot is {most_wait['name']} with {most_wait['metrics']['total_wait']} total wait ticks.")
+        bullets.append("Use the Fleet Size Optimizer to test robot counts and balance throughput vs corridor saturation.")
+        recommendations.append({"label": "Open Fleet Optimizer", "href": "/optimizer"})
+        recommendations.append({"label": "Inspect Fleet", "href": "/simulator"})
 
-    elif "battery" in ql or "charg" in ql or "energy" in ql:
+    elif any(k in ql for k in ("battery", "charg", "energy", "margin", "drain")):
         bullets.append(
-            f"Fleet energy consumed: {m['total_energy_wh']} Wh across {len(robots)} robots (average battery {m['avg_battery_pct']}%)."
+            f"Fleet energy consumed: {m.get('total_energy_wh', 0.0)} Wh across {len(robots)} robots "
+            f"(avg battery {m.get('avg_battery_pct', 100.0)}%, {m.get('charging_robots', 0)} charging)."
+        )
+        bullets.append(
+            f"Configured power profile: {cfg.get('energy_drain_move_wh', 0.45)} Wh/move, "
+            f"{cfg.get('energy_drain_wait_wh', 0.05)} Wh/wait, {cfg.get('charging_speed_pct', 8.0)}%/tick charge, "
+            f"and {cfg.get('battery_safety_margin_pct', 10.0)}% charger return safety margin."
         )
         if low_bat:
-            bullets.append(f"Robots below {st['config']['low_battery_threshold']}% threshold: {', '.join(low_bat)}.")
-        bullets.append("Enable 'battery_aware' allocation and place Charging pads (C) along main cross-aisles to minimize deadhead transit.")
+            bullets.append(f"Robots below {cfg.get('low_battery_threshold', 20.0)}% threshold: {', '.join(low_bat)}.")
+        bullets.append("Enable 'battery_aware' allocation or place Charging pads (C) near main aisles so low-margin AGVs recharge before stranding.")
+        recommendations.append({"label": "View Battery Analytics", "href": "/operations"})
 
     else:
         bullets.append(
-            f"Live Simulator Status (tick {st['tick']}): {len(robots)} robots, {m['tasks_completed']} tasks completed, "
-            f"{m['throughput']} tasks/100t throughput, {m['total_wait_ticks']} total wait ticks, {m['total_energy_wh']} Wh energy."
+            f"Live Simulator Status (tick {st['tick']}): {len(robots)} robots ({len(failed_robots)} disabled, {len(blocked_robots)} blocked), "
+            f"{m['tasks_completed']} tasks done ({m['throughput']}/100t), {m['total_wait_ticks']} wait ticks, "
+            f"{m.get('collisions_prevented', 0)} conflicts prevented, {m.get('total_energy_wh', 0.0)} Wh energy."
         )
         if least_eff:
             bullets.append(f"Least active robot: {least_eff['name']} ({least_eff['metrics']['tasks_done']} tasks, {least_eff['battery_pct']}% battery).")
+        recommendations.append({"label": "Open Simulator", "href": "/simulator"})
+        recommendations.append({"label": "Algorithm Lab", "href": "/compare"})
 
     answer = " ".join(bullets)
     mode = "telemetry-rule-engine"
@@ -635,6 +711,8 @@ async def ask_ai_assistant(req: AssistantAskRequest, db: Session = Depends(get_d
     return {
         "question": q,
         "answer": answer,
+        "highlights": bullets,
+        "recommendations": recommendations,
         "mode": mode,
         "evidence": evidence,
     }

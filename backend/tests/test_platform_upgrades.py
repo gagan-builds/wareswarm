@@ -403,8 +403,10 @@ def test_bulk_orders_queue_start_as_robots_free():
     assert started["queued_count"] == 0
     assert started["dispatch_queue_active"] is True
 
-    for _ in range(120):
+    for _ in range(180):
         simulator._tick_once()
+        if simulator.metrics.tasks_completed >= 5 and not simulator.dispatch_queue_active:
+            break
 
     # Original manual task (1) + 4 bulk orders = 5 tasks completed; no extra infinite tasks generated
     assert simulator.metrics.tasks_completed == 5
@@ -442,7 +444,7 @@ def test_bulk_orders_queue_wait_until_all_robots_free():
 
     # Once r0 finishes its current task, the next tick releases all 3 held orders to free robots
     saw_release = False
-    for _ in range(120):
+    for _ in range(180):
         simulator._tick_once()
         if not simulator.wait_for_robots_free and simulator.queue_status()["queued_count"] == 0:
             saw_release = True

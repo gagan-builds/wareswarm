@@ -274,34 +274,16 @@ export default function WarehouseCanvas({
       }
     }
 
-    // 3. Draw planned paths (previous path dashed, new active path solid)
+    // 3. Draw planned paths (clean translucent dashed route lines — previous tracking style)
     for (const robot of currentState.robots) {
-      const pos = renderPosRef.current.get(robot.id) || { x: robot.col, y: robot.row, angle: 0 };
-
-      // 3a. Old pre-replan path (dashed) when dynamic obstacle or detour occurred
-      if (robot.previous_path && robot.previous_path.length > 0) {
-        ctx.beginPath();
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
-        ctx.lineWidth = Math.max(1.5, CELL * 0.12);
-        ctx.setLineDash([CELL * 0.22, CELL * 0.18]);
-        ctx.moveTo(
-          offsetX + pos.x * CELL + CELL / 2,
-          offsetY + pos.y * CELL + CELL / 2,
-        );
-        for (const [pr, pc] of robot.previous_path) {
-          ctx.lineTo(offsetX + pc * CELL + CELL / 2, offsetY + pr * CELL + CELL / 2);
-        }
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
       if (!robot.path || robot.path.length < 1) continue;
 
-      // 3b. Active replanned / planned path (solid)
+      const pos = renderPosRef.current.get(robot.id) || { x: robot.col, y: robot.row, angle: 0 };
+
       ctx.beginPath();
-      ctx.strokeStyle = robot.color + 'aa';
-      ctx.lineWidth = Math.max(1.8, CELL * 0.15);
-      ctx.setLineDash([]);
+      ctx.strokeStyle = robot.color + '44';
+      ctx.lineWidth = Math.max(1.5, CELL * 0.14);
+      ctx.setLineDash([CELL * 0.25, CELL * 0.2]);
 
       // Start line at robot's current smooth interpolated center
       ctx.moveTo(
@@ -313,6 +295,7 @@ export default function WarehouseCanvas({
         ctx.lineTo(offsetX + pc * CELL + CELL / 2, offsetY + pr * CELL + CELL / 2);
       }
       ctx.stroke();
+      ctx.setLineDash([]);
 
       // Goal target diamond
       if (robot.goal && CELL >= 10) {

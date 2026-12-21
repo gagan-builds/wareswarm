@@ -148,11 +148,14 @@ class Robot:
         self.replan_count = 0
         self.waiting_ticks = 0
         self.start_task_tick = tick
+        self.previous_path = []
 
     def set_path(self, path: list[tuple[int, int]], goal: tuple[int, int], replan_ms: float | None = None) -> None:
-        """Update the robot's planned path and goal, preserving previous path for visual diffing."""
-        if self.path:
+        """Update the robot's planned path and goal."""
+        if self.path and goal == self.goal:
             self.previous_path = list(self.path)
+        else:
+            self.previous_path = []
         self.path = list(path)
         self.goal = goal
         self.blocked_reason = None

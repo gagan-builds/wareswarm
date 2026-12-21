@@ -355,7 +355,7 @@ def test_ai_warehouse_assistant_grounded_insights():
         assert "Urgent On-Time" in r_sla["answer"]
         assert "urgent_on_time_pct" in r_sla["evidence"]
 
-        r_bat = _run(ask_ai_assistant(AssistantAskRequest(question="Battery safety margin & energy report"), db=db))
+        r_bat = _run(ask_ai_assistant(AssistantAskRequest(question="Do any robots need charging?"), db=db))
         assert "14.0%" in r_bat["answer"]
 
         r_alg = _run(ask_ai_assistant(AssistantAskRequest(question="Which planner is performing best?"), db=db))

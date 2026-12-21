@@ -590,116 +590,117 @@ async def ask_ai_assistant(req: AssistantAskRequest, db: Session = Depends(get_d
     bullets: list[str] = []
     recommendations: list[dict[str, str]] = []
 
-    if any(k in ql for k in ("wait", "why", "block", "obstacle", "disable", "fail", "stuck", "deadlock", "collision")):
+    if any(k in ql for k in ("wait", "why", "block", "obstacle", "disable", "fail", "stuck", "deadlock", "collision", "stop", "pause", "crash")):
         bullets.append(
-            f"At tick {st['tick']} ({st['coordination'].upper()} / {cfg['planner']}): "
-            f"{m['collision_count']} collisions, {m.get('collisions_prevented', 0)} conflicts prevented, "
-            f"{m['deadlocks_detected']} deadlocks detected ({m['deadlocks_resolved']} resolved), "
-            f"{len(blocked_robots)} blocked, {len(failed_robots)} disabled."
+            f"Right now (tick {st['tick']}, {st['coordination'].upper()} mode): "
+            f"{m['collision_count']} collisions happened, {m.get('collisions_prevented', 0)} near-misses were prevented, "
+            f"{m['deadlocks_resolved']} traffic jams were cleared, "
+            f"{len(blocked_robots)} robots are blocked, and {len(failed_robots)} are disabled."
         )
         for wr in (waiting_robots + blocked_robots)[:3]:
             dec = wr.get("decision") or {}
-            reason_txt = wr.get("blocked_reason") or dec.get("summary") or "Awaiting corridor clearance"
+            reason_txt = wr.get("blocked_reason") or dec.get("summary") or "Waiting for path to clear"
             replan_ms = wr.get("last_replan_ms", 0.0)
-            bullets.append(f"{wr['name']}: {reason_txt} (last replan {replan_ms:.2f} ms).")
+            bullets.append(f"{wr['name']}: {reason_txt} (rerouted in {replan_ms:.2f} ms).")
         if failed_robots:
             bullets.append(
-                f"Disabled AGVs acting as static obstacles: {', '.join(fr['name'] for fr in failed_robots)}. "
-                "Healthy robots detour automatically and collect interrupted payloads."
+                f"Turned-off robots ({', '.join(fr['name'] for fr in failed_robots)}) act like obstacles — nearby robots go around them and pick up any dropped goods."
             )
         if st["coordination"] == "naive":
-            bullets.append("Switch Coordination Mode to SWARM + Space-Time A* to enforce (x, y, t) vertex/edge reservations.")
+            bullets.append("Tip: Turn on SWARM coordination in the simulator so robots reserve space ahead of time instead of crashing.")
         if max_wait_cell:
-            bullets.append(f"Peak congestion cell is {max_wait_cell} (score {round(max_wait_val, 1)}).")
+            bullets.append(f"Most waiting happens at spot {max_wait_cell} (score {round(max_wait_val, 1)}).")
         recommendations.append({"label": "Inspect Robots in Simulator", "href": "/simulator"})
         recommendations.append({"label": "Run Stress Lab", "href": "/stress-lab"})
 
-    elif any(k in ql for k in ("urgent", "priority", "sla", "deadline", "delay", "order")):
+    elif any(k in ql for k in ("urgent", "priority", "sla", "deadline", "delay", "order", "on time", "finish", "deliver", "late")):
         bullets.append(
-            f"Priority SLA metrics — Urgent On-Time: {m.get('urgent_on_time_pct', 100.0):.1f}% "
+            f"Order timing — Urgent On-Time: {m.get('urgent_on_time_pct', 100.0):.1f}% "
             f"(avg delay {m.get('urgent_avg_delay', 0.0):.1f} ticks) · "
             f"Normal On-Time: {m.get('normal_on_time_pct', 100.0):.1f}% "
             f"(avg delay {m.get('normal_avg_delay', 0.0):.1f} ticks)."
         )
         bullets.append(
-            f"Queue state: {m['tasks_completed']} completed, {m.get('tasks_pending', 0)} pending, "
-            f"{m.get('tasks_in_flight', 0)} in flight using '{cfg['allocation']}' allocation."
+            f"Orders summary: {m['tasks_completed']} delivered, {m.get('tasks_pending', 0)} waiting to start, "
+            f"{m.get('tasks_in_flight', 0)} on the move using '{cfg['allocation']}' assignment."
         )
         if cfg["allocation"] not in ("priority", "cost_optimized"):
-            bullets.append("Switch Task Allocation to 'priority' or 'cost_optimized' to prioritize tight urgent deadlines without starving aged normal orders.")
+            bullets.append("Tip: Switch task assignment to Priority or Cost-Optimized so urgent orders finish faster without ignoring normal orders.")
         recommendations.append({"label": "Manage Orders & SLA", "href": "/operations"})
         recommendations.append({"label": "Open Simulator", "href": "/simulator"})
 
     elif any(k in ql for k in ("algorithm", "better", "planner", "scaling", "compare")):
         bullets.append(
-            f"Active planner is '{cfg['planner']}' (mean planning time {m['avg_planning_time_ms']} ms, "
-            f"{m['avg_nodes_expanded']} expanded nodes/plan)."
+            f"Active routing mode is '{cfg['planner']}' (avg planning time {m['avg_planning_time_ms']} ms, "
+            f"{m['avg_nodes_expanded']} steps checked per route)."
         )
         if swarm_runs and naive_runs:
             avg_sw_col = round(sum(r.metrics.get("collision_count", 0) for r in swarm_runs) / len(swarm_runs), 2)
             avg_nv_col = round(sum(r.metrics.get("collision_count", 0) for r in naive_runs) / len(naive_runs), 2)
-            bullets.append(f"Saved DB runs: SWARM averaged {avg_sw_col} collisions vs NAIVE {avg_nv_col} collisions.")
-        bullets.append("Benchmark A*, Dijkstra, Space-Time A*, CBS, CA*, WHCA*, and 1–30 robot scaling curves on identical seeds in Algorithm Lab.")
+            bullets.append(f"In saved runs, SWARM averaged {avg_sw_col} crashes compared to {avg_nv_col} in uncoordinated NAIVE mode.")
+        bullets.append("You can test A*, Dijkstra, Space-Time A*, CBS, and 1–30 robot scaling side by side in Algorithm Lab.")
         recommendations.append({"label": "Open Algorithm Lab", "href": "/compare"})
 
-    elif any(k in ql for k in ("congest", "throughput", "improve", "layout", "bottleneck", "heatmap")):
+    elif any(k in ql for k in ("congest", "throughput", "improve", "layout", "bottleneck", "heatmap", "crowd", "traffic", "busy", "area", "jam")):
         bullets.append(
-            f"Throughput is {m['throughput']} tasks/100t with {m['utilisation_moving']}% moving vs "
-            f"{m['utilisation_waiting']}% waiting and {m.get('collisions_prevented', 0)} prevented conflicts."
+            f"Warehouse pace is {m['throughput']} deliveries per 100 ticks: robots spend {m['utilisation_moving']}% of the time moving, "
+            f"{m['utilisation_waiting']}% waiting, with {m.get('collisions_prevented', 0)} traffic conflicts avoided."
         )
         if bottlenecks:
             top_list = ", ".join(
                 f"({b['row']},{b['col']}): {b.get('wait_ticks', 0)}w/{b.get('conflicts_prevented', 0)}c"
                 for b in bottlenecks[:5]
             )
-            bullets.append(f"Top bottlenecks: {top_list}.")
+            bullets.append(f"Most crowded spots: {top_list}.")
         elif max_wait_cell:
-            bullets.append(f"Hotspot detected near {max_wait_cell} ({round(max_wait_val, 1)} wait ticks).")
+            bullets.append(f"Busiest spot is near {max_wait_cell} ({round(max_wait_val, 1)} wait ticks).")
         if cfg["allocation"] == "nearest":
-            bullets.append("Switch Task Allocation from 'nearest' to 'congestion_aware' or 'cost_optimized' to reduce corridor pileups.")
+            bullets.append("Tip: Switch assignment away from 'nearest' to 'congestion_aware' or 'cost_optimized' to spread robots out.")
         recommendations.append({"label": "Run Layout Optimizer", "href": "/optimizer"})
         recommendations.append({"label": "View Congestion Heatmap", "href": "/simulator"})
 
-    elif any(k in ql for k in ("optimal", "robot", "least efficient", "fleet")):
+    elif any(k in ql for k in ("battery", "charg", "energy", "margin", "drain", "power")):
+        bullets.append(
+            f"Fleet power used: {m.get('total_energy_wh', 0.0)} Wh across {len(robots)} robots "
+            f"(average battery {m.get('avg_battery_pct', 100.0)}%, {m.get('charging_robots', 0)} charging right now)."
+        )
+        bullets.append(
+            f"Power settings: {cfg.get('energy_drain_move_wh', 0.45)} Wh per move, "
+            f"{cfg.get('energy_drain_wait_wh', 0.05)} Wh while waiting, +{cfg.get('charging_speed_pct', 8.0)}%/tick charging speed, "
+            f"and {cfg.get('battery_safety_margin_pct', 10.0)}% safety reserve to reach a charger."
+        )
+        if low_bat:
+            bullets.append(f"Robots below {cfg.get('low_battery_threshold', 20.0)}% battery: {', '.join(low_bat)}.")
+        else:
+            bullets.append("No robots are currently below the low-battery limit.")
+        bullets.append("Enable battery-aware assignment or place Charging pads (C) near main aisles so robots charge before running low.")
+        recommendations.append({"label": "View Battery Analytics", "href": "/operations"})
+
+    elif any(k in ql for k in ("optimal", "robot", "least efficient", "fleet", "least", "work", "lazy", "idle", "slow")):
         if least_eff:
             bullets.append(
-                f"Lowest-output robot right now is {least_eff['name']} ({least_eff['metrics']['tasks_done']} tasks, "
-                f"{least_eff['metrics']['utilization_pct']}% utilization, {least_eff['battery_pct']}% battery, state={least_eff['state']})."
+                f"Least busy robot right now is {least_eff['name']} ({least_eff['metrics']['tasks_done']} deliveries, "
+                f"{least_eff['metrics']['utilization_pct']}% active, {least_eff['battery_pct']}% battery, state={least_eff['state']})."
             )
             dec = least_eff.get("decision") or {}
             if dec.get("summary"):
-                bullets.append(f"Latest decision for {least_eff['name']}: {dec['summary']}.")
+                bullets.append(f"What {least_eff['name']} is doing: {dec['summary']}.")
         if most_wait:
-            bullets.append(f"Most delayed robot is {most_wait['name']} with {most_wait['metrics']['total_wait']} total wait ticks.")
-        bullets.append("Use the Fleet Size Optimizer to test robot counts and balance throughput vs corridor saturation.")
+            bullets.append(f"Most delayed robot is {most_wait['name']} ({most_wait['metrics']['total_wait']} ticks spent waiting).")
+        bullets.append("Try the Fleet Optimizer to see the right number of robots before aisles get too crowded.")
         recommendations.append({"label": "Open Fleet Optimizer", "href": "/optimizer"})
         recommendations.append({"label": "Inspect Fleet", "href": "/simulator"})
 
-    elif any(k in ql for k in ("battery", "charg", "energy", "margin", "drain")):
-        bullets.append(
-            f"Fleet energy consumed: {m.get('total_energy_wh', 0.0)} Wh across {len(robots)} robots "
-            f"(avg battery {m.get('avg_battery_pct', 100.0)}%, {m.get('charging_robots', 0)} charging)."
-        )
-        bullets.append(
-            f"Configured power profile: {cfg.get('energy_drain_move_wh', 0.45)} Wh/move, "
-            f"{cfg.get('energy_drain_wait_wh', 0.05)} Wh/wait, {cfg.get('charging_speed_pct', 8.0)}%/tick charge, "
-            f"and {cfg.get('battery_safety_margin_pct', 10.0)}% charger return safety margin."
-        )
-        if low_bat:
-            bullets.append(f"Robots below {cfg.get('low_battery_threshold', 20.0)}% threshold: {', '.join(low_bat)}.")
-        bullets.append("Enable 'battery_aware' allocation or place Charging pads (C) near main aisles so low-margin AGVs recharge before stranding.")
-        recommendations.append({"label": "View Battery Analytics", "href": "/operations"})
-
     else:
         bullets.append(
-            f"Live Simulator Status (tick {st['tick']}): {len(robots)} robots ({len(failed_robots)} disabled, {len(blocked_robots)} blocked), "
-            f"{m['tasks_completed']} tasks done ({m['throughput']}/100t), {m['total_wait_ticks']} wait ticks, "
-            f"{m.get('collisions_prevented', 0)} conflicts prevented, {m.get('total_energy_wh', 0.0)} Wh energy."
+            f"Warehouse overview (tick {st['tick']}): {len(robots)} robots active ({len(failed_robots)} turned off, {len(blocked_robots)} blocked), "
+            f"{m['tasks_completed']} deliveries done ({m['throughput']}/100t), {m['total_wait_ticks']} wait ticks, "
+            f"{m.get('collisions_prevented', 0)} conflicts prevented, and {m.get('avg_battery_pct', 100.0)}% average battery."
         )
         if least_eff:
-            bullets.append(f"Least active robot: {least_eff['name']} ({least_eff['metrics']['tasks_done']} tasks, {least_eff['battery_pct']}% battery).")
+            bullets.append(f"Quietest robot: {least_eff['name']} ({least_eff['metrics']['tasks_done']} deliveries, {least_eff['battery_pct']}% battery).")
         recommendations.append({"label": "Open Simulator", "href": "/simulator"})
-        recommendations.append({"label": "Algorithm Lab", "href": "/compare"})
+        recommendations.append({"label": "View Orders", "href": "/operations"})
 
     answer = " ".join(bullets)
     mode = "telemetry-rule-engine"

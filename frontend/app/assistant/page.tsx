@@ -14,17 +14,17 @@ interface Message {
 }
 
 const SAMPLE_PROMPTS = [
-  'Why are robots waiting or blocked?',
-  'Top congestion bottlenecks right now',
-  'Urgent vs normal order SLA performance',
-  'Battery safety margin & energy report',
-  'Which planner is performing best?',
-  'Which robot is least efficient & why?',
+  'How is the warehouse running right now?',
+  'Why did a robot stop or wait?',
+  'Which areas are too crowded?',
+  'Are urgent orders finishing on time?',
+  'Do any robots need charging?',
+  'Which robot is doing the least work?',
 ];
 
 const INITIAL_MESSAGE: Message = {
   role: 'assistant',
-  text: 'Ask me about waiting or blocked robots, congestion bottlenecks, priority SLA deadlines, battery safety margins, planner performance, or robot efficiency. Every answer is computed directly from live simulator telemetry and saved runs.',
+  text: 'Ask me any normal question about your warehouse — how robots are moving, why one paused, which aisle is crowded, whether urgent orders are on time, or who needs a charge.',
 };
 
 export default function AssistantPage() {
@@ -92,7 +92,7 @@ export default function AssistantPage() {
         <div>
           <h1 className="text-3xl font-extrabold text-white">AI Warehouse Assistant</h1>
           <p className="text-xs text-gray-400 mt-1">
-            Context-aware telemetry analyst grounded in live simulator decisions, congestion bottlenecks, battery margins, and priority SLAs.
+            Ask everyday questions about your robots, orders, traffic, and battery levels based on live warehouse activity.
           </p>
         </div>
 
@@ -239,7 +239,7 @@ export default function AssistantPage() {
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about waiting/blocked robots, congestion hotspots, urgent SLA delays, battery margin, or planners..."
+          placeholder="Ask a normal question, e.g. Why did a robot stop? or Are orders on time?"
           className="flex-1 bg-surface border border-surface-2 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-accent"
         />
         <button

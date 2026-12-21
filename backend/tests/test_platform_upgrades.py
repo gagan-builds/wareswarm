@@ -12,7 +12,7 @@ from app.core.task import Task, TaskStatus
 from app.core.simulator import Simulator, SimConfig
 from app.core.operations import InventoryManager
 from app.swarm.task_allocator import ALLOCATION_STRATEGIES, allocate_tasks
-from app.planning.advanced_planners import dstar_lite, cooperative_astar, whca_star
+from app.planning.advanced_planners import cooperative_astar, whca_star
 from app.api.routes_lab import (
     FleetOptimizerRequest,
     LayoutOptimizerRequest,
@@ -189,11 +189,6 @@ def test_inventory_reservation_and_fulfilment():
 def test_dstar_lite_and_mapf_solvers(small_grid):
     small_grid.set_cell(1, 2, CellType.OBSTACLE)
     small_grid.set_cell(2, 2, CellType.OBSTACLE)
-    res = dstar_lite(small_grid, (0, 0), (4, 4), connectivity=4)
-    assert res.success is True
-    assert res.planner == "dstar_lite"
-    assert len(res.path) == 8
-
     coop = cooperative_astar(small_grid, [(0, 0), (4, 0)], [(4, 4), (0, 4)], max_time=40)
     assert coop.success is True
 
@@ -225,7 +220,7 @@ def test_operations_and_lab_endpoints():
 
     # Allocation comparison
     alloc_cmp = _run_coro(compare_allocation_strategies(
-        CompareAllocationsRequest(strategies=["nearest", "hungarian"], num_robots=4, max_ticks=30)
+        CompareAllocationsRequest(strategies=["nearest", "cost_optimized"], num_robots=4, max_ticks=30)
     ))
     assert len(alloc_cmp["results"]) == 2
 

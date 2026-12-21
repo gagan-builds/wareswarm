@@ -5,11 +5,10 @@ Strategies implemented:
   1. nearest          - Greedy nearest Manhattan distance
   2. fcfs             - First Come First Served
   3. round_robin      - Fair cyclic workload balancing
-  4. hungarian        - Global optimal bipartite matching (scipy)
-  5. priority         - Urgent/High order priority first, matched to highest-priority/closest robot
-  6. battery_aware    - Factors remaining battery % and payload weight
-  7. congestion_aware - Penalizes crowded pickup corridors based on active robot density
-  8. cost_optimized   - Multi-objective cost combining distance, battery, workload, congestion, and order urgency
+  4. priority         - Urgent/High order priority first, matched to highest-priority/closest robot
+  5. battery_aware    - Factors remaining battery % and payload weight
+  6. congestion_aware - Penalizes crowded pickup corridors based on active robot density
+  7. cost_optimized   - Multi-objective cost combining distance, battery, workload, congestion, and order urgency
 """
 
 from __future__ import annotations
@@ -30,7 +29,6 @@ ALLOCATION_STRATEGIES = [
     "nearest",
     "fcfs",
     "round_robin",
-    "hungarian",
     "priority",
     "battery_aware",
     "congestion_aware",
@@ -82,36 +80,6 @@ def assign_round_robin(
     # Balance assignments by selecting robots with fewest completed tasks first
     ordered_robots = sorted(idle_robots, key=lambda r: (r.tasks_done, r.robot_id))
     return list(zip(ordered_robots, pending_tasks))
-
-
-def assign_hungarian(
-    idle_robots: list["Robot"],
-    pending_tasks: list["Task"],
-) -> list[tuple["Robot", "Task"]]:
-    if not idle_robots or not pending_tasks:
-        return []
-    try:
-        import numpy as np
-        from scipy.optimize import linear_sum_assignment  # type: ignore[import]
-    except ImportError:
-        return assign_nearest(idle_robots, pending_tasks)
-
-    n_robots = len(idle_robots)
-    n_tasks = len(pending_tasks)
-    size = max(n_robots, n_tasks)
-    BIG = 10_000.0
-    cost = np.full((size, size), BIG, dtype=float)
-
-    for i, robot in enumerate(idle_robots):
-        for j, task in enumerate(pending_tasks):
-            cost[i, j] = _manhattan(robot.row, robot.col, task.pickup_row, task.pickup_col)
-
-    row_ind, col_ind = linear_sum_assignment(cost)
-    assignments: list[tuple["Robot", "Task"]] = []
-    for ri, ci in zip(row_ind, col_ind):
-        if ri < n_robots and ci < n_tasks and cost[ri, ci] < BIG:
-            assignments.append((idle_robots[ri], pending_tasks[ci]))
-    return assignments
 
 
 def _task_urgency_score(task: "Task", current_tick: int = 0) -> float:
@@ -268,8 +236,6 @@ def allocate_tasks(
         return assign_fcfs(idle_robots, ordered_input)
     if strategy == "round_robin":
         return assign_round_robin(idle_robots, ordered_input)
-    if strategy == "hungarian":
-        return assign_hungarian(idle_robots, ordered_input)
     if strategy == "priority":
         return assign_priority(idle_robots, ordered_input, current_tick=current_tick)
     if strategy == "battery_aware":

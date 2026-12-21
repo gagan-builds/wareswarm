@@ -48,7 +48,7 @@ from app.planning.replanner import replan
 from app.swarm.reservation_table import ReservationTable
 from app.swarm.priority import compute_priority
 from app.swarm.deadlock import detect_and_resolve_deadlocks
-from app.swarm.task_allocator import allocate_tasks, assign_nearest, assign_hungarian
+from app.swarm.task_allocator import allocate_tasks, assign_nearest
 from app.config import settings
 
 
@@ -66,7 +66,7 @@ class SwarmCoordinator:
         planner:          "astar" or "dijkstra".
         heuristic:        A* heuristic name.
         connectivity:     4 or 8.
-        allocation:       "nearest" or "hungarian".
+        allocation:       "nearest", "cost_optimized", etc.
         events:           Per-tick event log (cleared each tick).
     """
 

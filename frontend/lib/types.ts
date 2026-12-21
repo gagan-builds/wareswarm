@@ -177,7 +177,7 @@ export interface SimConfigData {
   heuristic: string;                 // Heuristic function: 'manhattan' | 'euclidean'
   connectivity: number;              // Movement connectivity: 4 (orthogonal) or 8 (diagonal)
   coordination: 'swarm' | 'naive';   // Swarm coordination mode (conflict avoidance) vs naive independent agents
-  allocation: string;                // Task assignment algorithm: 'nearest' | 'hungarian'
+  allocation: string;                // Task assignment algorithm: 'nearest' | 'cost_optimized' | etc.
   task_rate: number;                 // Probability (0.0 to 1.0) of spawning a new task per tick
   auto_assign_tasks?: boolean;       // Whether the system automatically assigns tasks (false by default)
   seed: number | null;               // Seed used for deterministic pseudorandom number generation
@@ -261,13 +261,10 @@ export interface PlannerResult {
   path_length: number;               // Number of waypoints along the final path
 }
 
-/** Comparative benchmarking result across A*, Dijkstra, BFS, Weighted A*, and D* Lite. */
+/** Comparative benchmarking result across A* and Dijkstra. */
 export interface PlannerCompareResult {
   astar: PlannerResult;              // Benchmark metrics and explored cells for A*
   dijkstra: PlannerResult;           // Benchmark metrics and explored cells for Dijkstra
-  bfs?: PlannerResult;               // Educational baseline: Breadth-First Search
-  weighted_astar?: PlannerResult;    // Bounded suboptimal Weighted A*
-  dstar_lite?: PlannerResult;        // Incremental D* Lite
   start: [number, number];           // Starting coordinates [row, col]
   goal: [number, number];            // Target coordinates [row, col]
   grid?: GridData;                   // Map layout on which the comparison was executed

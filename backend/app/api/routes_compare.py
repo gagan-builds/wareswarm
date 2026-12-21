@@ -34,10 +34,8 @@ from app.db.models import SimRun
 from app.core.simulator import Simulator, SimConfig
 from app.planning.astar import astar
 from app.planning.dijkstra import dijkstra
-from app.planning.bfs import bfs
-from app.planning.weighted_astar import weighted_astar
 from app.planning.cbs import solve_cbs, solve_prioritized_planning
-from app.planning.advanced_planners import dstar_lite, cooperative_astar, whca_star
+from app.planning.advanced_planners import cooperative_astar, whca_star
 from app.core.map_generator import get_preset
 from app.db.models import Organization
 from app.billing.entitlements import get_current_org, require_feature, check_and_consume_sim_run
@@ -51,7 +49,7 @@ class CompareModesRequest(BaseModel):
     planner: Literal["astar", "dijkstra"] = "astar"
     heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan"
     connectivity: Literal[4, 8] = 4
-    allocation: Literal["nearest", "hungarian"] = "nearest"
+    allocation: Literal["nearest", "fcfs", "round_robin", "priority", "battery_aware", "congestion_aware", "cost_optimized"] = "nearest"
     task_rate: float = Field(default=0.4, ge=0.0, le=1.0)
     seed: Optional[int] = None
     max_ticks: int = Field(default=200, ge=10, le=1000)
@@ -65,7 +63,6 @@ class PlannerCompareRequest(BaseModel):
     goal_col: int
     heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan"
     connectivity: Literal[4, 8] = 4
-    weighted_astar_weight: float = Field(default=1.5, ge=1.0, le=5.0)
     map_preset: Optional[str] = None
     cells: Optional[list[list[int]]] = None
 
@@ -76,7 +73,7 @@ class BatchCompareRequest(BaseModel):
     planner: Literal["astar", "dijkstra", "space_time_astar"] = "astar"
     heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan"
     connectivity: Literal[4, 8] = 4
-    allocation: Literal["nearest", "hungarian"] = "nearest"
+    allocation: Literal["nearest", "fcfs", "round_robin", "priority", "battery_aware", "congestion_aware", "cost_optimized"] = "nearest"
     task_rate: float = Field(default=0.4, ge=0.0, le=1.0)
     num_seeds: int = Field(default=3, ge=2, le=10)
     base_seed: int = Field(default=42, ge=0)
@@ -284,16 +281,6 @@ async def compare_planners_endpoint(req: PlannerCompareRequest, db: Session = De
 
     a_result = astar(grid, start, goal, heuristic=req.heuristic, connectivity=req.connectivity)
     d_result = dijkstra(grid, start, goal, connectivity=req.connectivity)
-    b_result = bfs(grid, start, goal, connectivity=req.connectivity)
-    w_result = weighted_astar(
-        grid,
-        start,
-        goal,
-        heuristic=req.heuristic,
-        connectivity=req.connectivity,
-        weight=req.weighted_astar_weight,
-    )
-    dl_result = dstar_lite(grid, start, goal, connectivity=req.connectivity)
 
     def fmt(r, name):
         return {
@@ -311,9 +298,6 @@ async def compare_planners_endpoint(req: PlannerCompareRequest, db: Session = De
     return {
         "astar": fmt(a_result, "astar"),
         "dijkstra": fmt(d_result, "dijkstra"),
-        "bfs": fmt(b_result, "bfs"),
-        "weighted_astar": fmt(w_result, "weighted_astar"),
-        "dstar_lite": fmt(dl_result, "dstar_lite"),
         "start": [req.start_row, req.start_col],
         "goal": [req.goal_row, req.goal_col],
         "grid": {

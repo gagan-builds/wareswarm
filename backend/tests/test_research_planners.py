@@ -1,5 +1,5 @@
 """
-test_research_planners.py - Unit & API Tests for BFS, Weighted A*, CBS, and Compare Lab Endpoints.
+test_research_planners.py - Unit & API Tests for A*, CBS, Prioritized STA*, and Compare Lab Endpoints.
 """
 
 from sqlalchemy import create_engine
@@ -8,8 +8,6 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.grid import Grid, CellType
 from app.planning.astar import astar
-from app.planning.bfs import bfs
-from app.planning.weighted_astar import weighted_astar
 from app.planning.cbs import solve_cbs, solve_prioritized_planning
 from app.db.session import Base
 from app.api.routes_compare import (
@@ -20,33 +18,6 @@ from app.api.routes_compare import (
     compare_batch_seeds,
     compare_mapf_solvers,
 )
-
-
-def test_bfs_finds_shortest_hop_path(small_grid):
-    small_grid.set_cell(1, 2, CellType.OBSTACLE)
-    small_grid.set_cell(2, 2, CellType.OBSTACLE)
-    res = bfs(small_grid, (0, 0), (4, 4), connectivity=4)
-    assert res.success is True
-    assert res.planner == "bfs"
-    assert len(res.path) == 8
-    assert res.path[-1] == (4, 4)
-
-
-def test_bfs_unreachable_goal():
-    g = Grid(5, 5)
-    for r in range(5):
-        g.set_cell(r, 2, CellType.OBSTACLE)
-    res = bfs(g, (0, 0), (0, 4))
-    assert res.success is False
-    assert res.path == []
-
-
-def test_weighted_astar_reduces_or_matches_nodes(open_grid):
-    a_res = astar(open_grid, (1, 1), (18, 28), heuristic="manhattan", connectivity=4)
-    w_res = weighted_astar(open_grid, (1, 1), (18, 28), heuristic="manhattan", connectivity=4, weight=2.0)
-    assert a_res.success and w_res.success
-    assert w_res.planner == "weighted_astar"
-    assert w_res.expanded_nodes <= a_res.expanded_nodes
 
 
 def test_cbs_resolves_head_on_corridor_conflict():
@@ -101,7 +72,7 @@ def test_compare_api_endpoints():
     db = TestingSessionLocal()
 
     try:
-        # 1. Single-agent 4-planner + D* Lite compare
+        # 1. Single-agent A* vs Dijkstra compare
         d1 = _run_coro(compare_planners_endpoint(
             PlannerCompareRequest(
                 start_row=1,
@@ -110,12 +81,11 @@ def test_compare_api_endpoints():
                 goal_col=15,
                 heuristic="manhattan",
                 connectivity=4,
-                weighted_astar_weight=1.5,
                 map_preset="warehouse",
             ),
             db=db,
         ))
-        for key in ("astar", "dijkstra", "bfs", "weighted_astar", "dstar_lite"):
+        for key in ("astar", "dijkstra"):
             assert key in d1
             assert d1[key]["success"] is True
 

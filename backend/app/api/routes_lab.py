@@ -588,7 +588,7 @@ async def ask_ai_assistant(req: AssistantAskRequest, db: Session = Depends(get_d
             avg_sw_col = round(sum(r.metrics.get("collision_count", 0) for r in swarm_runs) / len(swarm_runs), 2)
             avg_nv_col = round(sum(r.metrics.get("collision_count", 0) for r in naive_runs) / len(naive_runs), 2)
             bullets.append(f"Across your saved DB runs: SWARM averaged {avg_sw_col} collisions vs NAIVE {avg_nv_col} collisions.")
-        bullets.append("Use the Algorithm Research Lab (/compare) to benchmark A*, Dijkstra, BFS, Weighted A*, D* Lite, and CBS on identical seeds.")
+        bullets.append("Use the Algorithm Research Lab (/compare) to benchmark A*, Dijkstra, Space-Time A*, and CBS on identical seeds.")
 
     elif "congest" in ql or "throughput" in ql or "improve" in ql or "layout" in ql:
         bullets.append(

@@ -1443,7 +1443,6 @@ export default function ControlPanel({
                   { label: 'Greedy Nearest Robot', value: 'nearest' },
                   { label: 'First Come First Served (FCFS)', value: 'fcfs' },
                   { label: 'Round Robin (Balanced)', value: 'round_robin' },
-                  { label: 'Hungarian Global Optimal', value: 'hungarian' },
                   { label: 'Order Priority-Based', value: 'priority' },
                   { label: 'Battery-Aware Allocation', value: 'battery_aware' },
                   { label: 'Congestion-Aware Allocation', value: 'congestion_aware' },

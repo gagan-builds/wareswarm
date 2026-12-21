@@ -11,7 +11,6 @@ const ALL_STRATEGIES = [
   'nearest',
   'fcfs',
   'round_robin',
-  'hungarian',
   'priority',
   'battery_aware',
   'congestion_aware',
@@ -55,7 +54,6 @@ export default function OperationsPage() {
   // Allocation compare
   const [selectedStrategies, setSelectedStrategies] = useState<string[]>([
     'nearest',
-    'hungarian',
     'priority',
     'battery_aware',
     'congestion_aware',

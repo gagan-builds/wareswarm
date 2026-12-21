@@ -78,7 +78,7 @@ class ReplenishRequest(BaseModel):
 
 class CompareAllocationsRequest(BaseModel):
     strategies: list[str] = Field(
-        default_factory=lambda: ["nearest", "fcfs", "round_robin", "hungarian", "priority", "battery_aware", "congestion_aware", "cost_optimized"]
+        default_factory=lambda: ["nearest", "fcfs", "round_robin", "priority", "battery_aware", "congestion_aware", "cost_optimized"]
     )
     map_preset: str = "warehouse"
     num_robots: int = Field(default=8, ge=2, le=30)

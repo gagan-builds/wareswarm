@@ -1,6 +1,6 @@
 /**
  * Purpose: Algorithm Research Lab for single-agent planners, MAPF solvers, and multi-seed swarm benchmarks.
- * Supports: A*, Dijkstra, BFS, Weighted A*, Conflict-Based Search (CBS), Prioritized STA*,
+ * Supports: A*, Dijkstra, Conflict-Based Search (CBS), Prioritized STA*,
  * single-seed & multi-seed NAIVE vs SWARM comparisons, and checkbox-based saved run comparisons.
  */
 
@@ -21,14 +21,11 @@ import type {
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import clsx from 'clsx';
 
-type PlannerKey = 'astar' | 'dijkstra' | 'bfs' | 'weighted_astar' | 'dstar_lite';
+type PlannerKey = 'astar' | 'dijkstra';
 
 const PLANNER_META: Record<PlannerKey, { label: string; pathColor: string; exploredColor: string }> = {
   astar: { label: 'A* (Optimal Heuristic)', pathColor: '#38bdf8', exploredColor: 'rgba(56, 189, 248, 0.22)' },
   dijkstra: { label: 'Dijkstra (Uniform Baseline)', pathColor: '#fbbf24', exploredColor: 'rgba(251, 191, 36, 0.22)' },
-  bfs: { label: 'BFS (Unweighted Baseline)', pathColor: '#a78bfa', exploredColor: 'rgba(167, 139, 250, 0.22)' },
-  weighted_astar: { label: 'Weighted A* (Bounded Suboptimal)', pathColor: '#34d399', exploredColor: 'rgba(52, 211, 153, 0.22)' },
-  dstar_lite: { label: 'D* Lite (Incremental Search)', pathColor: '#f472b6', exploredColor: 'rgba(244, 114, 182, 0.22)' },
 };
 
 function SinglePlannerCanvas({
@@ -186,7 +183,6 @@ export default function ComparePage() {
     gc: 28,
     heuristic: 'manhattan',
     connectivity: 4,
-    weight: 1.5,
   });
   const [leftPlanner, setLeftPlanner] = useState<PlannerKey>('astar');
   const [rightPlanner, setRightPlanner] = useState<PlannerKey>('dijkstra');
@@ -349,7 +345,6 @@ export default function ComparePage() {
         goal_col: form.gc,
         heuristic: form.heuristic,
         connectivity: form.connectivity,
-        weighted_astar_weight: form.weight,
         map_preset: plannerPreset,
         cells: gridData?.cells,
       })) as PlannerCompareResult;
@@ -455,9 +450,6 @@ export default function ComparePage() {
     ? [
         { key: 'astar', name: 'A* (Optimal Heuristic)', res: planResult.astar },
         { key: 'dijkstra', name: 'Dijkstra (Uniform Cost)', res: planResult.dijkstra },
-        { key: 'bfs', name: 'Breadth-First Search', res: planResult.bfs },
-        { key: 'weighted_astar', name: `Weighted A* (w=${form.weight})`, res: planResult.weighted_astar },
-        { key: 'dstar_lite', name: 'D* Lite (Incremental)', res: planResult.dstar_lite },
       ].filter((r) => Boolean(r.res)) as Array<{ key: PlannerKey; name: string; res: PlannerResult | undefined }>
     : [];
 
@@ -505,19 +497,19 @@ export default function ComparePage() {
       <div className="mb-8">
         <h1 className="text-3xl font-extrabold text-white mb-1">Algorithm Research Lab</h1>
         <p className="text-gray-400 text-sm">
-          Single-agent pathfinding (A*, Dijkstra, BFS, Weighted A*) · Multi-agent solvers (CBS vs Prioritized STA*) · Multi-seed SWARM benchmarks
+          Single-agent pathfinding (A*, Dijkstra) · Multi-agent solvers (CBS vs Prioritized STA*) · Multi-seed SWARM benchmarks
         </p>
       </div>
 
       {/* =================================================================== */}
-      {/* SECTION 1: 4-Planner Single-Agent Benchmark                         */}
+      {/* SECTION 1: Single-Agent Planner Benchmark                           */}
       {/* =================================================================== */}
       <div className="bg-surface border border-surface-2 rounded-xl p-5 sm:p-6 mb-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
           <div>
-            <h2 className="text-lg font-bold text-white">1. Single-Agent Pathfinding Lab (A*, Dijkstra, BFS, Weighted A*)</h2>
+            <h2 className="text-lg font-bold text-white">1. Single-Agent Pathfinding Lab (A* vs Dijkstra)</h2>
             <p className="text-xs text-gray-400 mt-0.5">
-              Visualize node expansion side-by-side and compare optimality, expanded nodes, and runtime across all 4 planners.
+              Visualize node expansion side-by-side and compare optimality, expanded nodes, and runtime.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -539,7 +531,7 @@ export default function ComparePage() {
         )}
 
         <div className="bg-surface-2/60 border border-gray-700/60 rounded-xl p-4 mb-5">
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-3">
             <div>
               <label className="text-[11px] text-gray-400 block mb-1">Start Row</label>
               <input type="number" className={inputCls} value={form.sr} onChange={(e) => setForm((p) => ({ ...p, sr: Number(e.target.value) }))} />
@@ -571,18 +563,6 @@ export default function ComparePage() {
                 <option value={8}>8-connected</option>
               </select>
             </div>
-            <div>
-              <label className="text-[11px] text-gray-400 block mb-1">Weighted A* w</label>
-              <input
-                type="number"
-                step={0.25}
-                min={1}
-                max={5}
-                className={inputCls}
-                value={form.weight}
-                onChange={(e) => setForm((p) => ({ ...p, weight: Number(e.target.value) }))}
-              />
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -608,9 +588,6 @@ export default function ComparePage() {
                 className="bg-surface-2 text-white text-xs rounded px-2 py-1 border border-gray-700"
               >
                 <option value="astar">Left: A*</option>
-                <option value="weighted_astar">Left: Weighted A*</option>
-                <option value="dstar_lite">Left: D* Lite</option>
-                <option value="bfs">Left: BFS</option>
                 <option value="dijkstra">Left: Dijkstra</option>
               </select>
               <select
@@ -619,9 +596,6 @@ export default function ComparePage() {
                 className="bg-surface-2 text-white text-xs rounded px-2 py-1 border border-gray-700"
               >
                 <option value="dijkstra">Right: Dijkstra</option>
-                <option value="dstar_lite">Right: D* Lite</option>
-                <option value="bfs">Right: BFS</option>
-                <option value="weighted_astar">Right: Weighted A*</option>
                 <option value="astar">Right: A*</option>
               </select>
             </div>
@@ -631,7 +605,7 @@ export default function ComparePage() {
               disabled={comparingPlan}
               className="px-5 py-2 bg-accent text-white text-xs font-semibold rounded-lg hover:bg-blue-500 disabled:opacity-50 transition-colors"
             >
-              {comparingPlan ? 'Computing Paths...' : '⚡ Run 4-Planner Benchmark'}
+              {comparingPlan ? 'Computing Paths...' : '⚡ Run Planner Benchmark'}
             </button>
           </div>
         </div>

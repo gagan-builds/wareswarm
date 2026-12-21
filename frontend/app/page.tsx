@@ -124,8 +124,8 @@ export default function LandingPage() {
 
           <div className="text-left p-2.5 border-l border-gray-800">
             <span className="text-xs text-gray-400 block mb-1">Search Algorithms</span>
-            <span className="text-xl sm:text-2xl font-extrabold text-indigo-400 font-mono">6 Planners</span>
-            <span className="text-[11px] text-gray-500 block mt-0.5">A*, Dijkstra, BFS, Weighted A*, STA*, CBS</span>
+            <span className="text-xl sm:text-2xl font-extrabold text-indigo-400 font-mono">4 Planners</span>
+            <span className="text-[11px] text-gray-500 block mt-0.5">A*, Dijkstra, STA*, CBS</span>
           </div>
 
           <div className="text-left p-2.5 border-l border-gray-800">
@@ -226,7 +226,7 @@ export default function LandingPage() {
               </div>
               <h4 className="text-lg font-bold text-white mb-2">Algorithm Research Lab</h4>
               <p className="text-xs text-gray-400 leading-relaxed">
-                Compare A*, Dijkstra, BFS, and Weighted A* side-by-side, run Conflict-Based Search (CBS) vs
+                Compare A* and Dijkstra side-by-side, run Conflict-Based Search (CBS) vs
                 Prioritized STA*, and execute multi-seed NAIVE vs SWARM benchmarks.
               </p>
             </div>
@@ -247,7 +247,7 @@ export default function LandingPage() {
               <h4 className="text-lg font-bold text-white mb-2">Warehouse Map Builder</h4>
               <p className="text-xs text-gray-400 leading-relaxed">
                 Paint shelves, charging bays (C), pickups (P), and dropoffs (D) with rectangle drawing,
-                undo/redo, BFS reachability validation, and JSON import/export.
+                undo/redo, graph reachability validation, and JSON import/export.
               </p>
             </div>
             <div className="mt-5 pt-4 border-t border-surface-2 flex items-center justify-between text-xs text-emerald-400 font-semibold">

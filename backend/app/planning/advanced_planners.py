@@ -1,143 +1,19 @@
 """
-advanced_planners.py - D* Lite, Cooperative A* (CA*), and Windowed Hierarchical Cooperative A* (WHCA*).
+advanced_planners.py - Cooperative A* (CA*) and Windowed Hierarchical Cooperative A* (WHCA*).
 
-Complements A*, Dijkstra, BFS, Weighted A*, Space-Time A*, and CBS in the Research Lab.
+Complements A*, Dijkstra, Space-Time A*, and CBS in the Research Lab.
 """
 
 from __future__ import annotations
-import heapq
-import math
 import time
 
 from app.core.grid import Grid
-from app.planning.astar import PlanResult, _edge_cost, heuristic_manhattan
 from app.planning.cbs import CBSResult
 from app.planning.space_time_astar import (
     space_time_astar,
     VertexReservation,
     EdgeReservation,
 )
-
-
-def dstar_lite(
-    grid: Grid,
-    start: tuple[int, int],
-    goal: tuple[int, int],
-    connectivity: int = 4,
-) -> PlanResult:
-    """
-    D* Lite backward-from-goal incremental search on Grid.
-    Maintains rhs/g estimates and priority keys (k1, k2) from goal -> start,
-    reconstructing the optimal path from start to goal.
-    """
-    t0 = time.perf_counter()
-    sr, sc = start
-    gr, gc = goal
-
-    if start == goal:
-        return PlanResult(path=[], cost=0.0, expanded_nodes=0, runtime_ms=0.0, success=True, planner="dstar_lite")
-
-    if not grid.is_traversable(sr, sc) or not grid.is_traversable(gr, gc):
-        return PlanResult(
-            path=[], cost=0.0, expanded_nodes=0,
-            runtime_ms=(time.perf_counter() - t0) * 1000, success=False, planner="dstar_lite",
-        )
-
-    INF = math.inf
-    g: dict[tuple[int, int], float] = {}
-    rhs: dict[tuple[int, int], float] = {goal: 0.0}
-    open_heap: list[tuple[tuple[float, float], tuple[int, int]]] = []
-    open_keys: dict[tuple[int, int], tuple[float, float]] = {}
-
-    def calc_key(s: tuple[int, int]) -> tuple[float, float]:
-        val = min(g.get(s, INF), rhs.get(s, INF))
-        return (val + heuristic_manhattan(sr, sc, s[0], s[1]), val)
-
-    k0 = calc_key(goal)
-    heapq.heappush(open_heap, (k0, goal))
-    open_keys[goal] = k0
-
-    expanded = 0
-    explored: list[tuple[int, int]] = []
-
-    def update_vertex(u: tuple[int, int]) -> None:
-        if u != goal:
-            best = INF
-            for nr, nc in grid.neighbours(u[0], u[1], connectivity):
-                cand = _edge_cost(u[0], u[1], nr, nc, grid, goal) + g.get((nr, nc), INF)
-                if cand < best:
-                    best = cand
-            rhs[u] = best
-        open_keys.pop(u, None)
-        if g.get(u, INF) != rhs.get(u, INF):
-            k = calc_key(u)
-            open_keys[u] = k
-            heapq.heappush(open_heap, (k, u))
-
-    max_iters = grid.width * grid.height * 6
-    while open_heap and expanded < max_iters:
-        k_old, u = open_heap[0]
-        if u not in open_keys or open_keys[u] != k_old:
-            heapq.heappop(open_heap)
-            continue
-        k_start = calc_key(start)
-        if not (k_old < k_start or rhs.get(start, INF) != g.get(start, INF)):
-            break
-
-        heapq.heappop(open_heap)
-        open_keys.pop(u, None)
-        expanded += 1
-        explored.append(u)
-
-        g_u = g.get(u, INF)
-        rhs_u = rhs.get(u, INF)
-        if g_u > rhs_u:
-            g[u] = rhs_u
-            for pr, pc in grid.neighbours(u[0], u[1], connectivity):
-                update_vertex((pr, pc))
-        else:
-            g[u] = INF
-            update_vertex(u)
-            for pr, pc in grid.neighbours(u[0], u[1], connectivity):
-                update_vertex((pr, pc))
-
-    if g.get(start, INF) == INF:
-        return PlanResult(
-            path=[], cost=INF, expanded_nodes=expanded, explored_cells=explored,
-            runtime_ms=(time.perf_counter() - t0) * 1000, success=False, planner="dstar_lite",
-        )
-
-    # Reconstruct forward path from start -> goal using steepest g-descent
-    path: list[tuple[int, int]] = []
-    cur = start
-    visited = {start}
-    while cur != goal and len(path) < grid.width * grid.height:
-        best_next = None
-        best_score = INF
-        for nr, nc in grid.neighbours(cur[0], cur[1], connectivity):
-            nxt = (nr, nc)
-            if nxt in visited and nxt != goal:
-                continue
-            sc_val = _edge_cost(cur[0], cur[1], nr, nc, grid, goal) + g.get(nxt, INF)
-            if sc_val < best_score:
-                best_score = sc_val
-                best_next = nxt
-        if best_next is None:
-            break
-        path.append(best_next)
-        visited.add(best_next)
-        cur = best_next
-
-    success = bool(path and path[-1] == goal)
-    return PlanResult(
-        path=path if success else [],
-        cost=g.get(start, INF) if success else INF,
-        expanded_nodes=expanded,
-        explored_cells=explored,
-        runtime_ms=(time.perf_counter() - t0) * 1000,
-        success=success,
-        planner="dstar_lite",
-    )
 
 
 def cooperative_astar(

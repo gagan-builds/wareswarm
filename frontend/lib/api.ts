@@ -401,7 +401,7 @@ export const api = {
 
   /**
    * HTTP POST /api/planner/compare
-   * Runs single-agent A*, Dijkstra, BFS, and Weighted A* side-by-side on identical map coordinates.
+   * Runs single-agent A* and Dijkstra side-by-side on identical map coordinates.
    */
   comparePlanners: (params: {
     start_row: number;
@@ -410,7 +410,6 @@ export const api = {
     goal_col: number;
     heuristic?: string;
     connectivity?: number;
-    weighted_astar_weight?: number;
     map_preset?: string;
     cells?: number[][];
   }) =>

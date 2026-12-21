@@ -86,7 +86,6 @@ class SimConfigRequest(BaseModel):
         "nearest",
         "fcfs",
         "round_robin",
-        "hungarian",
         "priority",
         "battery_aware",
         "congestion_aware",
@@ -697,7 +696,7 @@ class ShareScenarioPayload(BaseModel):
     connectivity: Literal[4, 8] = 4
     coordination: Literal["swarm", "naive"] = "swarm"
     allocation: Literal[
-        "nearest", "fcfs", "round_robin", "hungarian",
+        "nearest", "fcfs", "round_robin",
         "priority", "battery_aware", "congestion_aware", "cost_optimized"
     ] = "nearest"
     speed: float = Field(default=1.0, ge=0.25, le=10.0)

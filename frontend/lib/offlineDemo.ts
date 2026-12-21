@@ -142,7 +142,7 @@ export function createOfflineDemoState(tick = 0): SimState {
       heuristic: 'manhattan',
       connectivity: 4,
       coordination: 'swarm',
-      allocation: 'hungarian',
+      allocation: 'cost_optimized',
       task_rate: 0.3,
       auto_assign_tasks: true,
       seed: 42,

@@ -121,20 +121,7 @@ curl -X POST http://localhost:8000/api/v1/planners/compare \
 
 ---
 
-## 5-Minute Demo Script (Viva / Presentation)
 
-1. **Landing Page (`/`):** Point out the clean architecture, live benchmark indicators, and the multi-tier plans teaser section.
-2. **Pricing Matrix (`/pricing`):** Toggle between **Monthly** and **Annual** billing to show dynamic price adjustments and the **Save 17%** badge. Review the full capability comparison table and FAQ accordion.
-3. **Billing Dashboard (`/settings/billing`):** Log in as `pro_engineer` (`ProPassword123!`). Demonstrate:
-   - Visible **"Test mode, no real charges"** banner.
-   - 14-day Pro trial countdown timer.
-   - Real-time monthly usage progress bars that change to amber at 80% and red at 100%.
-   - Test coupon redemption (`LAUNCH50`).
-   - One-click QA simulation box (*Simulate Payment Failure*, *Simulate Renewal*).
-4. **Interactive Simulator (`/simulator`):**
-   - Start simulation to see 60 FPS multi-robot navigation.
-   - Show how the robot slider is capped at the plan limit (5 on Free, 20 on Pro).
-   - Attempting to unlock premium planners or exceed quotas triggers the **Upgrade Prompt Modal**.
 5. **Team Collaboration (`/settings/team`):** Log in as `team_lead` (`TeamPassword123!`). Show seat usage (3 of 10 seats used), member role switches, and dev-mode console invitation generation.
 6. **API Automation (`/settings/api`):** Create a new hashed API key and demonstrate the copy-once secret reveal and cURL integration.
 7. **Platform Admin Dashboard (`/admin`):** Log in as `admin` (`AdminPassword123!`). View live MRR, active trials, churn, plan distribution, and execute a complimentary plan override on any workspace with an audit trail entry.

@@ -22,5 +22,5 @@ RUN npm run build
 # Expose HTTP port 3000 for web traffic
 EXPOSE 3000
 
-# Start Next.js production server
-CMD ["npm", "start"]
+# Start Next.js production server bound cleanly to Railway $PORT
+CMD ["sh", "-c", "npx next start -H 0.0.0.0 -p ${PORT:-3000}"]

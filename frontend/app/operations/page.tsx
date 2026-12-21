@@ -35,6 +35,9 @@ export default function OperationsPage() {
     priority_level: 'normal',
   });
   const [bulkCount, setBulkCount] = useState(5);
+  const [bulkPriority, setBulkPriority] = useState<string>('');
+  const [bulkStartMode, setBulkStartMode] = useState<'queue' | 'when_each_free' | 'when_all_free'>('when_each_free');
+  const [queueInfo, setQueueInfo] = useState<any>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   // Inventory filters & form
@@ -71,6 +74,7 @@ export default function OperationsPage() {
         api.getBatteryAnalytics(),
       ]);
       setOrdersData(o);
+      if ((o as any)?.queue_status) setQueueInfo((o as any).queue_status);
       setInvData(inv);
       setBatData(bat);
     } catch {
@@ -102,11 +106,44 @@ export default function OperationsPage() {
 
   const handleBulkOrders = async () => {
     try {
-      await api.createBulkOrders(bulkCount);
-      notify(`Created ${bulkCount} bulk warehouse orders`);
+      const res = await api.createBulkOrders(bulkCount, bulkPriority || undefined, bulkStartMode);
+      if (res.queue_status) setQueueInfo(res.queue_status);
+      const label =
+        bulkStartMode === 'when_all_free'
+          ? 'queued — will start automatically when all busy robots become free'
+          : bulkStartMode === 'when_each_free'
+          ? 'queued & dispatching to free robots'
+          : 'staged in queue';
+      notify(`Added ${bulkCount} bulk orders (${label})`);
       loadAll();
     } catch (err: any) {
       notify(err.message || 'Bulk order failed');
+    }
+  };
+
+  const handleStartQueue = async (mode: 'when_each_free' | 'when_all_free') => {
+    try {
+      const res = await api.startOrderQueue(mode);
+      setQueueInfo(res);
+      notify(
+        res.wait_for_robots_free
+          ? `Waiting for ${res.busy_robots} busy robot(s) before starting queued orders`
+          : `Queue active — dispatching orders as robots become free`
+      );
+      loadAll();
+    } catch (err: any) {
+      notify(err.message || 'Failed to start queued orders');
+    }
+  };
+
+  const handleClearQueue = async () => {
+    try {
+      const res = await api.clearOrderQueue();
+      setQueueInfo(res.queue_status);
+      notify(`Cleared ${res.cleared_count} held orders from queue`);
+      loadAll();
+    } catch (err: any) {
+      notify(err.message || 'Failed to clear queue');
     }
   };
 
@@ -203,7 +240,8 @@ export default function OperationsPage() {
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[
               ['Total Orders', ordersData.analytics.total ?? 0, 'text-white'],
-              ['Pending', ordersData.analytics.pending ?? 0, 'text-amber-400'],
+              ['Queued (Held)', ordersData.analytics.queued ?? 0, 'text-amber-300'],
+              ['Pending Dispatch', ordersData.analytics.pending ?? 0, 'text-amber-400'],
               ['In Progress', (ordersData.analytics.assigned ?? 0) + (ordersData.analytics.in_flight ?? 0), 'text-sky-400'],
               ['Completed', ordersData.analytics.done ?? 0, 'text-emerald-400'],
               ['Avg Fulfilment', `${ordersData.analytics.avg_fulfilment_ticks ?? 0}t`, 'text-indigo-400'],
@@ -277,15 +315,59 @@ export default function OperationsPage() {
                   max={50}
                   value={bulkCount}
                   onChange={(e) => setBulkCount(Number(e.target.value))}
-                  className="w-20 bg-surface-2 text-white text-xs rounded px-2.5 py-2 border border-gray-700 font-mono"
+                  className="w-16 bg-surface-2 text-white text-xs rounded px-2.5 py-2 border border-gray-700 font-mono"
+                  title="Order count"
                 />
+                <select
+                  value={bulkPriority}
+                  onChange={(e) => setBulkPriority(e.target.value)}
+                  className="bg-surface-2 text-white text-xs rounded px-2.5 py-2 border border-gray-700"
+                >
+                  <option value="">Priority: Mixed</option>
+                  <option value="normal">Priority: Normal</option>
+                  <option value="high">Priority: High</option>
+                  <option value="urgent">Priority: Urgent</option>
+                  <option value="low">Priority: Low</option>
+                </select>
+                <select
+                  value={bulkStartMode}
+                  onChange={(e) => setBulkStartMode(e.target.value as any)}
+                  className="bg-surface-2 text-white text-xs rounded px-2.5 py-2 border border-gray-700"
+                >
+                  <option value="when_each_free">Start as robots free up</option>
+                  <option value="when_all_free">Wait until all robots free</option>
+                  <option value="queue">Stage in queue (manual start)</option>
+                </select>
                 <button
                   type="button"
                   onClick={handleBulkOrders}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg"
                 >
-                  ⚡ Generate Bulk Orders
+                  ⚡ Add Bulk Orders to Queue
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleStartQueue('when_each_free')}
+                  className="px-3 py-2 bg-sky-700 hover:bg-sky-600 text-white text-xs font-bold rounded-lg"
+                >
+                  ▶ Start as Robots Free
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStartQueue('when_all_free')}
+                  className="px-3 py-2 bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-bold rounded-lg"
+                >
+                  ⏳ Start After All Free
+                </button>
+                {(queueInfo?.queued_count ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearQueue}
+                    className="px-3 py-2 bg-rose-950/70 hover:bg-rose-900 border border-rose-800 text-rose-300 text-xs font-semibold rounded-lg"
+                  >
+                    Clear Queue ({queueInfo?.queued_count})
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleExportCsv('orders')}
@@ -298,6 +380,20 @@ export default function OperationsPage() {
                   <input type="file" accept=".csv" className="hidden" onChange={(e) => handleImportCsv('orders', e)} />
                 </label>
               </div>
+              {queueInfo && (
+                <div className="mt-2 pt-2 border-t border-surface-2 flex flex-wrap items-center gap-3 text-[11px] font-mono text-gray-400">
+                  <span>Queued: <strong className="text-amber-300">{queueInfo.queued_count}</strong></span>
+                  <span>Pending: <strong className="text-sky-300">{queueInfo.pending_count}</strong></span>
+                  <span>Free Robots: <strong className="text-emerald-400">{queueInfo.free_robots}</strong></span>
+                  <span>Busy Robots: <strong className="text-indigo-300">{queueInfo.busy_robots}</strong></span>
+                  {queueInfo.wait_for_robots_free && (
+                    <span className="text-amber-300 font-sans font-semibold">⏳ Waiting for busy robots to finish...</span>
+                  )}
+                  {queueInfo.dispatch_queue_active && (
+                    <span className="text-emerald-400 font-sans font-semibold">▶ Dispatching to free robots</span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -342,7 +438,15 @@ export default function OperationsPage() {
                       </span>
                     </td>
                     <td className="py-2 px-3 font-mono text-sky-400">{o.assigned_robot_id ? `R${o.assigned_robot_id}` : '—'}</td>
-                    <td className="py-2 px-3 uppercase font-bold text-[10px]">{o.status}</td>
+                    <td className="py-2 px-3 uppercase font-bold text-[10px]">
+                      {o.held ? (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-700/60">
+                          queued (held)
+                        </span>
+                      ) : (
+                        o.status
+                      )}
+                    </td>
                     <td className="py-2 px-3">
                       <button
                         type="button"

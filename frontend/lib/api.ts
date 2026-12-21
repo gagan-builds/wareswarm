@@ -803,10 +803,38 @@ export const api = {
   },
   createOrder: (data: any) =>
     request('/api/operations/orders', { method: 'POST', body: JSON.stringify(data) }),
-  createBulkOrders: (count: number, priority_level?: string) =>
-    request('/api/operations/orders/bulk', {
+  createBulkOrders: (
+    count: number,
+    priority_level?: string,
+    start_mode: 'queue' | 'when_each_free' | 'when_all_free' = 'when_each_free'
+  ) =>
+    request<{
+      status: string;
+      count: number;
+      start_mode: string;
+      queue_status: any;
+      orders: any[];
+    }>('/api/operations/orders/bulk', {
       method: 'POST',
-      body: JSON.stringify({ count, priority_level }),
+      body: JSON.stringify({ count, priority_level: priority_level || undefined, start_mode }),
+    }),
+  startOrderQueue: (mode: 'when_each_free' | 'when_all_free' = 'when_each_free') =>
+    request<{
+      status: string;
+      mode: string;
+      queued_count: number;
+      pending_count: number;
+      free_robots: number;
+      busy_robots: number;
+      dispatch_queue_active: boolean;
+      wait_for_robots_free: boolean;
+    }>('/api/operations/orders/queue/start', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    }),
+  clearOrderQueue: () =>
+    request<{ status: string; cleared_count: number; queue_status: any }>('/api/operations/orders/queue/clear', {
+      method: 'POST',
     }),
   updateOrder: (taskId: number, data: any) =>
     request(`/api/operations/orders/${taskId}`, { method: 'PUT', body: JSON.stringify(data) }),

@@ -129,10 +129,17 @@ export default function ControlPanel({
   const [openSections, setOpenSections] = useState({
     clickMode: true,
     manualAssign: false,
+    orderQueue: true,
     fleet: true,
     advanced: false,
     sim: true,
   });
+
+  const [bulkQueueCount, setBulkQueueCount] = useState(5);
+  const [bulkQueuePriority, setBulkQueuePriority] = useState<string>('');
+  const [bulkStartMode, setBulkStartMode] = useState<'queue' | 'when_each_free' | 'when_all_free'>('when_each_free');
+  const [queueBusy, setQueueBusy] = useState(false);
+  const [queueMsg, setQueueMsg] = useState<string | null>(null);
 
   const isRunningActive = running && !paused;
 
@@ -179,8 +186,62 @@ export default function ControlPanel({
 
 
 
-  const toggleSection = (sec: 'clickMode' | 'manualAssign' | 'fleet' | 'advanced' | 'sim') => {
+  const toggleSection = (sec: 'clickMode' | 'manualAssign' | 'orderQueue' | 'fleet' | 'advanced' | 'sim') => {
     setOpenSections(p => ({ ...p, [sec]: !p[sec] }));
+  };
+
+  const handleQueueBulkOrders = async () => {
+    try {
+      setQueueBusy(true);
+      const count = Math.max(1, Math.min(50, Number(bulkQueueCount) || 5));
+      const res = await api.createBulkOrders(
+        count,
+        bulkQueuePriority || undefined,
+        bulkStartMode
+      );
+      if (res.start_mode === 'when_all_free' && res.queue_status?.wait_for_robots_free) {
+        setQueueMsg(`Queued ${res.count} orders — starting automatically once all busy robots finish.`);
+      } else if (res.start_mode === 'when_each_free') {
+        setQueueMsg(`Queued ${res.count} orders — free robots starting & picking up as available.`);
+      } else {
+        setQueueMsg(`Staged ${res.count} orders in queue. Click Start when ready.`);
+      }
+      setTimeout(() => setQueueMsg(null), 4000);
+    } catch (e: any) {
+      setQueueMsg(e?.message || 'Failed to add bulk orders');
+    } finally {
+      setQueueBusy(false);
+    }
+  };
+
+  const handleStartQueue = async (mode: 'when_each_free' | 'when_all_free') => {
+    try {
+      setQueueBusy(true);
+      const res = await api.startOrderQueue(mode);
+      if (res.wait_for_robots_free) {
+        setQueueMsg(`Armed: waiting for ${res.busy_robots} busy robot(s) to finish before starting ${res.queued_count} queued orders.`);
+      } else {
+        setQueueMsg(`Started queue — free robots are dispatching ${res.pending_count} order(s).`);
+      }
+      setTimeout(() => setQueueMsg(null), 4000);
+    } catch (e: any) {
+      setQueueMsg(e?.message || 'Failed to start queue');
+    } finally {
+      setQueueBusy(false);
+    }
+  };
+
+  const handleClearQueue = async () => {
+    try {
+      setQueueBusy(true);
+      const res = await api.clearOrderQueue();
+      setQueueMsg(`Cleared ${res.cleared_count} held order(s) from queue.`);
+      setTimeout(() => setQueueMsg(null), 3000);
+    } catch (e: any) {
+      setQueueMsg(e?.message || 'Failed to clear queue');
+    } finally {
+      setQueueBusy(false);
+    }
   };
 
 
@@ -1007,6 +1068,145 @@ export default function ControlPanel({
                   </div>
                 );
               })()}
+            </div>
+          )}
+        </div>
+
+        {/* Accordion 1.8: Bulk Order Queue & Free-Robot Dispatch */}
+        <div className="bg-emerald-950/15 border border-emerald-500/30 rounded-xl overflow-hidden">
+          <button
+            type="button"
+            onClick={() => toggleSection('orderQueue')}
+            className="w-full px-3 py-2 text-left flex justify-between items-center text-xs font-bold text-emerald-300 hover:text-white bg-emerald-950/40"
+          >
+            <span className="flex items-center gap-1.5">
+              <span>📦</span>
+              <span>BULK ORDER QUEUE</span>
+            </span>
+            <div className="flex items-center gap-2">
+              {((state?.order_queue?.queued_count ?? 0) > 0 || (state?.order_queue?.pending_count ?? 0) > 0) && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-900/80 text-emerald-200 font-mono text-[10px]">
+                  {(state?.order_queue?.queued_count ?? 0) + (state?.order_queue?.pending_count ?? 0)}
+                </span>
+              )}
+              <span className="text-emerald-400">{openSections.orderQueue ? '▴' : '▾'}</span>
+            </div>
+          </button>
+
+          {openSections.orderQueue && (
+            <div className="p-3 space-y-2.5 text-xs">
+              <div className="grid grid-cols-4 gap-1 text-center font-mono text-[10px] bg-surface-2/80 border border-gray-700/70 rounded-lg p-1.5">
+                <div>
+                  <span className="text-gray-400 block">Queued</span>
+                  <span className="text-amber-300 font-bold">{state?.order_queue?.queued_count ?? 0}</span>
+                </div>
+                <div>
+                  <span className="text-gray-400 block">Active Q</span>
+                  <span className="text-sky-300 font-bold">{state?.order_queue?.pending_count ?? 0}</span>
+                </div>
+                <div>
+                  <span className="text-gray-400 block">Free</span>
+                  <span className="text-emerald-400 font-bold">{state?.order_queue?.free_robots ?? 0}</span>
+                </div>
+                <div>
+                  <span className="text-gray-400 block">Busy</span>
+                  <span className="text-indigo-300 font-bold">{state?.order_queue?.busy_robots ?? 0}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label className="block text-[10px] text-gray-400 mb-0.5">Order Count</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={bulkQueueCount}
+                    onChange={(e) => setBulkQueueCount(Number(e.target.value))}
+                    className="w-full bg-surface-2 text-white text-xs rounded px-2 py-1 border border-gray-700 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-gray-400 mb-0.5">Priority</label>
+                  <select
+                    value={bulkQueuePriority}
+                    onChange={(e) => setBulkQueuePriority(e.target.value)}
+                    className="w-full bg-surface-2 text-white text-xs rounded px-2 py-1 border border-gray-700"
+                  >
+                    <option value="">Mixed</option>
+                    <option value="normal">Normal</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                    <option value="low">Low</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-gray-400 mb-0.5">Execution Timing</label>
+                <select
+                  value={bulkStartMode}
+                  onChange={(e) => setBulkStartMode(e.target.value as any)}
+                  className="w-full bg-surface-2 text-white text-xs rounded px-2 py-1 border border-gray-700"
+                >
+                  <option value="when_each_free">Start as robots become free</option>
+                  <option value="when_all_free">Wait until all busy robots finish, then start</option>
+                  <option value="queue">Stage in queue (wait for manual Start)</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleQueueBulkOrders}
+                disabled={queueBusy}
+                className="w-full py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs shadow transition-colors"
+              >
+                {queueBusy ? 'Updating Queue...' : `+ Add ${bulkQueueCount} Bulk Orders to Queue`}
+              </button>
+
+              {state?.order_queue?.wait_for_robots_free && (
+                <div className="px-2.5 py-1.5 rounded bg-amber-950/60 border border-amber-600/50 text-amber-200 text-[10px] font-semibold">
+                  Waiting for {state.order_queue.busy_robots} busy robot(s) to finish before releasing {state.order_queue.queued_count} queued order(s).
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleStartQueue('when_each_free')}
+                  disabled={queueBusy || ((state?.order_queue?.queued_count ?? 0) === 0 && (state?.order_queue?.pending_count ?? 0) === 0)}
+                  className="py-1.5 px-2 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-40 text-white font-semibold text-[11px]"
+                  title="Assign queued orders to free robots now and continue feeding as busy robots free up"
+                >
+                  ▶ Start as Free
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStartQueue('when_all_free')}
+                  disabled={queueBusy || (state?.order_queue?.queued_count ?? 0) === 0}
+                  className="py-1.5 px-2 rounded bg-indigo-700 hover:bg-indigo-600 disabled:opacity-40 text-white font-semibold text-[11px]"
+                  title="Hold queued orders until every busy robot finishes its active task, then launch batch"
+                >
+                  ⏳ After All Free
+                </button>
+              </div>
+
+              {((state?.order_queue?.queued_count ?? 0) > 0 || state?.order_queue?.wait_for_robots_free) && (
+                <button
+                  type="button"
+                  onClick={handleClearQueue}
+                  disabled={queueBusy}
+                  className="w-full py-1 px-2 rounded bg-rose-950/60 hover:bg-rose-900 border border-rose-800 text-rose-300 text-[11px] font-semibold"
+                >
+                  Clear Held Queue ({state?.order_queue?.queued_count ?? 0})
+                </button>
+              )}
+
+              {queueMsg && (
+                <div className="p-2 rounded bg-emerald-950/70 border border-emerald-700 text-emerald-200 text-[10px] leading-snug">
+                  {queueMsg}
+                </div>
+              )}
             </div>
           )}
         </div>

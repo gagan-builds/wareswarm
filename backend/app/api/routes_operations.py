@@ -42,6 +42,18 @@ class OrderUpdateRequest(BaseModel):
 class BulkOrdersRequest(BaseModel):
     count: int = Field(default=5, ge=1, le=50)
     priority_level: Optional[Literal["low", "normal", "high", "urgent"]] = None
+    start_mode: Literal["queue", "when_each_free", "when_all_free"] = "when_each_free"
+    start_simulation: bool = True
+    product_id: Optional[str] = None
+    pickup_row: Optional[int] = None
+    pickup_col: Optional[int] = None
+    dropoff_row: Optional[int] = None
+    dropoff_col: Optional[int] = None
+
+
+class QueueStartRequest(BaseModel):
+    mode: Literal["when_each_free", "when_all_free"] = "when_each_free"
+    start_simulation: bool = True
 
 
 class CsvPayload(BaseModel):
@@ -90,7 +102,8 @@ async def list_orders(status: Optional[str] = None, priority: Optional[str] = No
         "orders": [t.to_dict() for t in reversed(tasks)],
         "analytics": {
             "total": total,
-            "pending": sum(1 for t in all_tasks if t.status == TaskStatus.PENDING),
+            "queued": sum(1 for t in all_tasks if t.status == TaskStatus.PENDING and t.held),
+            "pending": sum(1 for t in all_tasks if t.status == TaskStatus.PENDING and not t.held),
             "assigned": sum(1 for t in all_tasks if t.status == TaskStatus.ASSIGNED),
             "in_flight": sum(1 for t in all_tasks if t.status == TaskStatus.IN_FLIGHT),
             "done": done_cnt,
@@ -98,6 +111,7 @@ async def list_orders(status: Optional[str] = None, priority: Optional[str] = No
             "avg_fulfilment_ticks": round(sum(done_times) / len(done_times), 2) if done_times else 0.0,
             "completion_rate_pct": round((done_cnt / total) * 100, 1) if total > 0 else 0.0,
         },
+        "queue_status": simulator.queue_status(),
     }
 
 
@@ -151,12 +165,22 @@ async def create_bulk_orders(req: BulkOrdersRequest):
         raise HTTPException(400, "Active grid requires Pickup (P) and Dropoff (D) cells.")
 
     skus = list(inventory_manager.items.values())
+    forced_item = inventory_manager.items.get(req.product_id) if req.product_id else None
     priorities = ["low", "normal", "high", "urgent"]
+    hold_orders = req.start_mode in ("queue", "when_all_free")
     created = []
     for _ in range(req.count):
-        item = random.choice(skus) if skus else None
-        pr, pc = (item.shelf_row, item.shelf_col) if item else random.choice(storage)
-        dr, dc = random.choice(dropoffs)
+        item = forced_item or (random.choice(skus) if skus else None)
+        if req.pickup_row is not None and req.pickup_col is not None:
+            pr, pc = req.pickup_row, req.pickup_col
+        elif item:
+            pr, pc = item.shelf_row, item.shelf_col
+        else:
+            pr, pc = random.choice(storage)
+        if req.dropoff_row is not None and req.dropoff_col is not None:
+            dr, dc = req.dropoff_row, req.dropoff_col
+        else:
+            dr, dc = random.choice(dropoffs)
         prio = req.priority_level or random.choice(priorities)
         task = simulator.task_queue.create_task(
             pickup_row=pr,
@@ -170,12 +194,41 @@ async def create_bulk_orders(req: BulkOrdersRequest):
             weight_kg=item.weight_kg if item else 2.0,
             product_id=item.product_id if item else None,
             product_name=item.name if item else None,
+            held=hold_orders,
         )
         if item:
             inventory_manager.reserve_for_order(item.product_id, 1, task.order_code)
         created.append(task.to_dict())
 
-    return {"status": "created", "count": len(created), "orders": created}
+    if req.start_mode == "when_each_free":
+        q_info = simulator.start_queued_orders(wait_until_free=False, start_sim=req.start_simulation)
+    elif req.start_mode == "when_all_free":
+        q_info = simulator.start_queued_orders(wait_until_free=True, start_sim=req.start_simulation)
+    else:
+        q_info = simulator.queue_status()
+
+    return {"status": "created", "count": len(created), "start_mode": req.start_mode, "queue_status": q_info, "orders": created}
+
+
+@router.post("/orders/queue/start")
+async def start_queued_orders_endpoint(req: QueueStartRequest):
+    """Start queued bulk orders immediately as robots become free, or once all busy robots finish."""
+    ensure_operations_wired(simulator)
+    info = simulator.start_queued_orders(
+        wait_until_free=(req.mode == "when_all_free"),
+        start_sim=req.start_simulation,
+    )
+    return {"status": "ok", **info}
+
+
+@router.post("/orders/queue/clear")
+async def clear_queued_orders_endpoint():
+    """Clear staged (not-yet-started) orders from the queue."""
+    ensure_operations_wired(simulator)
+    for t in simulator.task_queue.get_held():
+        inventory_manager.release_reservation(t.product_id, t.quantity, f"queue_cleared:{t.order_code}")
+    cleared = simulator.clear_queued_orders()
+    return {"status": "cleared", "cleared_count": cleared, "queue_status": simulator.queue_status()}
 
 
 @router.put("/orders/{task_id}")

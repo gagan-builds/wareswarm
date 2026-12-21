@@ -107,6 +107,7 @@ export interface TaskData {
   quantity?: number;
   weight_kg?: number;
   priority_level?: 'low' | 'normal' | 'high' | 'urgent';
+  held?: boolean;
 }
 
 /** Discrete simulation event emitted during a tick for the live event feed. */
@@ -201,6 +202,14 @@ export interface SimState {
     expanded_nodes: number;
   };
   bottleneck_insights?: Array<{ row: number; col: number; wait_ticks: number }>;
+  order_queue?: {
+    queued_count: number;
+    pending_count: number;
+    free_robots: number;
+    busy_robots: number;
+    dispatch_queue_active: boolean;
+    wait_for_robots_free: boolean;
+  };
   time_series?: Array<{
     tick: number;
     tasks_completed: number;

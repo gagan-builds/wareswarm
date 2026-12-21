@@ -130,6 +130,8 @@ class Simulator:
         self.disabled_dropoffs: set[tuple[int, int]] = set()
         self.temp_obstacles: dict[tuple[int, int], int] = {}  # (r,c) -> expiry_tick
         self.comms_blackout_until: int = 0
+        self.dispatch_queue_active: bool = False
+        self.wait_for_robots_free: bool = False
         self.on_task_completed_cb: Callable[[Task], None] | None = None
         self._build_world()
 
@@ -251,6 +253,8 @@ class Simulator:
         self.disabled_dropoffs.clear()
         self.temp_obstacles.clear()
         self.comms_blackout_until = 0
+        self.dispatch_queue_active = False
+        self.wait_for_robots_free = False
 
         # Tasks
         self.task_queue = TaskQueue()
@@ -354,6 +358,17 @@ class Simulator:
             if self.grid.in_bounds(pos[0], pos[1]) and self.grid.cell_type(pos[0], pos[1]) == CellType.OBSTACLE:
                 self.grid.set_cell(pos[0], pos[1], CellType.FREE)
 
+        # If waiting for currently busy robots to finish before starting queued orders:
+        if self.wait_for_robots_free and self.busy_robot_count() == 0:
+            released = self.task_queue.release_held()
+            self.wait_for_robots_free = False
+            self.dispatch_queue_active = True
+            self.events_log.append({
+                "type": "queue_started_after_free",
+                "tick": self.tick,
+                "released": released,
+            })
+
         # Auto-generate tasks only if auto_assign_tasks is True
         if getattr(cfg, "auto_assign_tasks", False) and self._rng.random() < cfg.task_rate:
             self._generate_random_task()
@@ -365,10 +380,29 @@ class Simulator:
             tick_events.append({"type": "comms_interrupted", "tick": self.tick})
         elif cfg.coordination == "swarm" and self.coordinator:
             # --- SWARM mode: coordinator handles everything ---
-            tick_events = self.coordinator.tick(self.tick)
+            tick_events = self.coordinator.tick(
+                self.tick, allow_queue_dispatch=self.dispatch_queue_active
+            )
         else:
             # --- NAIVE mode: each robot moves independently ---
             tick_events = self._naive_tick()
+
+        # Turn off one-shot queue dispatch automatically once all pending/active orders finish
+        if self.dispatch_queue_active and not getattr(cfg, "auto_assign_tasks", False):
+            remaining_work = (
+                len(self.task_queue.get_pending())
+                + sum(
+                    1
+                    for t in self.task_queue.get_all()
+                    if t.status in (TaskStatus.ASSIGNED, TaskStatus.IN_FLIGHT)
+                )
+            )
+            if remaining_work == 0:
+                self.dispatch_queue_active = False
+                self.events_log.append({
+                    "type": "queue_completed",
+                    "tick": self.tick,
+                })
 
         # Accumulate heatmaps & notify completion hooks
         self._update_telemetry(tick_events)
@@ -443,8 +477,8 @@ class Simulator:
             self.coordinator._manage_batteries_and_charging(self.tick)
             events.extend(self.coordinator.events)
 
-        # Assign tasks to idle robots only if auto_assign_tasks is True
-        if getattr(cfg, "auto_assign_tasks", False):
+        # Assign tasks to idle robots if auto_assign_tasks is True or bulk queue dispatch is active
+        if getattr(cfg, "auto_assign_tasks", False) or self.dispatch_queue_active:
             charging_pads = (
                 [p for p in self.grid.find_cells(CellType.CHARGING) if p not in self.disabled_chargers]
                 if getattr(cfg, "battery_enabled", True) else []
@@ -732,6 +766,101 @@ class Simulator:
             "task_rate": self.config.task_rate,
         }
 
+    def busy_robot_count(self) -> int:
+        """Count healthy robots currently busy with a task (not free/idle)."""
+        return sum(
+            1
+            for r in self.robots
+            if not r.failed
+            and not getattr(r, "battery_depleted", False)
+            and (
+                r.task_id is not None
+                or r.state
+                in (
+                    RobotState.ASSIGNED,
+                    RobotState.MOVING_TO_PICKUP,
+                    RobotState.CARRYING,
+                    RobotState.MOVING_TO_DROPOFF,
+                    RobotState.WAITING,
+                    RobotState.REPLANNING,
+                )
+            )
+        )
+
+    def free_robot_count(self) -> int:
+        """Count healthy idle robots immediately available to start queued orders."""
+        return sum(
+            1
+            for r in self.robots
+            if not r.failed
+            and not getattr(r, "battery_depleted", False)
+            and r.state == RobotState.IDLE
+            and r.task_id is None
+            and r.charging_target is None
+        )
+
+    def queue_status(self) -> dict:
+        return {
+            "queued_count": len(self.task_queue.get_held()),
+            "pending_count": len(self.task_queue.get_pending()),
+            "free_robots": self.free_robot_count(),
+            "busy_robots": self.busy_robot_count(),
+            "dispatch_queue_active": self.dispatch_queue_active,
+            "wait_for_robots_free": self.wait_for_robots_free,
+        }
+
+    def start_queued_orders(
+        self,
+        wait_until_free: bool = False,
+        start_sim: bool = True,
+    ) -> dict:
+        """
+        Arm or start queued orders cleanly without requiring infinite random task generation.
+        - wait_until_free=False: release held orders now so free robots start immediately and
+          busy robots pick up remaining queued orders as soon as they finish.
+        - wait_until_free=True: if any robots are currently busy, wait until all healthy robots
+          are free of active tasks, then release and dispatch the queued batch together.
+        """
+        busy = self.busy_robot_count()
+        if wait_until_free and busy > 0:
+            self.wait_for_robots_free = True
+            self.dispatch_queue_active = False
+            mode = "waiting_for_all_robots_free"
+        else:
+            released = self.task_queue.release_held()
+            self.wait_for_robots_free = False
+            self.dispatch_queue_active = True
+            mode = "dispatching_to_free_robots"
+            self.events_log.append({
+                "type": "queue_dispatch_started",
+                "tick": self.tick,
+                "released": released,
+            })
+
+        if start_sim and (not self.running or self.paused):
+            try:
+                asyncio.get_running_loop()
+                if not self.running:
+                    self.start()
+                elif self.paused:
+                    self.resume()
+            except RuntimeError:
+                pass
+
+        return {"mode": mode, **self.queue_status()}
+
+    def clear_queued_orders(self) -> int:
+        """Cancel all held (not yet started) orders from the queue and disarm queue waiting."""
+        removed = 0
+        for t in self.task_queue.get_held():
+            t.status = TaskStatus.FAILED
+            t.held = False
+            removed += 1
+        self.wait_for_robots_free = False
+        if len(self.task_queue.get_pending()) == 0:
+            self.dispatch_queue_active = False
+        return removed
+
     def add_robot(self, row: int, col: int) -> Robot | None:
         """Add a new robot at position (row, col)."""
         if not self.grid.is_traversable(row, col):
@@ -904,6 +1033,7 @@ class Simulator:
                 "expanded_nodes": expanded_nodes,
             },
             "bottleneck_insights": hotspots,
+            "order_queue": self.queue_status(),
             "time_series": self.time_series[-60:],
             "grid": {
                 "width": self.grid.width,

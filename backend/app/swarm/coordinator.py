@@ -108,7 +108,7 @@ class SwarmCoordinator:
     # Public entry point
     # ------------------------------------------------------------------
 
-    def tick(self, current_tick: int) -> list[dict]:
+    def tick(self, current_tick: int, allow_queue_dispatch: bool = False) -> list[dict]:
         """
         Execute one coordination tick.
 
@@ -122,8 +122,8 @@ class SwarmCoordinator:
         # 0. Battery, failure, & charging management
         self._manage_batteries_and_charging(current_tick)
 
-        # 1. Allocate pending tasks to idle robots (if auto_assign_tasks enabled)
-        if self.auto_assign_tasks:
+        # 1. Allocate pending tasks to idle robots (auto_assign_tasks or active bulk queue dispatch)
+        if self.auto_assign_tasks or allow_queue_dispatch:
             self._allocate_tasks(current_tick)
 
         # 2. Plan / re-plan paths for robots that need it

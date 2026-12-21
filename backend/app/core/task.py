@@ -67,6 +67,7 @@ class Task:
     quantity: int = 1
     weight_kg: float = 2.0
     priority_level: str = "normal"  # low | normal | high | urgent
+    held: bool = False
 
     def __post_init__(self) -> None:
         if not self.order_code:
@@ -96,6 +97,7 @@ class Task:
             "quantity": self.quantity,
             "weight_kg": self.weight_kg,
             "priority_level": self.priority_level,
+            "held": self.held,
         }
 
 
@@ -118,6 +120,7 @@ class TaskQueue:
         product_id: str | None = None,
         product_name: str | None = None,
         order_code: str = "",
+        held: bool = False,
     ) -> Task:
         """Create and enqueue a new task, optionally at the head of the queue."""
         task = Task(
@@ -133,6 +136,7 @@ class TaskQueue:
             product_id=product_id,
             product_name=product_name,
             order_code=order_code,
+            held=held,
         )
         self._next_id += 1
         if priority:
@@ -152,8 +156,22 @@ class TaskQueue:
             new_tasks.update(self._tasks)
             self._tasks = new_tasks
 
-    def get_pending(self) -> list[Task]:
-        return [t for t in self._tasks.values() if t.status == TaskStatus.PENDING]
+    def get_pending(self, include_held: bool = False) -> list[Task]:
+        return [
+            t for t in self._tasks.values()
+            if t.status == TaskStatus.PENDING and (include_held or not t.held)
+        ]
+
+    def get_held(self) -> list[Task]:
+        return [t for t in self._tasks.values() if t.status == TaskStatus.PENDING and t.held]
+
+    def release_held(self) -> int:
+        released = 0
+        for t in self._tasks.values():
+            if t.status == TaskStatus.PENDING and t.held:
+                t.held = False
+                released += 1
+        return released
 
     def get_all(self) -> list[Task]:
         return list(self._tasks.values())

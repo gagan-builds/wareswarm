@@ -371,3 +371,89 @@ def test_deadlock_recovery_challenge_no_endless_loop():
     assert done_checkpoints[0] >= 15
     assert done_checkpoints[1] > done_checkpoints[0]
     assert done_checkpoints[2] > done_checkpoints[1]
+
+
+def test_bulk_orders_queue_start_as_robots_free():
+    from app.api.routes_operations import BulkOrdersRequest, QueueStartRequest, create_bulk_orders, start_queued_orders_endpoint
+    from app.core.simulator import simulator
+
+    simulator.configure(SimConfig(
+        num_robots=2,
+        map_preset="open_floor",
+        coordination="swarm",
+        auto_assign_tasks=False,
+        battery_enabled=False,
+        seed=21,
+    ))
+    simulator.reset()
+
+    r0, r1 = simulator.robots[0], simulator.robots[1]
+    res = simulator.assign_robot_manual(robot_id=r0.robot_id, pickup_row=4, pickup_col=8, dest_row=8, dest_col=12)
+    assert res["status"] == "success"
+    assert simulator.busy_robot_count() == 1
+    assert simulator.free_robot_count() == 1
+
+    # Stage 4 bulk orders in queue (held initially)
+    bulk = _run_coro(create_bulk_orders(BulkOrdersRequest(count=4, start_mode="queue", start_simulation=False)))
+    assert bulk["count"] == 4
+    assert bulk["queue_status"]["queued_count"] == 4
+
+    # Free robot shouldn't take held orders before queue is started
+    simulator._tick_once()
+    assert r1.task_id is None
+    assert simulator.queue_status()["queued_count"] == 4
+
+    # Start queue so free robots start immediately and busy robot picks up next once free
+    started = _run_coro(start_queued_orders_endpoint(QueueStartRequest(mode="when_each_free", start_simulation=False)))
+    assert started["queued_count"] == 0
+    assert started["dispatch_queue_active"] is True
+
+    for _ in range(120):
+        simulator._tick_once()
+
+    # Original manual task (1) + 4 bulk orders = 5 tasks completed; no extra infinite tasks generated
+    assert simulator.metrics.tasks_completed == 5
+    assert simulator.dispatch_queue_active is False
+
+
+def test_bulk_orders_queue_wait_until_all_robots_free():
+    from app.api.routes_operations import BulkOrdersRequest, create_bulk_orders
+    from app.core.simulator import simulator
+
+    simulator.configure(SimConfig(
+        num_robots=2,
+        map_preset="open_floor",
+        coordination="swarm",
+        auto_assign_tasks=False,
+        battery_enabled=False,
+        seed=33,
+    ))
+    simulator.reset()
+
+    r0, r1 = simulator.robots[0], simulator.robots[1]
+    res = simulator.assign_robot_manual(robot_id=r0.robot_id, pickup_row=4, pickup_col=6, dest_row=6, dest_col=8)
+    assert res["status"] == "success"
+
+    # Enqueue 3 bulk orders configured to wait until busy robots finish
+    bulk = _run_coro(create_bulk_orders(BulkOrdersRequest(count=3, start_mode="when_all_free", start_simulation=False)))
+    assert bulk["queue_status"]["wait_for_robots_free"] is True
+    assert bulk["queue_status"]["queued_count"] == 3
+
+    # While r0 is still busy on task #1, free r1 must NOT pull held queued orders yet
+    while r0.task_id is not None:
+        simulator._tick_once()
+        if r0.task_id is not None:
+            assert simulator.queue_status()["queued_count"] == 3
+
+    # Once r0 finishes its current task, the next tick releases all 3 held orders to free robots
+    saw_release = False
+    for _ in range(120):
+        simulator._tick_once()
+        if not simulator.wait_for_robots_free and simulator.queue_status()["queued_count"] == 0:
+            saw_release = True
+        if simulator.metrics.tasks_completed >= 4:
+            break
+
+    assert saw_release is True
+    assert simulator.metrics.tasks_completed == 4
+    assert simulator.dispatch_queue_active is False

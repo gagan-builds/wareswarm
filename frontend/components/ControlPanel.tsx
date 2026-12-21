@@ -121,6 +121,12 @@ export default function ControlPanel({
 
     charging_speed_pct: 8,
 
+    energy_drain_move_wh: 0.45,
+
+    energy_drain_wait_wh: 0.05,
+
+    battery_safety_margin_pct: 12,
+
   });
 
 
@@ -290,6 +296,12 @@ export default function ControlPanel({
 
         charging_speed_pct: state.config?.charging_speed_pct ?? prev.charging_speed_pct,
 
+        energy_drain_move_wh: state.config?.energy_drain_move_wh ?? prev.energy_drain_move_wh,
+
+        energy_drain_wait_wh: state.config?.energy_drain_wait_wh ?? prev.energy_drain_wait_wh,
+
+        battery_safety_margin_pct: state.config?.battery_safety_margin_pct ?? prev.battery_safety_margin_pct,
+
       }));
 
     }
@@ -349,6 +361,9 @@ export default function ControlPanel({
       battery_capacity_wh: Number(cfg.battery_capacity_wh),
       low_battery_threshold: Number(cfg.low_battery_threshold),
       charging_speed_pct: Number(cfg.charging_speed_pct),
+      energy_drain_move_wh: Number(cfg.energy_drain_move_wh),
+      energy_drain_wait_wh: Number(cfg.energy_drain_wait_wh),
+      battery_safety_margin_pct: Number(cfg.battery_safety_margin_pct),
       preserve_grid: true,
       cells: state?.grid?.cells,
     };
@@ -380,6 +395,9 @@ export default function ControlPanel({
       battery_capacity_wh: Number(base.battery_capacity_wh),
       low_battery_threshold: Number(base.low_battery_threshold),
       charging_speed_pct: Number(base.charging_speed_pct),
+      energy_drain_move_wh: Number(base.energy_drain_move_wh),
+      energy_drain_wait_wh: Number(base.energy_drain_wait_wh),
+      battery_safety_margin_pct: Number(base.battery_safety_margin_pct),
     };
     onReset(payload);
   };
@@ -1448,6 +1466,11 @@ export default function ControlPanel({
                   {field('Cap (Wh)', numInput('battery_capacity_wh', 20, 500, 10))}
                   {field('Low (%)', numInput('low_battery_threshold', 5, 50, 5))}
                   {field('Chg (%/t)', numInput('charging_speed_pct', 1, 50, 1))}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {field('Move (Wh)', numInput('energy_drain_move_wh', 0.05, 5, 0.05))}
+                  {field('Wait (Wh)', numInput('energy_drain_wait_wh', 0.01, 2, 0.01))}
+                  {field('Margin (%)', numInput('battery_safety_margin_pct', 0, 40, 2))}
                 </div>
               </div>
 

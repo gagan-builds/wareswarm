@@ -115,6 +115,12 @@ class SimConfigRequest(BaseModel):
 
     charging_speed_pct: Optional[float] = Field(default=8.0, ge=1.0, le=50.0)
 
+    energy_drain_move_wh: Optional[float] = Field(default=0.45, ge=0.05, le=5.0)
+
+    energy_drain_wait_wh: Optional[float] = Field(default=0.05, ge=0.0, le=1.0)
+
+    battery_safety_margin_pct: Optional[float] = Field(default=10.0, ge=0.0, le=40.0)
+
     preserve_grid: Optional[bool] = False
 
     cells: Optional[list[list[int]]] = None
@@ -339,6 +345,12 @@ async def get_config():
         "low_battery_threshold": getattr(cfg, "low_battery_threshold", 20.0),
 
         "charging_speed_pct": getattr(cfg, "charging_speed_pct", 8.0),
+
+        "energy_drain_move_wh": getattr(cfg, "energy_drain_move_wh", 0.45),
+
+        "energy_drain_wait_wh": getattr(cfg, "energy_drain_wait_wh", 0.05),
+
+        "battery_safety_margin_pct": getattr(cfg, "battery_safety_margin_pct", 10.0),
 
     }
 
@@ -614,4 +626,126 @@ async def load_scenario_endpoint(scenario_id: str):
         "scenario": sc,
         "state": simulator.get_state(),
     }
+
+
+class DisableRobotRequest(BaseModel):
+    robot_id: int
+    disabled: bool = True
+
+
+@router.post("/robot/disable")
+async def disable_robot_endpoint(req: DisableRobotRequest):
+    """Disable (simulate hardware fault -> static obstacle + cargo handoff) or re-enable a robot."""
+    res = simulator.disable_robot(req.robot_id, disabled=req.disabled)
+    if res.get("status") == "error":
+        raise HTTPException(404, res.get("message", "Robot not found"))
+    await _notify()
+    return res
+
+
+class DemoPhaseRequest(BaseModel):
+    phase: Literal["naive_collisions", "swarm_avoidance", "deadlock_recovery"]
+    start_simulation: bool = True
+
+
+@router.post("/demo/phase")
+async def start_demo_phase(req: DemoPhaseRequest):
+    """Configure real deterministic simulation phases for the 60-second Guided Demo."""
+    if req.phase == "deadlock_recovery":
+        res = await load_scenario_endpoint("deadlock_recovery_challenge")
+        if req.start_simulation:
+            try:
+                simulator.start()
+            except RuntimeError:
+                pass
+            await _notify()
+        return {"status": "ok", "phase": req.phase, "state": res.get("state")}
+
+    coord = "naive" if req.phase == "naive_collisions" else "swarm"
+    planner = "astar" if req.phase == "naive_collisions" else "space_time_astar"
+    cfg = SimConfig(
+        num_robots=8,
+        planner=planner,
+        heuristic="manhattan",
+        connectivity=4,
+        coordination=coord,
+        allocation="nearest",
+        task_rate=0.65,
+        auto_assign_tasks=True,
+        seed=101,
+        speed=1.5,
+        map_preset="congested",
+        battery_enabled=False,
+    )
+    simulator.configure(cfg)
+    simulator.reset(preserve_grid=False)
+    if req.start_simulation:
+        try:
+            simulator.start()
+        except RuntimeError:
+            pass
+    await _notify()
+    return {"status": "ok", "phase": req.phase, "state": simulator.get_state()}
+
+
+class ShareScenarioPayload(BaseModel):
+    map_preset: str = "warehouse"
+    seed: Optional[int] = 42
+    num_robots: int = Field(default=5, ge=1, le=30)
+    planner: Literal["astar", "dijkstra", "space_time_astar"] = "astar"
+    heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan"
+    connectivity: Literal[4, 8] = 4
+    coordination: Literal["swarm", "naive"] = "swarm"
+    allocation: Literal[
+        "nearest", "fcfs", "round_robin", "hungarian",
+        "priority", "battery_aware", "congestion_aware", "cost_optimized"
+    ] = "nearest"
+    speed: float = Field(default=1.0, ge=0.25, le=10.0)
+    auto_assign_tasks: bool = False
+    task_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    battery_enabled: bool = True
+    battery_capacity_wh: float = Field(default=100.0, ge=10.0, le=1000.0)
+    low_battery_threshold: float = Field(default=20.0, ge=5.0, le=50.0)
+    charging_speed_pct: float = Field(default=8.0, ge=1.0, le=50.0)
+    energy_drain_move_wh: float = Field(default=0.45, ge=0.05, le=5.0)
+    energy_drain_wait_wh: float = Field(default=0.05, ge=0.0, le=1.0)
+    battery_safety_margin_pct: float = Field(default=10.0, ge=0.0, le=40.0)
+    grid_width: int = Field(default=30, ge=5, le=60)
+    grid_height: int = Field(default=20, ge=5, le=40)
+    cells: Optional[list[list[int]]] = None
+
+
+@router.post("/share")
+async def create_shared_scenario(payload: ShareScenarioPayload, db: Session = Depends(get_db)):
+    """Validate and persist a shareable scenario snapshot under a short ID."""
+    import secrets
+    from app.db.models import SharedScenario
+
+    data = payload.model_dump()
+    if data.get("cells") is not None:
+        rows = data["cells"]
+        if not rows or not rows[0] or len(rows) > 40 or len(rows[0]) > 60:
+            raise HTTPException(422, "Invalid grid dimensions in shared scenario")
+        row_len = len(rows[0])
+        for row in rows:
+            if len(row) != row_len or any(v not in (0, 1, 2, 3, 4) for v in row):
+                raise HTTPException(422, "Invalid cell data in shared scenario")
+
+    short_id = secrets.token_urlsafe(6).replace("-", "").replace("_", "")[:8]
+    rec = SharedScenario(short_id=short_id, payload=data)
+    db.add(rec)
+    db.commit()
+    return {"status": "created", "short_id": short_id}
+
+
+@router.get("/share/{short_id}")
+async def load_shared_scenario(short_id: str, db: Session = Depends(get_db)):
+    """Retrieve and validate a persisted shareable scenario by short ID."""
+    from app.db.models import SharedScenario
+
+    rec = db.query(SharedScenario).filter(SharedScenario.short_id == short_id).first()
+    if not rec:
+        raise HTTPException(404, f"Shared scenario '{short_id}' not found")
+    validated = ShareScenarioPayload(**rec.payload)
+    return {"status": "ok", "short_id": short_id, "scenario": validated.model_dump()}
 

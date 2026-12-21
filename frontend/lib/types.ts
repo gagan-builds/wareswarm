@@ -69,6 +69,10 @@ export interface RobotData {
   col: number;                         // Current grid column index [0..width-1]
   state: RobotState;                   // Current operational state
   path: [number, number][];            // Planned waypoint sequence as [[row, col], ...]
+  previous_path?: [number, number][];  // Previous planned path before dynamic replan (shown dashed)
+  last_replan_ms?: number;             // Most recent replan duration in milliseconds
+  blocked_reason?: string | null;      // Planner reason when no valid route exists
+  flagged_blocked?: boolean;           // Explicit "blocked" flag when unreachable
   goal: [number, number] | null;       // Current target cell [row, col] or null if idle
   carrying: boolean;                   // True if currently transporting a pod/package
   task_id: number | null;              // ID of currently assigned warehouse task or null
@@ -107,6 +111,10 @@ export interface TaskData {
   quantity?: number;
   weight_kg?: number;
   priority_level?: 'low' | 'normal' | 'high' | 'urgent';
+  deadline_tick?: number | null;
+  delay_ticks?: number;
+  on_time?: boolean | null;
+  handoff_from_robot_id?: number | null;
   held?: boolean;
 }
 
@@ -147,6 +155,12 @@ export interface GlobalMetrics {
   avg_battery_pct?: number;
   charging_robots?: number;
   failed_robots?: number;
+  urgent_completed?: number;
+  urgent_on_time_pct?: number;
+  urgent_avg_delay?: number;
+  normal_completed?: number;
+  normal_on_time_pct?: number;
+  normal_avg_delay?: number;
 }
 
 /** Warehouse 2D floor grid structure and layout. */
@@ -175,6 +189,9 @@ export interface SimConfigData {
   battery_capacity_wh?: number;
   low_battery_threshold?: number;
   charging_speed_pct?: number;
+  energy_drain_move_wh?: number;
+  energy_drain_wait_wh?: number;
+  battery_safety_margin_pct?: number;
 }
 
 /** Full state snapshot broadcast by the backend simulator on every tick or HTTP request. */
@@ -195,13 +212,21 @@ export interface SimState {
     deadlock: number[][];
     energy: number[][];
     charging?: number[][];
+    conflicts?: number[][];
+    congestion?: number[][];
   };
   debug_overlay?: {
     reservations: Array<{ row: number; col: number; t_offset: number; robot_id: number }>;
     wait_edges: Array<{ waiter: number; blocker: number; cell?: [number, number] }>;
     expanded_nodes: number;
   };
-  bottleneck_insights?: Array<{ row: number; col: number; wait_ticks: number }>;
+  bottleneck_insights?: Array<{
+    row: number;
+    col: number;
+    wait_ticks: number;
+    conflicts_prevented?: number;
+    total_congestion?: number;
+  }>;
   order_queue?: {
     queued_count: number;
     pending_count: number;
@@ -296,6 +321,27 @@ export interface MAPFCompareResult {
   prioritized_sta: MAPFSolverMetrics;
   cooperative_astar?: MAPFSolverMetrics;
   whca_star?: MAPFSolverMetrics;
+}
+
+export interface ScalingRow {
+  planner: string;
+  num_robots: number;
+  runs: number;
+  successes: number;
+  timeouts: number;
+  success_rate_pct: number;
+  avg_throughput: number;
+  avg_planning_time_ms: number;
+  avg_tasks_completed: number;
+}
+
+export interface ScalingBenchmarkResult {
+  map_preset: string;
+  planners: string[];
+  robot_counts: number[];
+  seeds: number[];
+  timeout_ms: number;
+  rows: ScalingRow[];
 }
 
 /** Execution metrics for a single headless simulation run. */

@@ -68,10 +68,15 @@ class Task:
     weight_kg: float = 2.0
     priority_level: str = "normal"  # low | normal | high | urgent
     held: bool = False
+    deadline_tick: int | None = None
+    handoff_from_robot_id: int | None = None
 
     def __post_init__(self) -> None:
         if not self.order_code:
             self.order_code = f"ORD-{self.task_id:03d}"
+        if self.deadline_tick is None:
+            sla = 40 if self.priority_level == "urgent" else (55 if self.priority_level == "high" else 80)
+            self.deadline_tick = self.created_tick + sla
 
     @property
     def completion_time(self) -> int | None:
@@ -79,6 +84,18 @@ class Task:
         if self.completed_tick is not None:
             return self.completed_tick - self.created_tick
         return None
+
+    @property
+    def delay_ticks(self) -> int | None:
+        if self.completed_tick is None or self.deadline_tick is None:
+            return None
+        return max(0, self.completed_tick - self.deadline_tick)
+
+    @property
+    def on_time(self) -> bool | None:
+        if self.completed_tick is None or self.deadline_tick is None:
+            return None
+        return self.completed_tick <= self.deadline_tick
 
     def to_dict(self) -> dict:
         return {
@@ -92,6 +109,10 @@ class Task:
             "assigned_tick": self.assigned_tick,
             "completed_tick": self.completed_tick,
             "completion_time": self.completion_time,
+            "deadline_tick": self.deadline_tick,
+            "delay_ticks": self.delay_ticks,
+            "on_time": self.on_time,
+            "handoff_from_robot_id": self.handoff_from_robot_id,
             "product_id": self.product_id,
             "product_name": self.product_name,
             "quantity": self.quantity,
@@ -121,6 +142,7 @@ class TaskQueue:
         product_name: str | None = None,
         order_code: str = "",
         held: bool = False,
+        deadline_tick: int | None = None,
     ) -> Task:
         """Create and enqueue a new task, optionally at the head of the queue."""
         task = Task(
@@ -137,6 +159,7 @@ class TaskQueue:
             product_name=product_name,
             order_code=order_code,
             held=held,
+            deadline_tick=deadline_tick,
         )
         self._next_id += 1
         if priority:

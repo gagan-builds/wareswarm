@@ -7,11 +7,19 @@
 
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
-import HomeDemoCanvas from '../components/HomeDemoCanvas';
+
+const TERM_TOOLTIPS = {
+  MAPF: 'Multi-Agent Path Finding — finding collision-free paths for many robots on a shared floor at the same time.',
+  'Space-Time A*': 'Plans paths across grid coordinates and future time ticks (row, col, t) so robots avoid stepping into reserved spaces.',
+  CBS: 'Conflict-Based Search — plans paths independently, then adds constraints whenever robots collide until every path is conflict-free.',
+} as const;
+
+type TermKey = keyof typeof TERM_TOOLTIPS;
 
 export default function LandingPage() {
+  const [activeTerm, setActiveTerm] = useState<TermKey | null>(null);
   return (
     <div className="min-h-screen bg-background text-white selection:bg-cyan-600 selection:text-white overflow-x-clip">
       {/* Subtle Ambient Hero Glow (radial gradient avoids heavy CSS blur repaints while scrolling) */}
@@ -26,19 +34,52 @@ export default function LandingPage() {
           <span className="text-accent font-semibold">Autonomous Fleet Simulation & MAPF Lab</span>
         </div>
 
-        <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.12] mb-5 max-w-5xl">
+        <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.12] mb-4 max-w-5xl">
           Intelligent Warehouse Robotics{' '}
           <span className="text-accent">Simulation &amp; Optimization</span>{' '}
           Platform
         </h1>
 
-        <p className="max-w-2xl text-sm sm:text-base text-gray-400 leading-relaxed mb-8">
-          Simulate multi-agent AGV fleets, explain coordination decisions live, compare{' '}
-          <strong className="text-white">Space-Time A* (x, y, t)</strong>,{' '}
-          <strong className="text-white">Conflict-Based Search</strong>, and{' '}
-          <strong className="text-white">Hungarian / Genetic Optimizers</strong>, and benchmark how deadlock
-          recovery eliminates collisions in real time — no registration required.
+        <p className="max-w-2xl text-base sm:text-lg text-white font-medium mb-3">
+          WareSwarm helps warehouse robots move goods without crashing or getting stuck.
         </p>
+
+        <p className="max-w-2xl text-sm sm:text-base text-gray-400 leading-relaxed mb-4">
+          Simulate multi-agent AGV fleets, inspect live coordination decisions, and test pathfinding strategies in seconds — no registration required.
+        </p>
+
+        {/* Mobile-Friendly Interactive Term Tooltips (MAPF, Space-Time A*, CBS) */}
+        <div className="max-w-2xl w-full flex flex-col items-center gap-2 mb-8">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span className="text-gray-500">Key terms (tap or hover):</span>
+            {(Object.keys(TERM_TOOLTIPS) as TermKey[]).map((term) => {
+              const isOpen = activeTerm === term;
+              return (
+                <button
+                  key={term}
+                  type="button"
+                  onMouseEnter={() => setActiveTerm(term)}
+                  onFocus={() => setActiveTerm(term)}
+                  onClick={() => setActiveTerm((prev) => (prev === term ? null : term))}
+                  aria-expanded={isOpen}
+                  className={`px-2.5 py-1 rounded-full border font-mono text-[11px] transition-colors ${
+                    isOpen
+                      ? 'bg-accent text-white border-sky-400'
+                      : 'bg-surface-2 text-sky-300 border-gray-700 hover:border-sky-500/60'
+                  }`}
+                >
+                  {term} ⓘ
+                </button>
+              );
+            })}
+          </div>
+          {activeTerm && (
+            <div className="w-full max-w-xl px-4 py-2.5 rounded-xl bg-surface border border-sky-500/40 text-xs text-gray-200 text-center shadow-lg">
+              <strong className="text-sky-300 font-mono mr-1.5">{activeTerm}:</strong>
+              {TERM_TOOLTIPS[activeTerm]}
+            </div>
+          )}
+        </div>
 
         {/* Product-First Action Buttons */}
         <div className="flex flex-wrap items-center justify-center gap-3 mb-10">
@@ -67,11 +108,6 @@ export default function LandingPage() {
           </Link>
         </div>
 
-        {/* Live Animated Warehouse Demonstration */}
-        <div className="w-full mb-10 text-left">
-          <HomeDemoCanvas />
-        </div>
-
         {/* Accurate Technical Capabilities Bar */}
         <div className="w-full grid grid-cols-2 md:grid-cols-4 gap-3 bg-surface border border-surface-2 p-5 rounded-2xl shadow-lg">
           <div className="text-left p-2.5">
@@ -96,6 +132,52 @@ export default function LandingPage() {
             <span className="text-xs text-gray-400 block mb-1">Fleet Scaling</span>
             <span className="text-xl sm:text-2xl font-extrabold text-amber-400 font-mono">1–30 AGVs</span>
             <span className="text-[11px] text-gray-500 block mt-0.5">Deterministic seeded benchmarks</span>
+          </div>
+        </div>
+      </section>
+
+      {/* =================================================================== */}
+      {/* 1.5 HOW IT WORKS (3-STEP WALKTHROUGH)                               */}
+      {/* =================================================================== */}
+      <section className="py-12 px-6 max-w-6xl mx-auto border-t border-surface-2">
+        <div className="text-center max-w-2xl mx-auto mb-8">
+          <h2 className="text-xs font-bold text-accent uppercase tracking-widest mb-2">
+            How It Works
+          </h2>
+          <h3 className="text-2xl sm:text-3xl font-extrabold text-white">
+            Three Steps From Warehouse Layout to Safe Routing
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="bg-surface border border-surface-2 rounded-2xl p-5 space-y-2">
+            <span className="inline-block px-2.5 py-0.5 rounded-full bg-blue-950 border border-blue-700/60 text-blue-300 font-mono text-xs font-bold">
+              Step 1
+            </span>
+            <h4 className="text-base font-bold text-white">Set Up Floor &amp; Orders</h4>
+            <p className="text-xs text-gray-400 leading-relaxed">
+              Choose a warehouse preset or paint custom shelves, pickup bays, dropoffs, and chargers, then queue normal or urgent orders.
+            </p>
+          </div>
+
+          <div className="bg-surface border border-surface-2 rounded-2xl p-5 space-y-2">
+            <span className="inline-block px-2.5 py-0.5 rounded-full bg-sky-950 border border-sky-700/60 text-sky-300 font-mono text-xs font-bold">
+              Step 2
+            </span>
+            <h4 className="text-base font-bold text-white">Allocate &amp; Reserve Paths</h4>
+            <p className="text-xs text-gray-400 leading-relaxed">
+              Python task allocators check distance, priority deadlines, and battery margin, while Space-Time planners reserve future cells step by step.
+            </p>
+          </div>
+
+          <div className="bg-surface border border-surface-2 rounded-2xl p-5 space-y-2">
+            <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-950 border border-emerald-700/60 text-emerald-300 font-mono text-xs font-bold">
+              Step 3
+            </span>
+            <h4 className="text-base font-bold text-white">Re-plan &amp; Recover Live</h4>
+            <p className="text-xs text-gray-400 leading-relaxed">
+              Block an aisle or disable a robot anytime — remaining AGVs detour cleanly, resolve deadlocks automatically, and explain every wait on screen.
+            </p>
           </div>
         </div>
       </section>

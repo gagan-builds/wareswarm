@@ -262,6 +262,39 @@ export const api = {
       method: 'POST',
     }),
 
+  /** HTTP POST /api/sim/robot/disable — disable/enable a robot & reassign/handoff its task */
+  disableRobot: (robot_id: number, disabled = true) =>
+    request<{ status: string; robot_id: number; disabled: boolean; handoff_task_id?: number | null; events?: any[] }>(
+      '/api/sim/robot/disable',
+      {
+        method: 'POST',
+        body: JSON.stringify({ robot_id, disabled }),
+      }
+    ),
+
+  /** HTTP POST /api/sim/demo/phase — switch live 60-second guided demo phase */
+  startDemoPhase: (phase: 'naive_collisions' | 'swarm_avoidance' | 'deadlock_recovery', start_simulation = true) =>
+    request<{ status: string; phase: string; seed: number; caption: string }>(
+      '/api/sim/demo/phase',
+      {
+        method: 'POST',
+        body: JSON.stringify({ phase, start_simulation }),
+      }
+    ),
+
+  /** HTTP POST /api/sim/share — store scenario payload on backend under short ID */
+  shareScenario: (scenario: Record<string, unknown>) =>
+    request<{ status: string; short_id: string }>('/api/sim/share', {
+      method: 'POST',
+      body: JSON.stringify(scenario),
+    }),
+
+  /** HTTP GET /api/sim/share/{shortId} — fetch shared scenario by short ID */
+  getSharedScenario: (shortId: string) =>
+    request<{ status: string; short_id: string; scenario: Record<string, unknown> }>(
+      `/api/sim/share/${encodeURIComponent(shortId)}`
+    ),
+
   // ---- Map ----
 
   /**
@@ -443,6 +476,20 @@ export const api = {
     cells?: number[][];
   }) =>
     request('/api/compare/modes', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  /** HTTP POST /api/compare/scaling — multi-robot scaling benchmark across seeds & timeout */
+  runScalingBenchmark: (params: {
+    map_preset?: string;
+    planners?: string[];
+    robot_counts?: number[];
+    seeds?: number[];
+    max_ticks?: number;
+    timeout_ms?: number;
+  }) =>
+    request('/api/compare/scaling', {
       method: 'POST',
       body: JSON.stringify(params),
     }),

@@ -33,6 +33,7 @@ export default function OperationsPage() {
     product_id: 'SKU-101',
     quantity: 1,
     priority_level: 'normal',
+    deadline_ticks: 80,
   });
   const [bulkCount, setBulkCount] = useState(5);
   const [bulkPriority, setBulkPriority] = useState<string>('');
@@ -237,7 +238,7 @@ export default function OperationsPage() {
       {/* ==================== TAB 1: ORDERS ==================== */}
       {tab === 'orders' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
             {[
               ['Total Orders', ordersData.analytics.total ?? 0, 'text-white'],
               ['Queued (Held)', ordersData.analytics.queued ?? 0, 'text-amber-300'],
@@ -245,10 +246,20 @@ export default function OperationsPage() {
               ['In Progress', (ordersData.analytics.assigned ?? 0) + (ordersData.analytics.in_flight ?? 0), 'text-sky-400'],
               ['Completed', ordersData.analytics.done ?? 0, 'text-emerald-400'],
               ['Avg Fulfilment', `${ordersData.analytics.avg_fulfilment_ticks ?? 0}t`, 'text-indigo-400'],
+              [
+                'Urgent SLA',
+                `${ordersData.analytics.urgent_on_time_pct ?? 100}% (${ordersData.analytics.urgent_avg_delay ?? 0}t dly)`,
+                'text-rose-400',
+              ],
+              [
+                'Normal SLA',
+                `${ordersData.analytics.normal_on_time_pct ?? 100}% (${ordersData.analytics.normal_avg_delay ?? 0}t dly)`,
+                'text-cyan-400',
+              ],
             ].map(([lbl, val, cls]) => (
               <div key={String(lbl)} className="bg-surface border border-surface-2 rounded-xl p-3">
                 <span className="text-[11px] text-gray-400 block">{lbl}</span>
-                <span className={`text-xl font-extrabold font-mono ${cls}`}>{val}</span>
+                <span className={`text-base sm:text-lg font-extrabold font-mono ${cls}`}>{val}</span>
               </div>
             ))}
           </div>
@@ -270,7 +281,7 @@ export default function OperationsPage() {
                   ))}
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="text-[11px] text-gray-400 block mb-1">Quantity</label>
                   <input
@@ -286,7 +297,14 @@ export default function OperationsPage() {
                   <label className="text-[11px] text-gray-400 block mb-1">Priority</label>
                   <select
                     value={newOrder.priority_level}
-                    onChange={(e) => setNewOrder((p) => ({ ...p, priority_level: e.target.value }))}
+                    onChange={(e) => {
+                      const pr = e.target.value;
+                      setNewOrder((p) => ({
+                        ...p,
+                        priority_level: pr,
+                        deadline_ticks: pr === 'urgent' ? 40 : pr === 'high' ? 55 : 80,
+                      }));
+                    }}
                     className="w-full bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700"
                   >
                     <option value="low">Low</option>
@@ -294,6 +312,17 @@ export default function OperationsPage() {
                     <option value="high">High</option>
                     <option value="urgent">Urgent</option>
                   </select>
+                </div>
+                <div>
+                  <label className="text-[11px] text-gray-400 block mb-1">SLA (ticks)</label>
+                  <input
+                    type="number"
+                    min={15}
+                    max={500}
+                    value={newOrder.deadline_ticks}
+                    onChange={(e) => setNewOrder((p) => ({ ...p, deadline_ticks: Number(e.target.value) }))}
+                    className="w-full bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700 font-mono"
+                  />
                 </div>
               </div>
               <button type="submit" className="w-full py-2 bg-accent hover:bg-blue-500 text-white text-xs font-bold rounded-lg">
@@ -406,6 +435,7 @@ export default function OperationsPage() {
                   <th className="py-2.5 px-3">Qty / Weight</th>
                   <th className="py-2.5 px-3">Pickup → Dropoff</th>
                   <th className="py-2.5 px-3">Priority</th>
+                  <th className="py-2.5 px-3">Deadline / SLA</th>
                   <th className="py-2.5 px-3">Robot</th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3">Action</th>
@@ -436,6 +466,16 @@ export default function OperationsPage() {
                       )}>
                         {o.priority_level || 'normal'}
                       </span>
+                    </td>
+                    <td className="py-2 px-3 font-mono text-[11px]">
+                      {o.deadline_tick !== null && o.deadline_tick !== undefined ? (
+                        <span className={
+                          o.on_time === false ? 'text-rose-400' :
+                          o.on_time === true ? 'text-emerald-400' : 'text-gray-300'
+                        }>
+                          T{o.deadline_tick}{o.delay_ticks > 0 ? ` (+${o.delay_ticks}t late)` : o.on_time === true ? ' (on time)' : ''}
+                        </span>
+                      ) : '—'}
                     </td>
                     <td className="py-2 px-3 font-mono text-sky-400">{o.assigned_robot_id ? `R${o.assigned_robot_id}` : '—'}</td>
                     <td className="py-2 px-3 uppercase font-bold text-[10px]">

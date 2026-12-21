@@ -159,6 +159,26 @@ export default function MetricsPanel({ metrics }: Props) {
           <SmallKpi label="Re-plans" value={m.replan_count} color="#8b5cf6" />
           <SmallKpi label="Avg Plan Time" value={`${m.avg_planning_time_ms.toFixed(2)} ms`} />
           <SmallKpi label="Avg Delivery Time" value={`${m.avg_completion_time.toFixed(1)} t`} />
+          <SmallKpi
+            label="Urgent On-Time"
+            value={`${(m.urgent_on_time_pct ?? 100).toFixed(0)}%`}
+            color="#f43f5e"
+          />
+          <SmallKpi
+            label="Urgent Avg Delay"
+            value={`${(m.urgent_avg_delay ?? 0).toFixed(1)} t`}
+            color={(m.urgent_avg_delay ?? 0) > 0 ? '#f59e0b' : '#10b981'}
+          />
+          <SmallKpi
+            label="Normal On-Time"
+            value={`${(m.normal_on_time_pct ?? 100).toFixed(0)}%`}
+            color="#38bdf8"
+          />
+          <SmallKpi
+            label="Normal Avg Delay"
+            value={`${(m.normal_avg_delay ?? 0).toFixed(1)} t`}
+            color={(m.normal_avg_delay ?? 0) > 0 ? '#f59e0b' : '#10b981'}
+          />
         </div>
       </div>
 

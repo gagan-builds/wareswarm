@@ -114,13 +114,33 @@ def assign_hungarian(
     return assignments
 
 
+def _task_urgency_score(task: "Task", current_tick: int = 0) -> float:
+    """
+    Favor urgent orders while accruing waiting-age fairness so normal orders never starve.
+    Higher score = dispatched earlier.
+    """
+    prio = getattr(task, "priority_level", "normal")
+    base = PRIORITY_WEIGHT.get(prio, 2) * 25.0
+    age = max(0, current_tick - getattr(task, "created_tick", 0))
+    deadline = getattr(task, "deadline_tick", None)
+    slack_bonus = 0.0
+    if deadline is not None:
+        slack = deadline - current_tick
+        if slack <= 15:
+            slack_bonus = 20.0
+        elif slack <= 30:
+            slack_bonus = 10.0
+    return base + age * 1.5 + slack_bonus
+
+
 def assign_priority(
     idle_robots: list["Robot"],
     pending_tasks: list["Task"],
+    current_tick: int = 0,
 ) -> list[tuple["Robot", "Task"]]:
     ordered_tasks = sorted(
         pending_tasks,
-        key=lambda t: (-PRIORITY_WEIGHT.get(getattr(t, "priority_level", "normal"), 2), t.created_tick, t.task_id),
+        key=lambda t: (-_task_urgency_score(t, current_tick), t.created_tick, t.task_id),
     )
     available = list(idle_robots)
     assignments: list[tuple["Robot", "Task"]] = []
@@ -192,6 +212,7 @@ def assign_cost_optimized(
     idle_robots: list["Robot"],
     pending_tasks: list["Task"],
     all_robots: list["Robot"] | None = None,
+    current_tick: int = 0,
 ) -> list[tuple["Robot", "Task"]]:
     if not idle_robots or not pending_tasks:
         return []
@@ -215,7 +236,7 @@ def assign_cost_optimized(
         for j, task in enumerate(pending_tasks):
             dist = _manhattan(robot.row, robot.col, task.pickup_row, task.pickup_col)
             traffic = _local_congestion(task.pickup_row, task.pickup_col, fleet) * 2.0
-            prio_bonus = PRIORITY_WEIGHT.get(getattr(task, "priority_level", "normal"), 2) * 3.0
+            prio_bonus = min(40.0, _task_urgency_score(task, current_tick) * 0.25)
             cost[i, j] = max(0.1, dist + bat_pen + load_pen + traffic - prio_bonus)
 
     row_ind, col_ind = linear_sum_assignment(cost)
@@ -231,22 +252,30 @@ def allocate_tasks(
     idle_robots: list["Robot"],
     pending_tasks: list["Task"],
     all_robots: list["Robot"] | None = None,
+    current_tick: int = 0,
 ) -> list[tuple["Robot", "Task"]]:
     """Dispatch task assignment to the requested AI allocation strategy."""
     if not idle_robots or not pending_tasks:
         return []
+    # Apply gentle urgent + anti-starvation ordering when urgent/normal deadlines exist
+    has_urgent = any(getattr(t, "priority_level", "normal") in ("urgent", "high") for t in pending_tasks)
+    ordered_input = (
+        sorted(pending_tasks, key=lambda t: (-_task_urgency_score(t, current_tick), t.created_tick, t.task_id))
+        if has_urgent
+        else pending_tasks
+    )
     if strategy == "fcfs":
-        return assign_fcfs(idle_robots, pending_tasks)
+        return assign_fcfs(idle_robots, ordered_input)
     if strategy == "round_robin":
-        return assign_round_robin(idle_robots, pending_tasks)
+        return assign_round_robin(idle_robots, ordered_input)
     if strategy == "hungarian":
-        return assign_hungarian(idle_robots, pending_tasks)
+        return assign_hungarian(idle_robots, ordered_input)
     if strategy == "priority":
-        return assign_priority(idle_robots, pending_tasks)
+        return assign_priority(idle_robots, ordered_input, current_tick=current_tick)
     if strategy == "battery_aware":
-        return assign_battery_aware(idle_robots, pending_tasks)
+        return assign_battery_aware(idle_robots, ordered_input)
     if strategy == "congestion_aware":
-        return assign_congestion_aware(idle_robots, pending_tasks, all_robots)
+        return assign_congestion_aware(idle_robots, ordered_input, all_robots)
     if strategy == "cost_optimized":
-        return assign_cost_optimized(idle_robots, pending_tasks, all_robots)
-    return assign_nearest(idle_robots, pending_tasks)
+        return assign_cost_optimized(idle_robots, ordered_input, all_robots, current_tick=current_tick)
+    return assign_nearest(idle_robots, ordered_input)

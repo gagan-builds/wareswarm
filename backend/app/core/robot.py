@@ -102,11 +102,17 @@ class Robot:
     battery_capacity_wh: float = 100.0
     energy_consumed_wh: float = 0.0
     battery_health_pct: float = 100.0
+    energy_drain_move_wh: float = 0.45
+    energy_drain_wait_wh: float = 0.05
     payload_weight_kg: float = 0.0
     charging_target: tuple[int, int] | None = None
     deferred_task_id: int | None = None
     battery_depleted: bool = False
     failed: bool = False
+    # Dynamic replan & path telemetry
+    previous_path: list[tuple[int, int]] = field(default_factory=list)
+    last_replan_ms: float = 0.0
+    blocked_reason: str | None = None
     # Completed trail & Explainable Decision (Phase 9)
     trail: list[tuple[int, int]] = field(default_factory=list)
     decision: dict = field(default_factory=lambda: {
@@ -143,10 +149,15 @@ class Robot:
         self.waiting_ticks = 0
         self.start_task_tick = tick
 
-    def set_path(self, path: list[tuple[int, int]], goal: tuple[int, int]) -> None:
-        """Update the robot's planned path and goal."""
+    def set_path(self, path: list[tuple[int, int]], goal: tuple[int, int], replan_ms: float | None = None) -> None:
+        """Update the robot's planned path and goal, preserving previous path for visual diffing."""
+        if self.path:
+            self.previous_path = list(self.path)
         self.path = list(path)
         self.goal = goal
+        self.blocked_reason = None
+        if replan_ms is not None:
+            self.last_replan_ms = round(replan_ms, 3)
 
     def set_decision(
         self,
@@ -184,8 +195,8 @@ class Robot:
         self.total_moving += 1
         self.row, self.col = nr, nc
         self.waiting_ticks = 0
-        # Energy model: base drive drain + diagonal factor + payload weight penalty
-        base_wh = 0.45 * dist
+        # Energy model: configurable base drive drain + diagonal factor + payload weight penalty
+        base_wh = self.energy_drain_move_wh * dist
         weight_wh = (0.04 * self.payload_weight_kg * dist) if self.carrying_task else 0.0
         self.consume_energy(base_wh + weight_wh)
         return nr, nc
@@ -194,7 +205,7 @@ class Robot:
         """Increment wait counters."""
         self.waiting_ticks += 1
         self.total_wait += 1
-        self.consume_energy(0.05)
+        self.consume_energy(self.energy_drain_wait_wh)
 
     def to_dict(self) -> dict:
         active_ticks = self.total_moving + self.total_wait
@@ -208,6 +219,10 @@ class Robot:
             "col": self.col,
             "state": self.state.value,
             "path": [[r, c] for r, c in self.path],
+            "previous_path": [[r, c] for r, c in self.previous_path],
+            "last_replan_ms": round(self.last_replan_ms, 3),
+            "blocked_reason": self.blocked_reason,
+            "flagged_blocked": self.state == RobotState.BLOCKED,
             "goal": list(self.goal) if self.goal else None,
             "carrying": self.carrying_task,
             "task_id": self.task_id,

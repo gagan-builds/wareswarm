@@ -66,6 +66,9 @@ class SimConfig:
         battery_capacity_wh: float = 100.0,
         low_battery_threshold: float = 20.0,
         charging_speed_pct: float = 8.0,
+        energy_drain_move_wh: float = 0.45,
+        energy_drain_wait_wh: float = 0.05,
+        battery_safety_margin_pct: float = 10.0,
     ) -> None:
         self.num_robots = max(1, min(num_robots, settings.max_robots))
         self.planner = planner
@@ -87,6 +90,9 @@ class SimConfig:
         self.battery_capacity_wh = max(10.0, float(battery_capacity_wh))
         self.low_battery_threshold = max(5.0, min(50.0, float(low_battery_threshold)))
         self.charging_speed_pct = max(1.0, min(50.0, float(charging_speed_pct)))
+        self.energy_drain_move_wh = max(0.05, min(5.0, float(energy_drain_move_wh)))
+        self.energy_drain_wait_wh = max(0.0, min(1.0, float(energy_drain_wait_wh)))
+        self.battery_safety_margin_pct = max(0.0, min(40.0, float(battery_safety_margin_pct)))
 
 
 # ---------------------------------------------------------------------------
@@ -121,6 +127,8 @@ class Simulator:
         # Heatmap & Analytics telemetry
         self.movement_heat: list[list[float]] = []
         self.wait_heat: list[list[float]] = []
+        self.conflict_heat: list[list[float]] = []
+        self.congestion_heat: list[list[float]] = []
         self.deadlock_heat: list[list[float]] = []
         self.energy_heat: list[list[float]] = []
         self.charging_heat: list[list[float]] = []
@@ -239,12 +247,16 @@ class Simulator:
                 color=ROBOT_COLORS[i % len(ROBOT_COLORS)],
                 start_pos=(r, c),
                 battery_capacity_wh=getattr(cfg, "battery_capacity_wh", 100.0),
+                energy_drain_move_wh=getattr(cfg, "energy_drain_move_wh", 0.45),
+                energy_drain_wait_wh=getattr(cfg, "energy_drain_wait_wh", 0.05),
             )
             self.robots.append(robot)
 
         # Reset heatmaps & stress state
         self.movement_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
         self.wait_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
+        self.conflict_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
+        self.congestion_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
         self.deadlock_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
         self.energy_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
         self.charging_heat = [[0.0] * self.grid.width for _ in range(self.grid.height)]
@@ -291,6 +303,7 @@ class Simulator:
             battery_enabled=getattr(cfg, "battery_enabled", True),
             low_battery_threshold=getattr(cfg, "low_battery_threshold", 20.0),
             charging_speed_pct=getattr(cfg, "charging_speed_pct", 8.0),
+            battery_safety_margin_pct=getattr(cfg, "battery_safety_margin_pct", 10.0),
             disabled_chargers=self.disabled_chargers,
         )
 
@@ -423,9 +436,17 @@ class Simulator:
                     self.energy_heat[r.row][r.col] += 0.45 + (0.04 * r.payload_weight_kg if r.carrying_task else 0.0)
                 elif r.state == RobotState.WAITING:
                     self.wait_heat[r.row][r.col] += 1.0
-                    self.energy_heat[r.row][r.col] += 0.05
+                    if len(self.congestion_heat) == self.grid.height:
+                        self.congestion_heat[r.row][r.col] += 1.0
+                    self.energy_heat[r.row][r.col] += r.energy_drain_wait_wh
                 elif r.state == RobotState.CHARGING and len(self.charging_heat) == self.grid.height:
                     self.charging_heat[r.row][r.col] += 1.0
+            if self.coordinator and len(self.conflict_heat) == self.grid.height:
+                for cr, cc in self.coordinator.last_conflict_cells:
+                    if 0 <= cr < self.grid.height and 0 <= cc < self.grid.width:
+                        self.conflict_heat[cr][cc] += 1.0
+                        if len(self.congestion_heat) == self.grid.height:
+                            self.congestion_heat[cr][cc] += 1.0
             for ev in tick_events:
                 if ev.get("type") in ("deadlock_detected", "deadlock_resolved"):
                     rid = ev.get("leader") or ev.get("robot_id")
@@ -883,6 +904,128 @@ class Simulator:
             self.coordinator.robots = self.robots
         return robot
 
+    def disable_robot(self, robot_id: int, disabled: bool = True) -> dict:
+        """Disable/fail or re-enable a robot; disabled robots act as static obstacles and hand off tasks."""
+        target = next((r for r in self.robots if r.robot_id == robot_id), None)
+        if not target:
+            return {"status": "error", "message": f"Robot R{robot_id} not found"}
+
+        if not disabled:
+            target.failed = False
+            target.battery_depleted = False
+            target.blocked_reason = None
+            target.state = RobotState.IDLE
+            target.set_decision("idle", f"R{target.robot_id} re-enabled — ready for dispatch")
+            self.events_log.append({
+                "type": "robot_restored",
+                "tick": self.tick,
+                "robot_id": target.robot_id,
+            })
+            return {"status": "restored", "robot": target.to_dict()}
+
+        target.failed = True
+        target.state = RobotState.BLOCKED
+        target.blocked_reason = "Disabled by operator (static obstacle)"
+        target.set_decision(
+            "failed",
+            f"R{target.robot_id} disabled at ({target.row},{target.col}) — static obstacle",
+            reason="Robot disabled; active task reassigned to healthy fleet",
+        )
+
+        # Reassign unfinished task (and relocate pickup to failed robot position if carrying goods)
+        reassigned_to: int | None = None
+        if target.task_id:
+            task = self.task_queue.get_by_id(target.task_id)
+            was_carrying = target.carrying_task
+            target.carrying_task = False
+            target.payload_weight_kg = 0.0
+            target.task_id = None
+            target.goal = None
+            target.path = []
+            if task and task.status in (TaskStatus.ASSIGNED, TaskStatus.IN_FLIGHT):
+                if was_carrying:
+                    # Drop cargo on nearest accessible cell next to disabled robot for collection
+                    failed_cells = {(r.row, r.col) for r in self.robots if r.failed}
+                    adj = [
+                        (nr, nc)
+                        for nr, nc in self.grid.neighbours(target.row, target.col, self.config.connectivity)
+                        if (nr, nc) not in failed_cells
+                    ]
+                    handoff_r, handoff_c = adj[0] if adj else (target.row, target.col)
+                    task.pickup_row = handoff_r
+                    task.pickup_col = handoff_c
+                    task.handoff_from_robot_id = target.robot_id
+                    self.events_log.append({
+                        "type": "cargo_handoff",
+                        "tick": self.tick,
+                        "robot_id": target.robot_id,
+                        "task_id": task.task_id,
+                        "pickup": [handoff_r, handoff_c],
+                    })
+                task.status = TaskStatus.PENDING
+                task.assigned_robot_id = None
+                task.assigned_tick = None
+
+                # Immediately run optimizer to reassign to best healthy idle robot
+                from app.swarm.task_allocator import allocate_tasks
+                idle_healthy = [
+                    r for r in self.robots
+                    if r.robot_id != target.robot_id
+                    and not r.failed
+                    and not getattr(r, "battery_depleted", False)
+                    and r.state == RobotState.IDLE
+                    and r.charging_target is None
+                ]
+                if idle_healthy:
+                    pairs = allocate_tasks(
+                        self.config.allocation,
+                        idle_healthy,
+                        [task],
+                        all_robots=self.robots,
+                        current_tick=self.tick,
+                    )
+                    if pairs:
+                        rep, t_obj = pairs[0]
+                        t_obj.status = TaskStatus.ASSIGNED
+                        t_obj.assigned_robot_id = rep.robot_id
+                        t_obj.assigned_tick = self.tick
+                        rep.assign_task(t_obj.task_id, self.tick)
+                        rep.payload_weight_kg = getattr(t_obj, "weight_kg", 2.0)
+                        reassigned_to = rep.robot_id
+                        if self.coordinator:
+                            self.coordinator._plan_for_robot(rep, (t_obj.pickup_row, t_obj.pickup_col), self.tick)
+                            rep.state = RobotState.MOVING_TO_PICKUP
+                        self.events_log.append({
+                            "type": "task_reassigned",
+                            "tick": self.tick,
+                            "from_robot_id": target.robot_id,
+                            "robot_id": rep.robot_id,
+                            "task_id": t_obj.task_id,
+                            "pickup": [t_obj.pickup_row, t_obj.pickup_col],
+                        })
+        else:
+            target.path = []
+            target.goal = None
+
+        # Force other robots whose route passes through disabled robot cell to replan immediately
+        disabled_pos = (target.row, target.col)
+        for other in self.robots:
+            if other.robot_id == target.robot_id or other.failed:
+                continue
+            if disabled_pos in other.path or other.goal == disabled_pos:
+                other.needs_replan = True
+                if self.coordinator and other.goal and other.goal != disabled_pos:
+                    self.coordinator._plan_for_robot(other, other.goal, self.tick)
+
+        self.events_log.append({
+            "type": "robot_disabled",
+            "tick": self.tick,
+            "robot_id": target.robot_id,
+            "position": [target.row, target.col],
+            "reassigned_to": reassigned_to,
+        })
+        return {"status": "disabled", "disabled": True, "robot": target.to_dict(), "reassigned_to": reassigned_to, "handoff_task_id": reassigned_to}
+
     def add_obstacle(self, row: int, col: int) -> bool:
         """
         Place a dynamic obstacle at (row, col).
@@ -892,18 +1035,25 @@ class Simulator:
         if not self.grid.in_bounds(row, col):
             return False
         self.grid.set_cell(row, col, CellType.OBSTACLE)
-        # Invalidate paths that pass through this cell
+        # Invalidate paths that pass through this cell and replan immediately
         for robot in self.robots:
-            if (row, col) in robot.path or (row, col) == (robot.row, robot.col):
+            if not robot.failed and ((row, col) in robot.path or (row, col) == (robot.row, robot.col)):
                 robot.needs_replan = True
+                if self.coordinator and robot.goal and (row, col) != (robot.row, robot.col):
+                    self.coordinator._plan_for_robot(robot, robot.goal, self.tick)
         return True
 
     def toggle_cell(self, row: int, col: int, cell_type: int) -> bool:
-        """Toggle a cell type (from frontend map editor)."""
+        """Toggle a cell type during simulation and immediately replan affected robots."""
         if not self.grid.in_bounds(row, col):
             return False
         target_ct = CellType(cell_type)
         current_ct = self.grid.cell_type(row, col)
+        # Prevent placing an obstacle right on top of an occupied robot cell
+        if target_ct == CellType.OBSTACLE and current_ct != CellType.OBSTACLE:
+            if any(r.row == row and r.col == col for r in self.robots):
+                return False
+
         if target_ct == CellType.FREE:
             new_ct = CellType.FREE
         elif current_ct == target_ct:
@@ -916,9 +1066,51 @@ class Simulator:
         self._custom_grid = self.grid.clone()
 
         if new_ct == CellType.OBSTACLE:
+            affected = 0
+            max_ms = 0.0
             for robot in self.robots:
-                if (row, col) in robot.path:
+                if robot.failed:
+                    continue
+                if (row, col) in robot.path or robot.goal == (row, col):
                     robot.needs_replan = True
+                    affected += 1
+                    if self.coordinator and robot.goal:
+                        ok = self.coordinator._plan_for_robot(robot, robot.goal, self.tick)
+                        max_ms = max(max_ms, robot.last_replan_ms)
+                        if ok:
+                            robot.state = (
+                                RobotState.MOVING_TO_DROPOFF
+                                if (robot.carrying_task or robot.charging_target is not None)
+                                else RobotState.MOVING_TO_PICKUP
+                            )
+            self.events_log.append({
+                "type": "dynamic_obstacle",
+                "tick": self.tick,
+                "action": "blocked",
+                "cell": [row, col],
+                "affected_robots": affected,
+                "replan_ms": round(max_ms, 3),
+            })
+        elif new_ct == CellType.FREE:
+            recovered = 0
+            for robot in self.robots:
+                if robot.failed:
+                    continue
+                if (robot.state == RobotState.BLOCKED or robot.needs_replan) and robot.goal:
+                    if self.coordinator and self.coordinator._plan_for_robot(robot, robot.goal, self.tick):
+                        robot.state = (
+                            RobotState.MOVING_TO_DROPOFF
+                            if (robot.carrying_task or robot.charging_target is not None)
+                            else RobotState.MOVING_TO_PICKUP
+                        )
+                        recovered += 1
+            self.events_log.append({
+                "type": "dynamic_obstacle",
+                "tick": self.tick,
+                "action": "unblocked",
+                "cell": [row, col],
+                "recovered_robots": recovered,
+            })
         elif new_ct == CellType.STORAGE:
             dropoffs = self.grid.find_cells(CellType.DROPOFF)
             if dropoffs:
@@ -975,14 +1167,22 @@ class Simulator:
                     if len(reservations_preview) >= 200:
                         break
 
-        # Compute data-driven bottleneck hotspots from wait_heat
+        # Compute top 5 congestion bottleneck hotspots (waits + prevented conflicts)
         hotspots: list[dict] = []
         for hr in range(len(self.wait_heat)):
             for hc in range(len(self.wait_heat[hr])):
-                wv = self.wait_heat[hr][hc]
-                if wv >= 3.0:
-                    hotspots.append({"row": hr, "col": hc, "wait_ticks": int(wv)})
-        hotspots.sort(key=lambda x: x["wait_ticks"], reverse=True)
+                wv = int(self.wait_heat[hr][hc])
+                cv = int(self.conflict_heat[hr][hc]) if hr < len(self.conflict_heat) else 0
+                total_c = wv + cv
+                if total_c >= 1:
+                    hotspots.append({
+                        "row": hr,
+                        "col": hc,
+                        "wait_ticks": wv,
+                        "conflicts_prevented": cv,
+                        "total_congestion": total_c,
+                    })
+        hotspots.sort(key=lambda x: x["total_congestion"], reverse=True)
         hotspots = hotspots[:5]
 
         return {
@@ -1009,6 +1209,9 @@ class Simulator:
                 "battery_capacity_wh": getattr(self.config, "battery_capacity_wh", 100.0),
                 "low_battery_threshold": getattr(self.config, "low_battery_threshold", 20.0),
                 "charging_speed_pct": getattr(self.config, "charging_speed_pct", 8.0),
+                "energy_drain_move_wh": getattr(self.config, "energy_drain_move_wh", 0.45),
+                "energy_drain_wait_wh": getattr(self.config, "energy_drain_wait_wh", 0.05),
+                "battery_safety_margin_pct": getattr(self.config, "battery_safety_margin_pct", 10.0),
             },
             "robots": [r.to_dict() for r in self.robots],
             "tasks": [t.to_dict() for t in self.task_queue.get_all()[-100:]],
@@ -1021,6 +1224,8 @@ class Simulator:
             "events": self.events_log[-30:],
             "metrics": metrics.to_dict(),
             "heatmaps": {
+                "congestion": self.congestion_heat,
+                "conflicts": self.conflict_heat,
                 "movement": self.movement_heat,
                 "waiting": self.wait_heat,
                 "deadlock": self.deadlock_heat,

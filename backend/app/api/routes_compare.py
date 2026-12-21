@@ -498,3 +498,122 @@ async def compare_mapf_solvers(
         "cooperative_astar": _fmt(coop_res),
         "whca_star": _fmt(whca_res),
     }
+
+
+class ScalingBenchmarkRequest(BaseModel):
+    planners: list[Literal["astar", "dijkstra", "space_time_astar"]] = ["astar", "dijkstra", "space_time_astar"]
+    robot_counts: list[int] = [1, 5, 10, 20, 30]
+    seeds: list[int] = [42, 101]
+    map_preset: str = "congested"
+    max_ticks: int = Field(default=100, ge=20, le=300)
+    timeout_ms: float = Field(default=800.0, ge=1.0, le=10000.0)
+    cells: Optional[list[list[int]]] = None
+
+
+@router.post("/api/compare/scaling")
+async def run_scaling_benchmark(req: ScalingBenchmarkRequest):
+    """
+    Benchmark multiple planners across 1..30 robots over multiple seeds using identical
+    grids and pre-generated deterministic task sets; slow runs exceeding timeout_ms
+    are marked timed out and counted as failures in success_rate_pct.
+    """
+    from app.core.grid import Grid, CellType
+
+    if req.cells:
+        base_grid = Grid(len(req.cells), len(req.cells[0]))
+        base_grid.from_list(req.cells)
+    else:
+        try:
+            base_grid = get_preset(req.map_preset)
+        except KeyError:
+            raise HTTPException(400, f"Unknown map preset '{req.map_preset}'")
+
+    storage = base_grid.find_cells(CellType.STORAGE)
+    dropoffs = base_grid.find_cells(CellType.DROPOFF)
+    if not storage or not dropoffs:
+        raise HTTPException(400, "Map needs Pickup (P) and Dropoff (D) cells for scaling benchmark")
+
+    # Pre-generate identical task stream per seed so every planner sees identical tasks
+    seed_tasks: dict[int, list[tuple[int, int, int, int]]] = {}
+    max_n = max(req.robot_counts) if req.robot_counts else 30
+    for s in req.seeds:
+        rng = random.Random(s)
+        seed_tasks[s] = [
+            (*rng.choice(storage), *rng.choice(dropoffs))
+            for _ in range(max_n * 2)
+        ]
+
+    rows: list[dict] = []
+    for planner in req.planners:
+        for n_rob in req.robot_counts:
+            n_rob = max(1, min(30, int(n_rob)))
+            throughputs: list[float] = []
+            plan_times: list[float] = []
+            completed_list: list[int] = []
+            successes = 0
+            timeouts = 0
+
+            for s in req.seeds:
+                sim = Simulator()
+                cfg = SimConfig(
+                    num_robots=n_rob,
+                    planner=planner,
+                    heuristic="manhattan",
+                    connectivity=4,
+                    coordination="swarm",
+                    allocation="nearest",
+                    task_rate=0.0,
+                    auto_assign_tasks=True,
+                    seed=s,
+                    map_preset=req.map_preset,
+                    battery_enabled=False,
+                )
+                sim.set_custom_grid(base_grid.clone(), robot_count=n_rob)
+                sim.configure(cfg)
+                sim.reset(preserve_grid=True)
+                for pr, pc, dr, dc in seed_tasks[s]:
+                    sim.task_queue.create_task(pr, pc, dr, dc, created_tick=0)
+
+                timed_out = False
+                t0 = time.perf_counter()
+                budget_sec = req.timeout_ms / 1000.0
+                for _ in range(req.max_ticks):
+                    sim._tick_once()
+                    if (time.perf_counter() - t0) > budget_sec:
+                        timed_out = True
+                        break
+
+                elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                snap = sim.get_state()["metrics"]
+                if timed_out:
+                    timeouts += 1
+                    throughputs.append(0.0)
+                    plan_times.append(req.timeout_ms)
+                    completed_list.append(0)
+                else:
+                    successes += 1
+                    throughputs.append(snap["throughput"])
+                    plan_times.append(snap["avg_planning_time_ms"] or round(elapsed_ms / max(1, sim.tick), 3))
+                    completed_list.append(snap["tasks_completed"])
+
+            total_runs = len(req.seeds)
+            rows.append({
+                "planner": planner,
+                "num_robots": n_rob,
+                "runs": total_runs,
+                "successes": successes,
+                "timeouts": timeouts,
+                "success_rate_pct": round((successes / total_runs) * 100.0, 1) if total_runs else 0.0,
+                "avg_throughput": round(sum(throughputs) / total_runs, 2) if total_runs else 0.0,
+                "avg_planning_time_ms": round(sum(plan_times) / total_runs, 3) if total_runs else 0.0,
+                "avg_tasks_completed": round(sum(completed_list) / total_runs, 2) if total_runs else 0.0,
+            })
+
+    return {
+        "map_preset": req.map_preset,
+        "planners": req.planners,
+        "robot_counts": req.robot_counts,
+        "seeds": req.seeds,
+        "timeout_ms": req.timeout_ms,
+        "rows": rows,
+    }

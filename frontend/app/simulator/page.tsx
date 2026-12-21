@@ -36,6 +36,67 @@ const HEALTH_BADGE: Record<string, { dot: string; label: string; cls: string }> 
 
 const MAX_REPLAY_FRAMES = 250;
 
+const DEMO_PHASES: Array<{
+  id: 'naive_collisions' | 'swarm_avoidance' | 'deadlock_recovery';
+  title: string;
+  durationSec: number;
+  summary: string;
+}> = [
+  {
+    id: 'naive_collisions',
+    title: '1/3 · NAIVE Uncoordinated',
+    durationSec: 20,
+    summary: 'Independent A* without reservations — watch vertex & swap collisions occur in real time.',
+  },
+  {
+    id: 'swarm_avoidance',
+    title: '2/3 · SWARM Space-Time Avoidance',
+    durationSec: 20,
+    summary: 'Space-Time A* + reservation table reserves future (r, c, t) cells to prevent collisions.',
+  },
+  {
+    id: 'deadlock_recovery',
+    title: '3/3 · Deadlock Cycle Recovery',
+    durationSec: 20,
+    summary: 'Narrow-aisle cycle detector breaks wait-for graphs and pushes yielding robots out of deadlocks.',
+  },
+];
+
+function validateSharedScenarioPayload(raw: any): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const numRobots = Number(raw.num_robots);
+  if (!Number.isFinite(numRobots) || numRobots < 1 || numRobots > 30) return null;
+  const planner = typeof raw.planner === 'string' ? raw.planner : 'astar';
+  const coordination = raw.coordination === 'naive' ? 'naive' : 'swarm';
+  const out: Record<string, unknown> = {
+    num_robots: Math.round(numRobots),
+    planner,
+    coordination,
+    allocation: typeof raw.allocation === 'string' ? raw.allocation : 'nearest',
+    heuristic: typeof raw.heuristic === 'string' ? raw.heuristic : 'manhattan',
+    connectivity: raw.connectivity === 8 ? 8 : 4,
+    map_preset: typeof raw.map_preset === 'string' ? raw.map_preset : 'warehouse',
+  };
+  if (raw.seed !== null && raw.seed !== undefined && Number.isFinite(Number(raw.seed))) {
+    out.seed = Math.round(Number(raw.seed));
+  }
+  if (Array.isArray(raw.cells) && raw.cells.length >= 5 && raw.cells.length <= 40) {
+    const firstRow = raw.cells[0];
+    if (Array.isArray(firstRow) && firstRow.length >= 5 && firstRow.length <= 60) {
+      out.cells = raw.cells;
+      out.grid_height = raw.cells.length;
+      out.grid_width = firstRow.length;
+      out.preserve_grid = true;
+    }
+  }
+  if (typeof raw.battery_enabled === 'boolean') out.battery_enabled = raw.battery_enabled;
+  if (Number.isFinite(Number(raw.energy_drain_move_wh))) out.energy_drain_move_wh = Number(raw.energy_drain_move_wh);
+  if (Number.isFinite(Number(raw.energy_drain_wait_wh))) out.energy_drain_wait_wh = Number(raw.energy_drain_wait_wh);
+  if (Number.isFinite(Number(raw.battery_safety_margin_pct))) out.battery_safety_margin_pct = Number(raw.battery_safety_margin_pct);
+  if (Number.isFinite(Number(raw.charging_speed_pct))) out.charging_speed_pct = Number(raw.charging_speed_pct);
+  return out;
+}
+
 export default function SimulatorPage() {
   const {
     state,
@@ -60,10 +121,28 @@ export default function SimulatorPage() {
   });
   const [rightTab, setRightTab] = useState<'metrics' | 'inspector'>('metrics');
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
-  const [heatmapMode, setHeatmapMode] = useState<'none' | 'movement' | 'waiting' | 'deadlock' | 'energy' | 'charging'>('none');
+  const [heatmapMode, setHeatmapMode] = useState<
+    'none' | 'movement' | 'waiting' | 'deadlock' | 'energy' | 'charging' | 'congestion' | 'conflicts'
+  >('none');
   const [heatmapOpacity, setHeatmapOpacity] = useState(0.6);
+  const [hoverCellInfo, setHoverCellInfo] = useState<{
+    row: number;
+    col: number;
+    heatValue: number;
+    waitTicks: number;
+    conflictCount: number;
+  } | null>(null);
   const [showDebugger, setShowDebugger] = useState(false);
   const [showTrail, setShowTrail] = useState(true);
+
+  // Shareable scenario feedback
+  const [shareStatus, setShareStatus] = useState<string | null>(null);
+
+  // 60-second Guided Demo state (real simulation phases)
+  const [demoActive, setDemoActive] = useState(false);
+  const [demoPaused, setDemoPaused] = useState(false);
+  const [demoPhaseIndex, setDemoPhaseIndex] = useState(0);
+  const [demoSecondsLeft, setDemoSecondsLeft] = useState(60);
 
   // 15-Scenario Library modal state
   const [showScenarios, setShowScenarios] = useState(false);
@@ -93,6 +172,43 @@ export default function SimulatorPage() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       setCustomApiInput(localStorage.getItem('wareswarm_api_url') || '');
+
+      const params = new URLSearchParams(window.location.search);
+      const inlineShare = params.get('share');
+      const shortId = params.get('s');
+      if (inlineShare) {
+        try {
+          const b64 = inlineShare.replace(/-/g, '+').replace(/_/g, '/');
+          const jsonStr = decodeURIComponent(escape(atob(b64)));
+          const parsed = validateSharedScenarioPayload(JSON.parse(jsonStr));
+          if (!parsed) {
+            setEditWarning('Invalid shared scenario data in URL.');
+          } else {
+            api.configure(parsed).then(() => {
+              refresh();
+              setShareStatus('Restored shared scenario from URL');
+              setTimeout(() => setShareStatus(null), 4000);
+            }).catch(() => {});
+          }
+        } catch {
+          setEditWarning('Corrupted shared scenario link.');
+        }
+      } else if (shortId) {
+        api.getSharedScenario(shortId).then((res) => {
+          const parsed = validateSharedScenarioPayload(res?.scenario);
+          if (!parsed) {
+            setEditWarning('Invalid shared scenario payload on server.');
+            return;
+          }
+          return api.configure(parsed).then(() => {
+            refresh();
+            setShareStatus(`Restored shared scenario #${shortId}`);
+            setTimeout(() => setShareStatus(null), 4000);
+          });
+        }).catch(() => {
+          setEditWarning(`Shared scenario #${shortId} was not found.`);
+        });
+      }
     }
     api.getScenarios()
       .then((res) => setScenarios(res.scenarios || []))
@@ -326,22 +442,154 @@ export default function SimulatorPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [state?.running, state?.paused, replayFrames.length, replayIndex, toggleFullscreen, clickMode]);
 
+  const startGuidedDemo = async () => {
+    try {
+      setDemoActive(true);
+      setDemoPaused(false);
+      setDemoPhaseIndex(0);
+      setDemoSecondsLeft(60);
+      setReplayIndex(null);
+      await api.startDemoPhase(DEMO_PHASES[0].id, true);
+      await refresh();
+    } catch (err) {
+      setDemoActive(false);
+      setEditWarning(err instanceof Error ? err.message : 'Failed to start guided demo');
+    }
+  };
+
+  const skipDemoPhase = async () => {
+    const nextIdx = demoPhaseIndex + 1;
+    if (nextIdx >= DEMO_PHASES.length) {
+      setDemoActive(false);
+      setDemoPaused(false);
+      await api.pause().catch(() => {});
+      await refresh();
+      return;
+    }
+    setDemoPhaseIndex(nextIdx);
+    setDemoSecondsLeft((DEMO_PHASES.length - nextIdx) * 20);
+    setDemoPaused(false);
+    await api.startDemoPhase(DEMO_PHASES[nextIdx].id, true).catch(() => {});
+    await refresh();
+  };
+
+  const toggleDemoPause = async () => {
+    if (!demoActive) return;
+    if (demoPaused) {
+      setDemoPaused(false);
+      await api.resume().catch(() => {});
+    } else {
+      setDemoPaused(true);
+      await api.pause().catch(() => {});
+    }
+    await refresh();
+  };
+
+  const exitGuidedDemo = async () => {
+    setDemoActive(false);
+    setDemoPaused(false);
+    await api.pause().catch(() => {});
+    await refresh();
+  };
+
+  useEffect(() => {
+    if (!demoActive || demoPaused) return;
+    const timer = setInterval(() => {
+      setDemoSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setDemoActive(false);
+          api.pause().catch(() => {});
+          return 0;
+        }
+        const next = prev - 1;
+        const targetPhase = next > 40 ? 0 : next > 20 ? 1 : 2;
+        if (targetPhase !== demoPhaseIndex) {
+          setDemoPhaseIndex(targetPhase);
+          api.startDemoPhase(DEMO_PHASES[targetPhase].id, true).catch(() => {});
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [demoActive, demoPaused, demoPhaseIndex]);
+
+  const handleShareScenario = async () => {
+    if (!activeState) return;
+    const cfg = activeState.config;
+    const payload: Record<string, unknown> = {
+      map_preset: cfg?.map_preset ?? 'warehouse',
+      num_robots: cfg?.num_robots ?? activeState.robots.length,
+      planner: cfg?.planner ?? 'astar',
+      coordination: activeState.coordination ?? cfg?.coordination ?? 'swarm',
+      allocation: cfg?.allocation ?? 'nearest',
+      heuristic: cfg?.heuristic ?? 'manhattan',
+      connectivity: cfg?.connectivity ?? 4,
+      seed: cfg?.seed ?? 42,
+      cells: activeState.grid?.cells,
+      battery_enabled: cfg?.battery_enabled ?? true,
+      energy_drain_move_wh: cfg?.energy_drain_move_wh ?? 0.45,
+      energy_drain_wait_wh: cfg?.energy_drain_wait_wh ?? 0.05,
+      battery_safety_margin_pct: cfg?.battery_safety_margin_pct ?? 12,
+      charging_speed_pct: cfg?.charging_speed_pct ?? 8,
+    };
+    try {
+      const jsonStr = JSON.stringify(payload);
+      const b64 = btoa(unescape(encodeURIComponent(jsonStr)))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+      let shareUrl = '';
+      if (b64.length <= 1600) {
+        shareUrl = `${window.location.origin}/simulator?share=${b64}`;
+      } else {
+        const res = await api.shareScenario(payload);
+        shareUrl = `${window.location.origin}/simulator?s=${res.short_id}`;
+      }
+      window.history.replaceState(null, '', shareUrl);
+      await navigator.clipboard?.writeText(shareUrl).catch(() => {});
+      setShareStatus('Share link copied & updated in address bar');
+      setTimeout(() => setShareStatus(null), 4000);
+    } catch (err) {
+      setEditWarning(err instanceof Error ? err.message : 'Failed to create share link');
+      setTimeout(() => setEditWarning(null), 3500);
+    }
+  };
+
+  const handleDisableRobot = async (robotId: number, disabled: boolean) => {
+    try {
+      const res = await api.disableRobot(robotId, disabled);
+      setShareStatus(
+        disabled
+          ? `R${robotId} disabled (static obstacle)${res.handoff_task_id ? ` · task #${res.handoff_task_id} reassigned` : ''}`
+          : `R${robotId} re-enabled`
+      );
+      setTimeout(() => setShareStatus(null), 4000);
+      await refresh();
+    } catch (err) {
+      setEditWarning(err instanceof Error ? err.message : 'Failed to toggle robot state');
+      setTimeout(() => setEditWarning(null), 3500);
+    }
+  };
+
   const handleCellClick = useCallback(async (row: number, col: number) => {
-    const editModes = new Set(['obstacle', 'robot', 'task_pickup', 'dropoff', 'free']);
+    // Allow dynamic obstacle toggles even while simulation is running
+    const editModes = new Set(['robot', 'task_pickup', 'dropoff', 'free']);
     if (editModes.has(clickMode) && state?.running && !state?.paused) {
-      setEditWarning('Pause the simulation before editing grid cells.');
+      setEditWarning('Pause the simulation before editing this zone.');
       setTimeout(() => setEditWarning(null), 3000);
       return;
     }
 
     try {
       if (clickMode === 'obstacle') {
+        const currVal = activeState?.grid?.cells?.[row]?.[col] ?? 0;
+        const nextVal = currVal === 1 ? 0 : 1;
         if (state?.grid?.cells) {
           const newCells = state.grid.cells.map(r => [...r]);
-          newCells[row][col] = newCells[row][col] === 1 ? 0 : 1;
+          newCells[row][col] = nextVal;
           setState({ ...state, grid: { ...state.grid, cells: newCells } });
         }
-        await api.toggleCell(row, col, 1);
+        await api.toggleCell(row, col, nextVal);
         await refresh();
       } else if (clickMode === 'robot') {
         await api.addRobot(row, col);
@@ -488,6 +736,31 @@ export default function SimulatorPage() {
 
           <button
             type="button"
+            onClick={startGuidedDemo}
+            title="Run 60-second guided demo (Naive collisions → Swarm avoidance → Deadlock recovery)"
+            className={clsx(
+              'px-2.5 py-1 rounded-lg border font-semibold text-xs flex items-center gap-1 whitespace-nowrap',
+              demoActive
+                ? 'bg-emerald-700 border-emerald-400 text-white'
+                : 'bg-surface-2 hover:bg-gray-700 border-gray-700 text-emerald-300'
+            )}
+          >
+            <span>▶</span>
+            <span>60-second demo</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareScenario}
+            title="Create shareable scenario link"
+            className="px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-gray-700 border border-gray-700 text-indigo-300 font-semibold text-xs flex items-center gap-1 whitespace-nowrap"
+          >
+            <span>🔗</span>
+            <span>Share</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowScenarios(true)}
             title="Launch one of 15 built-in warehouse scenarios"
             className="px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-gray-700 border border-gray-700 text-sky-300 font-semibold text-xs flex items-center gap-1 whitespace-nowrap"
@@ -617,8 +890,10 @@ export default function SimulatorPage() {
                     title="Congestion Heatmap Overlay"
                   >
                     <option value="none">Heatmap: Off</option>
+                    <option value="congestion">Heat: Congestion (Waits+Conflicts)</option>
+                    <option value="waiting">Heat: Waiting Only</option>
+                    <option value="conflicts">Heat: Prevented Conflicts</option>
                     <option value="movement">Heat: Movement</option>
-                    <option value="waiting">Heat: Waiting</option>
                     <option value="deadlock">Heat: Deadlocks</option>
                     <option value="energy">Heat: Energy</option>
                     <option value="charging">Heat: Charging</option>
@@ -668,6 +943,9 @@ export default function SimulatorPage() {
             </div>
 
             <div className="flex items-center gap-2">
+              {shareStatus && (
+                <span className="text-emerald-300 font-semibold">{shareStatus}</span>
+              )}
               {editWarning && (
                 <span className="text-amber-400 font-semibold animate-pulse">{editWarning}</span>
               )}
@@ -727,6 +1005,75 @@ export default function SimulatorPage() {
                     ▶ Load Offline Demo Preview
                   </button>
                 </div>
+              </div>
+            )}
+
+            {demoActive && (
+              <div className="px-3 py-2 bg-emerald-950/85 border-b border-emerald-500/50 flex flex-wrap items-center justify-between gap-2 text-xs z-10">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-bold text-[10px] font-mono">
+                      {DEMO_PHASES[demoPhaseIndex]?.title} · {demoSecondsLeft}s left
+                    </span>
+                    <span className="text-[11px] font-mono text-emerald-200">
+                      Live: Collisions {m?.collision_count ?? 0} · Prevented {m?.collisions_prevented ?? 0} · Deadlocks Resolved {m?.deadlocks_resolved ?? 0}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-200">{DEMO_PHASES[demoPhaseIndex]?.summary}</p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={toggleDemoPause}
+                    className="px-2.5 py-1 rounded bg-surface border border-gray-600 hover:bg-gray-700 text-white font-semibold text-[11px]"
+                  >
+                    {demoPaused ? '▶ Resume' : '⏸ Pause'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={skipDemoPhase}
+                    className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white font-semibold text-[11px]"
+                  >
+                    ⏭ Skip
+                  </button>
+                  <button
+                    type="button"
+                    onClick={exitGuidedDemo}
+                    className="px-2.5 py-1 rounded bg-rose-900/80 hover:bg-rose-800 border border-rose-500/40 text-rose-200 font-semibold text-[11px]"
+                  >
+                    ✕ Exit
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {heatmapMode !== 'none' && (
+              <div className="px-3 py-1.5 bg-surface-2/90 border-b border-gray-800 flex flex-wrap items-center justify-between gap-2 text-[10px] z-10">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-bold text-gray-300 uppercase tracking-wider">Legend:</span>
+                  <span className="flex items-center gap-1 text-gray-300"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" />Low</span>
+                  <span className="flex items-center gap-1 text-gray-300"><span className="w-2.5 h-2.5 rounded-sm bg-yellow-500" />Med</span>
+                  <span className="flex items-center gap-1 text-gray-300"><span className="w-2.5 h-2.5 rounded-sm bg-orange-500" />High</span>
+                  <span className="flex items-center gap-1 text-gray-300"><span className="w-2.5 h-2.5 rounded-sm bg-rose-500" />Hotspot</span>
+                  {hoverCellInfo && (
+                    <span className="px-2 py-0.5 rounded bg-surface border border-gray-700 font-mono text-sky-300">
+                      Cell ({hoverCellInfo.row},{hoverCellInfo.col}): Value {hoverCellInfo.heatValue.toFixed(1)} · Waits {hoverCellInfo.waitTicks} · Conflicts {hoverCellInfo.conflictCount}
+                    </span>
+                  )}
+                </div>
+                {activeState?.bottleneck_insights && activeState.bottleneck_insights.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                    <span className="text-amber-300 font-sans font-bold">Top 5 Bottlenecks:</span>
+                    {activeState.bottleneck_insights.slice(0, 5).map((b, idx) => (
+                      <span
+                        key={`${b.row}-${b.col}-${idx}`}
+                        className="px-1.5 py-0.5 rounded bg-surface border border-amber-600/40 text-amber-200"
+                      >
+                        #{idx + 1} ({b.row},{b.col}): {b.wait_ticks}w/{b.conflicts_prevented ?? 0}c
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -838,6 +1185,7 @@ export default function SimulatorPage() {
                 heatmapOpacity={heatmapOpacity}
                 showDebugger={showDebugger}
                 showTrail={showTrail}
+                onHoverCell={setHoverCellInfo}
               />
             )}
           </div>
@@ -990,6 +1338,8 @@ export default function SimulatorPage() {
                 selectedRobotId={selectedRobotId}
                 onSelectRobot={(id) => setSelectedRobotId(id)}
                 plannerName={activeState?.config?.planner}
+                onDisableRobot={handleDisableRobot}
+                tasks={activeState?.tasks ?? []}
               />
             )}
           </div>

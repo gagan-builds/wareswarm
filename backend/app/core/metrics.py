@@ -60,6 +60,13 @@ class MetricsSnapshot:
     avg_battery_pct: float = 100.0
     charging_robots: int = 0
     failed_robots: int = 0
+    # Priority SLA timeliness metrics
+    urgent_completed: int = 0
+    urgent_on_time_pct: float = 100.0
+    urgent_avg_delay: float = 0.0
+    normal_completed: int = 0
+    normal_on_time_pct: float = 100.0
+    normal_avg_delay: float = 0.0
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -81,6 +88,10 @@ class MetricsCollector:
         self._plan_nodes: list[int] = []
         self._plan_times: list[float] = []
         self.tasks_completed: int = 0
+        self._urgent_on_time: list[bool] = []
+        self._urgent_delays: list[int] = []
+        self._normal_on_time: list[bool] = []
+        self._normal_delays: list[int] = []
 
     def record_collision(self) -> None:
         self.collision_count += 1
@@ -97,9 +108,24 @@ class MetricsCollector:
     def record_replan(self) -> None:
         self.replan_count += 1
 
-    def record_task_completion(self, completion_time: int) -> None:
+    def record_task_completion(
+        self,
+        completion_time: int,
+        priority_level: str = "normal",
+        completed_tick: int | None = None,
+        deadline_tick: int | None = None,
+    ) -> None:
         self.tasks_completed += 1
         self._completion_times.append(completion_time)
+        if completed_tick is not None and deadline_tick is not None:
+            on_time = completed_tick <= deadline_tick
+            delay = max(0, completed_tick - deadline_tick)
+            if priority_level in ("urgent", "high"):
+                self._urgent_on_time.append(on_time)
+                self._urgent_delays.append(delay)
+            else:
+                self._normal_on_time.append(on_time)
+                self._normal_delays.append(delay)
 
     def record_plan(self, nodes_expanded: int, runtime_ms: float) -> None:
         self._plan_nodes.append(nodes_expanded)
@@ -151,4 +177,18 @@ class MetricsCollector:
             avg_battery_pct=avg_bat,
             charging_robots=charging_cnt,
             failed_robots=failed_cnt,
+            urgent_completed=len(self._urgent_on_time),
+            urgent_on_time_pct=round(
+                sum(1 for ok in self._urgent_on_time if ok) / len(self._urgent_on_time) * 100.0, 1
+            ) if self._urgent_on_time else 100.0,
+            urgent_avg_delay=round(
+                sum(self._urgent_delays) / len(self._urgent_delays), 2
+            ) if self._urgent_delays else 0.0,
+            normal_completed=len(self._normal_on_time),
+            normal_on_time_pct=round(
+                sum(1 for ok in self._normal_on_time if ok) / len(self._normal_on_time) * 100.0, 1
+            ) if self._normal_on_time else 100.0,
+            normal_avg_delay=round(
+                sum(self._normal_delays) / len(self._normal_delays), 2
+            ) if self._normal_delays else 0.0,
         )

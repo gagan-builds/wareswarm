@@ -15,9 +15,10 @@ import type {
   CompareModesResult,
   BatchCompareResult,
   MAPFCompareResult,
+  ScalingBenchmarkResult,
   GridData,
 } from '../../lib/types';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import clsx from 'clsx';
 
 type PlannerKey = 'astar' | 'dijkstra' | 'bfs' | 'weighted_astar' | 'dstar_lite';
@@ -220,6 +221,60 @@ export default function ComparePage() {
   const [runCompareError, setRunCompareError] = useState<string | null>(null);
   const [availableRuns, setAvailableRuns] = useState<any[]>([]);
   const [customMaps, setCustomMaps] = useState<Array<{ id: number; name: string; width: number; height: number; robot_count: number }>>([]);
+
+  // ---- Section 5: Fleet Scaling Benchmark (1, 5, 10, 20, 30 robots) ----
+  const [scalePreset, setScalePreset] = useState('warehouse');
+  const [scalePlanners, setScalePlanners] = useState<string[]>(['astar', 'dijkstra', 'space_time_astar']);
+  const [scaleSeeds, setScaleSeeds] = useState('42,43');
+  const [scaleTimeoutMs, setScaleTimeoutMs] = useState(2500);
+  const [scaleMaxTicks, setScaleMaxTicks] = useState(120);
+  const [scalingRunning, setScalingRunning] = useState(false);
+  const [scalingResult, setScalingResult] = useState<ScalingBenchmarkResult | null>(null);
+  const [scalingError, setScalingError] = useState('');
+
+  const handleRunScaling = async () => {
+    if (scalePlanners.length === 0) {
+      setScalingError('Select at least one planner.');
+      return;
+    }
+    setScalingRunning(true);
+    setScalingError('');
+    try {
+      const seeds = scaleSeeds
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n));
+      const res = await api.runScalingBenchmark({
+        map_preset: scalePreset,
+        planners: scalePlanners,
+        robot_counts: [1, 5, 10, 20, 30],
+        seeds: seeds.length > 0 ? seeds : [42, 43],
+        max_ticks: scaleMaxTicks,
+        timeout_ms: scaleTimeoutMs,
+      });
+      setScalingResult(res as ScalingBenchmarkResult);
+    } catch (e: any) {
+      setScalingError(e.message || 'Scaling benchmark failed');
+    } finally {
+      setScalingRunning(false);
+    }
+  };
+
+  const handleExportScalingCsv = () => {
+    if (!scalingResult?.rows?.length) return;
+    const header = 'planner,num_robots,runs,successes,timeouts,success_rate_pct,avg_throughput,avg_planning_time_ms,avg_tasks_completed';
+    const lines = scalingResult.rows.map(
+      (r) =>
+        `${r.planner},${r.num_robots},${r.runs},${r.successes},${r.timeouts},${r.success_rate_pct},${r.avg_throughput},${r.avg_planning_time_ms},${r.avg_tasks_completed}`
+    );
+    const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `wareswarm_scaling_${scalingResult.map_preset}_${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const loadRunsAndMaps = useCallback(() => {
     api.getRuns()
@@ -1050,6 +1105,189 @@ export default function ComparePage() {
             )}
           </div>
         </details>
+      </div>
+
+      {/* =================================================================== */}
+      {/* SECTION 5: Multi-Robot Fleet Scaling Benchmark (1, 5, 10, 20, 30)   */}
+      {/* =================================================================== */}
+      <div className="bg-surface border border-surface-2 rounded-xl p-5 sm:p-6 mt-8">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-lg font-bold text-white">5. Fleet Scaling Benchmark (1, 5, 10, 20, 30 Robots)</h2>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Benchmarks each planner on identical maps &amp; task sequences over multiple seeds, counting timed-out slow runs as failures.
+            </p>
+          </div>
+          {scalingResult && (
+            <button
+              type="button"
+              onClick={handleExportScalingCsv}
+              className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-gray-700 border border-gray-700 text-xs font-semibold text-emerald-300"
+            >
+              ↓ Export Scaling CSV
+            </button>
+          )}
+        </div>
+
+        {scalingError && (
+          <div className="bg-rose-950/40 border border-rose-500/80 text-rose-300 text-xs rounded-lg p-3 mb-4">
+            {scalingError}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-surface-2/60 border border-gray-700/60 rounded-xl p-4 mb-5 items-end">
+          <div>
+            <label className="text-[11px] text-gray-400 block mb-1">Map Preset</label>
+            <select value={scalePreset} onChange={(e) => setScalePreset(e.target.value)} className={inputCls}>
+              <option value="warehouse">Warehouse</option>
+              <option value="congested">Congested</option>
+              <option value="open_floor">Open Floor</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-[11px] text-gray-400 block mb-1">Seeds (comma-separated)</label>
+            <input type="text" value={scaleSeeds} onChange={(e) => setScaleSeeds(e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label className="text-[11px] text-gray-400 block mb-1">Run Timeout (ms)</label>
+            <input
+              type="number"
+              min={200}
+              max={15000}
+              step={100}
+              value={scaleTimeoutMs}
+              onChange={(e) => setScaleTimeoutMs(Number(e.target.value))}
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-gray-400 block mb-1">Ticks / Run</label>
+            <input
+              type="number"
+              min={40}
+              max={300}
+              step={20}
+              value={scaleMaxTicks}
+              onChange={(e) => setScaleMaxTicks(Number(e.target.value))}
+              className={inputCls}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleRunScaling}
+            disabled={scalingRunning}
+            className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-lg disabled:opacity-50"
+          >
+            {scalingRunning ? 'Benchmarking 1–30 Robots...' : '▶ Run Scaling Benchmark'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 mb-5 text-xs">
+          <span className="text-gray-400 font-semibold">Planners:</span>
+          {[
+            ['astar', 'A*'],
+            ['dijkstra', 'Dijkstra'],
+            ['space_time_astar', 'Space-Time A*'],
+          ].map(([id, label]) => {
+            const active = scalePlanners.includes(id);
+            return (
+              <label key={id} className="inline-flex items-center gap-1.5 cursor-pointer text-gray-200">
+                <input
+                  type="checkbox"
+                  checked={active}
+                  onChange={() =>
+                    setScalePlanners((prev) =>
+                      active ? prev.filter((p) => p !== id) : [...prev, id]
+                    )
+                  }
+                  className="accent-sky-500"
+                />
+                <span>{label}</span>
+              </label>
+            );
+          })}
+        </div>
+
+        {scalingResult && (() => {
+          const counts = scalingResult.robot_counts;
+          const colors: Record<string, string> = {
+            astar: '#38bdf8',
+            dijkstra: '#fbbf24',
+            space_time_astar: '#10b981',
+          };
+          const buildChartData = (field: 'avg_throughput' | 'avg_planning_time_ms' | 'success_rate_pct') =>
+            counts.map((cnt) => {
+              const pt: Record<string, number> = { num_robots: cnt };
+              for (const pl of scalingResult.planners) {
+                const match = scalingResult.rows.find((r) => r.num_robots === cnt && r.planner === pl);
+                pt[pl] = match ? Number(match[field]) : 0;
+              }
+              return pt;
+            });
+
+          return (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {[
+                  { title: 'Throughput (tasks / 100t)', field: 'avg_throughput' as const },
+                  { title: 'Avg Planning Time (ms)', field: 'avg_planning_time_ms' as const },
+                  { title: 'Success Rate (%)', field: 'success_rate_pct' as const },
+                ].map((ch) => (
+                  <div key={ch.field} className="bg-surface-2/60 border border-gray-800 rounded-xl p-3">
+                    <div className="text-xs font-bold text-gray-200 mb-2">{ch.title}</div>
+                    <ResponsiveContainer width="100%" height={200}>
+                      <LineChart data={buildChartData(ch.field)}>
+                        <XAxis dataKey="num_robots" tick={{ fontSize: 10, fill: '#9ca3af' }} stroke="#374151" />
+                        <YAxis tick={{ fontSize: 10, fill: '#9ca3af' }} width={36} stroke="#374151" />
+                        <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155', fontSize: 11 }} />
+                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                        {scalingResult.planners.map((pl) => (
+                          <Line
+                            key={pl}
+                            type="monotone"
+                            dataKey={pl}
+                            stroke={colors[pl] || '#a78bfa'}
+                            strokeWidth={2}
+                            dot={{ r: 3 }}
+                          />
+                        ))}
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                ))}
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-gray-800">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-surface-2 text-gray-400 text-left border-b border-gray-800">
+                      <th className="py-2 px-3">Planner</th>
+                      <th className="py-2 px-3">Robots</th>
+                      <th className="py-2 px-3">Runs</th>
+                      <th className="py-2 px-3">Success Rate</th>
+                      <th className="py-2 px-3">Timeouts</th>
+                      <th className="py-2 px-3">Avg Throughput</th>
+                      <th className="py-2 px-3">Avg Plan Time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-800 font-mono">
+                    {scalingResult.rows.map((r) => (
+                      <tr key={`${r.planner}-${r.num_robots}`} className="hover:bg-surface-2/40">
+                        <td className="py-2 px-3 font-sans font-bold text-white">{r.planner}</td>
+                        <td className="py-2 px-3 text-sky-300">{r.num_robots}</td>
+                        <td className="py-2 px-3 text-gray-300">{r.runs}</td>
+                        <td className="py-2 px-3 text-emerald-300">{r.success_rate_pct}%</td>
+                        <td className="py-2 px-3 text-rose-300">{r.timeouts}</td>
+                        <td className="py-2 px-3 text-white font-bold">{r.avg_throughput}</td>
+                        <td className="py-2 px-3 text-amber-300">{r.avg_planning_time_ms} ms</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

@@ -25,6 +25,7 @@ class OrderCreateRequest(BaseModel):
     quantity: int = Field(default=1, ge=1, le=50)
     weight_kg: Optional[float] = Field(default=None, ge=0.1, le=100.0)
     priority_level: Literal["low", "normal", "high", "urgent"] = "normal"
+    deadline_ticks: Optional[int] = Field(default=None, ge=10, le=2000)
     pickup_row: Optional[int] = None
     pickup_col: Optional[int] = None
     dropoff_row: Optional[int] = None
@@ -95,9 +96,12 @@ async def list_orders(status: Optional[str] = None, priority: Optional[str] = No
         tasks = [t for t in tasks if t.priority_level == priority]
 
     all_tasks = simulator.task_queue.get_all()
-    done_times = [t.completion_time for t in all_tasks if t.completion_time is not None]
+    done_tasks = [t for t in all_tasks if t.status == TaskStatus.DONE]
+    done_times = [t.completion_time for t in done_tasks if t.completion_time is not None]
     total = len(all_tasks)
-    done_cnt = sum(1 for t in all_tasks if t.status == TaskStatus.DONE)
+    done_cnt = len(done_tasks)
+    urgent_done = [t for t in done_tasks if t.priority_level in ("urgent", "high")]
+    normal_done = [t for t in done_tasks if t.priority_level in ("normal", "low")]
     return {
         "orders": [t.to_dict() for t in reversed(tasks)],
         "analytics": {
@@ -110,6 +114,12 @@ async def list_orders(status: Optional[str] = None, priority: Optional[str] = No
             "failed": sum(1 for t in all_tasks if t.status == TaskStatus.FAILED),
             "avg_fulfilment_ticks": round(sum(done_times) / len(done_times), 2) if done_times else 0.0,
             "completion_rate_pct": round((done_cnt / total) * 100, 1) if total > 0 else 0.0,
+            "urgent_done": len(urgent_done),
+            "urgent_on_time_pct": round(sum(1 for t in urgent_done if t.on_time) / len(urgent_done) * 100, 1) if urgent_done else 100.0,
+            "urgent_avg_delay": round(sum(t.delay_ticks for t in urgent_done) / len(urgent_done), 2) if urgent_done else 0.0,
+            "normal_done": len(normal_done),
+            "normal_on_time_pct": round(sum(1 for t in normal_done if t.on_time) / len(normal_done) * 100, 1) if normal_done else 100.0,
+            "normal_avg_delay": round(sum(t.delay_ticks for t in normal_done) / len(normal_done), 2) if normal_done else 0.0,
         },
         "queue_status": simulator.queue_status(),
     }
@@ -131,6 +141,7 @@ async def create_order(req: OrderCreateRequest):
     weight = req.weight_kg if req.weight_kg is not None else (item.weight_kg if item else 2.0)
     is_urgent = req.priority_level in ("high", "urgent")
 
+    deadline_tick = (simulator.tick + req.deadline_ticks) if req.deadline_ticks is not None else None
     task = simulator.task_queue.create_task(
         pickup_row=pr,
         pickup_col=pc,
@@ -139,6 +150,7 @@ async def create_order(req: OrderCreateRequest):
         created_tick=simulator.tick,
         priority=is_urgent,
         priority_level=req.priority_level,
+        deadline_tick=deadline_tick,
         quantity=req.quantity,
         weight_kg=weight,
         product_id=item.product_id if item else req.product_id,

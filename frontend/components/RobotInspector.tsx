@@ -1,13 +1,15 @@
 'use client';
 
 import React from 'react';
-import type { RobotData } from '../lib/types';
+import type { RobotData, TaskData } from '../lib/types';
 
 interface Props {
   robots: RobotData[];
   selectedRobotId: number | null;
   onSelectRobot: (id: number) => void;
   plannerName?: string;
+  onDisableRobot?: (robotId: number, disabled: boolean) => void | Promise<void>;
+  tasks?: TaskData[];
 }
 
 const STATE_BADGE: Record<string, string> = {
@@ -40,6 +42,8 @@ export default function RobotInspector({
   selectedRobotId,
   onSelectRobot,
   plannerName = 'astar',
+  onDisableRobot,
+  tasks = [],
 }: Props) {
   const active = robots.find((r) => r.id === selectedRobotId) || robots[0] || null;
 
@@ -50,6 +54,8 @@ export default function RobotInspector({
       </div>
     );
   }
+
+  const assignedTask = tasks.find((t) => t.task_id === active.task_id) || null;
 
   const etaTicks = active.path?.length ?? 0;
   const bat = active.battery_pct ?? 100;
@@ -69,8 +75,10 @@ export default function RobotInspector({
     },
     {
       label: 'Assigned Order',
-      value: active.task_id !== null ? `ORD-${String(active.task_id).padStart(3, '0')}` : active.goal ? 'Manual Route' : 'None',
+      value: active.task_id !== null ? `ORD-${String(active.task_id).padStart(3, '0')}${assignedTask?.priority_level ? ` (${assignedTask.priority_level})` : ''}` : active.goal ? 'Manual Route' : 'None',
     },
+    { label: 'Last Replan Time', value: `${(active.last_replan_ms ?? 0).toFixed(2)} ms`, accent: (active.last_replan_ms ?? 0) > 0 ? 'text-sky-300' : undefined },
+    { label: 'Planned Path Hops', value: active.path?.length ? `${active.path.length} cells` : '0 cells' },
     { label: 'Payload', value: active.carrying ? `📦 ${active.payload_weight_kg ?? 2} kg` : 'Empty' },
     { label: 'Distance Travelled', value: `${Math.round(active.metrics?.total_distance ?? 0)} cells` },
     {
@@ -154,41 +162,64 @@ export default function RobotInspector({
             <div className={`h-full ${batColor} transition-all`} style={{ width: `${Math.min(100, Math.max(0, bat))}%` }} />
           </div>
         </div>
+
+        {onDisableRobot && (
+          <div className="pt-1 flex items-center justify-between gap-2">
+            {active.flagged_blocked && (
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-rose-950/70 border border-rose-500/40 text-rose-300">
+                FLAGGED: BLOCKED
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => onDisableRobot(active.id, !active.failed)}
+              className={`ml-auto px-2.5 py-1 rounded text-[11px] font-semibold border transition-colors ${
+                active.failed
+                  ? 'bg-emerald-900/50 hover:bg-emerald-800/70 text-emerald-200 border-emerald-500/40'
+                  : 'bg-rose-950/70 hover:bg-rose-900/80 text-rose-200 border-rose-500/40'
+              }`}
+            >
+              {active.failed ? 'Re-enable robot' : 'Disable robot'}
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Engine-Generated Explainable Decision System */}
-      {dec && (
+      {/* Engine-Generated "Why did it wait?" & Decision Panel */}
+      {(dec || active.blocked_reason) && (
         <div className="p-2.5 rounded-lg bg-surface-2/60 border border-surface-2 space-y-1.5 text-[11px]">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-accent">
-              Decision Explanation
+              Why did it wait? / Decision
             </span>
             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface border border-surface-2 text-gray-300 uppercase">
-              {dec.type.replace(/_/g, ' ')}
+              {(dec?.type || 'blocked').replace(/_/g, ' ')}
             </span>
           </div>
-          <div className="font-semibold text-white leading-snug">{dec.summary}</div>
-          {dec.reason && <div className="text-[10px] text-gray-400 leading-snug">{dec.reason}</div>}
-          {(dec.conflicting_robot_id !== null && dec.conflicting_robot_id !== undefined) ||
-          (dec.reserved_cells && dec.reserved_cells.length > 0) ||
-          (dec.expected_wait_ticks ?? 0) > 0 ? (
+          <div className="font-semibold text-white leading-snug">
+            {active.blocked_reason || dec?.summary}
+          </div>
+          {dec?.reason && <div className="text-[10px] text-gray-400 leading-snug">{dec.reason}</div>}
+          {(dec?.conflicting_robot_id !== null && dec?.conflicting_robot_id !== undefined) ||
+          (dec?.reserved_cells && dec.reserved_cells.length > 0) ||
+          (dec?.expected_wait_ticks ?? 0) > 0 ? (
             <div className="pt-1 border-t border-surface-2 flex flex-wrap gap-1.5 text-[10px] font-mono">
-              {dec.conflicting_robot_id !== null && dec.conflicting_robot_id !== undefined && (
+              {dec?.conflicting_robot_id !== null && dec?.conflicting_robot_id !== undefined && (
                 <span className="px-1.5 py-0.5 rounded bg-rose-950/60 border border-rose-500/40 text-rose-300">
                   Blocker: R{String(dec.conflicting_robot_id).padStart(2, '0')}
                 </span>
               )}
-              {dec.reserved_cells && dec.reserved_cells.length > 0 && (
+              {dec?.reserved_cells && dec.reserved_cells.length > 0 && (
                 <span className="px-1.5 py-0.5 rounded bg-sky-950/60 border border-sky-500/40 text-sky-300">
                   Reserved: {dec.reserved_cells.slice(0, 2).map(([r, c]) => `(${r},${c})`).join(' ')}
                 </span>
               )}
-              {(dec.expected_wait_ticks ?? 0) > 0 && (
+              {(dec?.expected_wait_ticks ?? 0) > 0 && (
                 <span className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/40 text-amber-300">
-                  Est Wait: {dec.expected_wait_ticks}t
+                  Est Wait: {dec?.expected_wait_ticks}t
                 </span>
               )}
-              {dec.alt_route_available !== undefined && (
+              {dec?.alt_route_available !== undefined && (
                 <span className="px-1.5 py-0.5 rounded bg-surface border border-surface-2 text-gray-300">
                   Detour: {dec.alt_route_available ? 'Yes' : 'No'}
                 </span>

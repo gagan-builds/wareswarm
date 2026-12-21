@@ -46,10 +46,11 @@ interface Props {
   onZoomChange?: (z: number) => void;
   onPanChange?: (p: { x: number; y: number }) => void;
   panMode?: boolean;
-  heatmapMode?: 'none' | 'movement' | 'waiting' | 'deadlock' | 'energy' | 'charging';
+  heatmapMode?: 'none' | 'movement' | 'waiting' | 'deadlock' | 'energy' | 'charging' | 'congestion' | 'conflicts';
   heatmapOpacity?: number;
   showDebugger?: boolean;
   showTrail?: boolean;
+  onHoverCell?: (info: { row: number; col: number; heatValue: number; waitTicks: number; conflictCount: number } | null) => void;
 }
 
 /**
@@ -73,6 +74,7 @@ export default function WarehouseCanvas({
   heatmapOpacity = 0.6,
   showDebugger = false,
   showTrail = true,
+  onHoverCell,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);
@@ -272,16 +274,34 @@ export default function WarehouseCanvas({
       }
     }
 
-    // 3. Draw planned paths (sleek antialiased dashed route lines)
+    // 3. Draw planned paths (previous path dashed, new active path solid)
     for (const robot of currentState.robots) {
-      if (!robot.path || robot.path.length < 1) continue;
-
       const pos = renderPosRef.current.get(robot.id) || { x: robot.col, y: robot.row, angle: 0 };
 
+      // 3a. Old pre-replan path (dashed) when dynamic obstacle or detour occurred
+      if (robot.previous_path && robot.previous_path.length > 0) {
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+        ctx.lineWidth = Math.max(1.5, CELL * 0.12);
+        ctx.setLineDash([CELL * 0.22, CELL * 0.18]);
+        ctx.moveTo(
+          offsetX + pos.x * CELL + CELL / 2,
+          offsetY + pos.y * CELL + CELL / 2,
+        );
+        for (const [pr, pc] of robot.previous_path) {
+          ctx.lineTo(offsetX + pc * CELL + CELL / 2, offsetY + pr * CELL + CELL / 2);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (!robot.path || robot.path.length < 1) continue;
+
+      // 3b. Active replanned / planned path (solid)
       ctx.beginPath();
-      ctx.strokeStyle = robot.color + '44'; // Translucent path
-      ctx.lineWidth = Math.max(1.5, CELL * 0.14);
-      ctx.setLineDash([CELL * 0.25, CELL * 0.2]);
+      ctx.strokeStyle = robot.color + 'aa';
+      ctx.lineWidth = Math.max(1.8, CELL * 0.15);
+      ctx.setLineDash([]);
 
       // Start line at robot's current smooth interpolated center
       ctx.moveTo(
@@ -293,7 +313,6 @@ export default function WarehouseCanvas({
         ctx.lineTo(offsetX + pc * CELL + CELL / 2, offsetY + pr * CELL + CELL / 2);
       }
       ctx.stroke();
-      ctx.setLineDash([]);
 
       // Goal target diamond
       if (robot.goal && CELL >= 10) {
@@ -387,11 +406,11 @@ export default function WarehouseCanvas({
         ctx.lineWidth = 1.5;
         ctx.stroke();
         ctx.setLineDash([]);
-      } else if (robot.state === 'blocked') {
+      } else if (robot.state === 'blocked' || robot.flagged_blocked || robot.failed) {
         ctx.beginPath();
         ctx.arc(cx, cy, r_radius + 4, 0, Math.PI * 2);
         ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.2;
         ctx.stroke();
       }
 
@@ -447,7 +466,13 @@ export default function WarehouseCanvas({
         ctx.font = `bold ${Math.max(7, CELL * 0.28)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`R${robot.id}`, cx, cy);
+        ctx.fillText(robot.failed ? `OFF` : `R${robot.id}`, cx, cy);
+      }
+      if ((robot.flagged_blocked || robot.state === 'blocked') && !robot.failed && CELL >= 14) {
+        ctx.fillStyle = '#ef4444';
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('BLOCKED', cx, cy + r_radius + 8);
       }
 
       // Priority Badge on top-right of robot
@@ -655,8 +680,17 @@ export default function WarehouseCanvas({
       const row = Math.floor((py - offsetY) / CELL);
       if (row >= 0 && row < currentState.grid.height && col >= 0 && col < currentState.grid.width) {
         hoverCellRef.current = [row, col];
+        if (onHoverCell) {
+          const hm = heatmapModeRef.current;
+          const activeMat = hm !== 'none' ? currentState.heatmaps?.[hm] : undefined;
+          const heatValue = activeMat?.[row]?.[col] ?? 0;
+          const waitTicks = currentState.heatmaps?.waiting?.[row]?.[col] ?? 0;
+          const conflictCount = currentState.heatmaps?.conflicts?.[row]?.[col] ?? 0;
+          onHoverCell({ row, col, heatValue, waitTicks, conflictCount });
+        }
       } else {
         hoverCellRef.current = null;
+        onHoverCell?.(null);
       }
     }
 
@@ -668,14 +702,15 @@ export default function WarehouseCanvas({
       x: draggingPanRef.current.origX + dx,
       y: draggingPanRef.current.origY + dy,
     });
-  }, [onPanChange]);
+  }, [onPanChange, onHoverCell]);
 
   const handleMouseLeave = useCallback(() => {
     hoverCellRef.current = null;
+    onHoverCell?.(null);
     setTimeout(() => {
       draggingPanRef.current = null;
     }, 0);
-  }, []);
+  }, [onHoverCell]);
 
   const handleMouseUp = useCallback(() => {
     setTimeout(() => {

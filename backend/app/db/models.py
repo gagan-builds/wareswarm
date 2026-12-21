@@ -320,3 +320,13 @@ class CustomMap(Base):
     scenario_tag = Column(String(50), nullable=True)  # e.g. "head_on_deadlock", "intersection_rush"
 
     organization = relationship("Organization", back_populates="custom_maps")
+
+
+class SharedScenario(Base):
+    """Persisted shareable scenario snapshot keyed by short ID for oversized URL fallback."""
+    __tablename__ = "shared_scenarios"
+
+    id = Column(Integer, primary_key=True, index=True)
+    short_id = Column(String(24), unique=True, index=True, nullable=False)
+    payload = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)

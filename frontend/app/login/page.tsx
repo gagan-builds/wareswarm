@@ -79,7 +79,7 @@ export default function AuthPage({ defaultMode = 'signin' }: any) {
     setLoading(true);
     try {
       await demoLogin();
-      setSuccess('Logged in as Demo Engineer! Redirecting...');
+      setSuccess('Logged in as Admin! Redirecting...');
       setTimeout(() => router.push('/simulator'), 600);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Demo login failed');
@@ -109,7 +109,7 @@ export default function AuthPage({ defaultMode = 'signin' }: any) {
         {isAuthenticated && user ? (
           <div className="text-center py-6 space-y-4">
             <div className="h-16 w-16 bg-gradient-to-tr from-accent to-emerald-500 rounded-full mx-auto flex items-center justify-center text-white text-2xl font-bold">
-              {user.username.slice(0, 2).toUpperCase()}
+              {(user.full_name || user.username).slice(0, 2).toUpperCase()}
             </div>
             <div>
               <p className="text-sm font-semibold text-white">{user.full_name || user.username}</p>
@@ -190,7 +190,7 @@ export default function AuthPage({ defaultMode = 'signin' }: any) {
               className="w-full mb-5 py-2.5 px-4 bg-emerald-950/40 hover:bg-emerald-900/60 border border-emerald-700/80 rounded-xl text-emerald-300 font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-all"
             >
               <span>⚡</span>
-              <span>1-Click Instant Demo Login (Lead Architect)</span>
+              <span>1-click instant demo login (Admin)</span>
             </button>
 
             <div className="relative flex py-1 items-center mb-5">

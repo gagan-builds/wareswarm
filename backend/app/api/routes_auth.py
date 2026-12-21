@@ -172,19 +172,24 @@ async def demo_login(db: Session = Depends(get_db)):
     if not demo_user:
         demo_user = User(
             username="demo_engineer",
-            email="demo@wareswarm.io",
+            email="admin@wareswarm.io",
             hashed_password=hash_password("demo123456"),
-            full_name="Alex Rivera",
-            role="Lead Robotics Architect",
+            full_name="Admin",
+            role="Admin",
         )
         db.add(demo_user)
+        db.commit()
+        db.refresh(demo_user)
+    elif demo_user.full_name != "Admin" or demo_user.role != "Admin":
+        demo_user.full_name = "Admin"
+        demo_user.role = "Admin"
         db.commit()
         db.refresh(demo_user)
 
     token = create_token(demo_user.id, demo_user.username, demo_user.email, demo_user.role)
     return {
         "status": "success",
-        "message": "Logged in as Demo Engineer",
+        "message": "Logged in as Admin",
         "token": token,
         "user": {
             "id": demo_user.id,

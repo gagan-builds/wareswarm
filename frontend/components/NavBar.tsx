@@ -179,7 +179,7 @@ export default function NavBar() {
               className="flex items-center gap-2 bg-surface-2/80 px-2.5 py-1.5 rounded-full border border-gray-700/60 cursor-pointer hover:border-gray-600 transition-all"
             >
               <div className="w-5 h-5 rounded-full bg-gradient-to-tr from-accent to-emerald-400 flex items-center justify-center text-[10px] font-bold text-white uppercase">
-                {user.username.slice(0, 2)}
+                {(user.full_name || user.username).slice(0, 2)}
               </div>
               <span className="text-xs font-medium text-gray-200 hidden sm:inline">
                 {user.full_name || user.username}

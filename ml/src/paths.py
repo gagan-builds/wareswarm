@@ -9,6 +9,7 @@ BACKEND_DIR = WARESWARM_DIR / "backend"
 DATASETS_DIR = ML_DIR / "datasets"
 SYNTHETIC_DIR = DATASETS_DIR / "synthetic"
 EXTERNAL_DIR = DATASETS_DIR / "external"
+MOVINGAI_DIR = EXTERNAL_DIR / "movingai"
 PROCESSED_DIR = DATASETS_DIR / "processed"
 NOTEBOOKS_DIR = ML_DIR / "notebooks"
 MODELS_DIR = ML_DIR / "models"
@@ -33,6 +34,7 @@ def ensure_directories() -> None:
     for d in (
         SYNTHETIC_DIR,
         EXTERNAL_DIR,
+        MOVINGAI_DIR,
         PROCESSED_DIR,
         NOTEBOOKS_DIR,
         MODELS_DIR,

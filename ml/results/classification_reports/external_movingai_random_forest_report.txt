@@ -1,0 +1,8 @@
+              precision    recall  f1-score   support
+
+ No Conflict     0.9909    0.9998    0.9953     38944
+    Conflict     0.3000    0.0083    0.0162       360
+
+    accuracy                         0.9907     39304
+   macro avg     0.6455    0.5041    0.5058     39304
+weighted avg     0.9846    0.9907    0.9864     39304

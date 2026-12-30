@@ -57,8 +57,11 @@ class Grid:
     """
 
     def __init__(self, height: int, width: int) -> None:
-        if not (1 <= height <= 40 and 1 <= width <= 60):
-            raise ValueError(f"Grid size {width}x{height} out of bounds (max 60x40).")
+        from app.config import settings
+        max_h = max(40, int(getattr(settings, "max_grid_height", 200)))
+        max_w = max(60, int(getattr(settings, "max_grid_width", 400)))
+        if not (1 <= height <= max_h and 1 <= width <= max_w):
+            raise ValueError(f"Grid size {width}x{height} out of bounds (max {max_w}x{max_h}).")
         self.height = height
         self.width = width
         # All cells start as FREE

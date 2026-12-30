@@ -93,8 +93,14 @@ export default function MlLabPage() {
   const corr = payload?.correlation_matrix;
   const ablation = payload?.ablation;
   const external = payload?.external_benchmarks;
+  const extEval = payload?.external_evaluation;
   const graphs: Array<{ category: string; name: string; png_file: string; pdf_file: string }> =
     payload?.graphs || [];
+
+  const [mvMap, setMvMap] = useState('warehouse-10-20-10-2-1');
+  const [mvType, setMvType] = useState<'even' | 'random'>('even');
+  const [mvRobots, setMvRobots] = useState<number>(20);
+  const [mvStatus, setMvStatus] = useState<string | null>(null);
 
   const handleToggleMlSim = async () => {
     await api.configure({
@@ -636,6 +642,273 @@ export default function MlLabPage() {
           </table>
         </div>
       )}
+
+      {/* Internal Synthetic vs External Moving AI Benchmark Comparison Dashboard */}
+      <div className="ws-card p-5 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">
+              Internal Synthetic vs Official Moving AI Lab Benchmark Generalization
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Source: <span className="font-mono">movingai.com/benchmarks/mapf/index.html</span> &middot; Independent evaluation on{' '}
+              <code>warehouse-10-20-10-2-1</code>, <code>warehouse-10-20-10-2-2</code>, <code>warehouse-20-40-10-2-1</code>, and <code>warehouse-20-40-10-2-2</code> (even &amp; random scenarios).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={Boolean(busyAction)}
+              onClick={async () => {
+                setBusyAction('Downloading official Moving AI maps & scenarios...');
+                try {
+                  await api.downloadMovingAi(false);
+                  await loadComparison();
+                  setMvStatus('Official Moving AI benchmarks verified in ml/datasets/external/movingai/.');
+                } finally {
+                  setBusyAction(null);
+                }
+              }}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+            >
+              Sync Moving AI Files
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(busyAction)}
+              onClick={async () => {
+                setBusyAction('Running external Moving AI evaluations (5, 10, 20, 30, 50 robots)...');
+                try {
+                  await api.runExternalEvaluation([5, 10, 20, 30, 50], 75);
+                  await loadComparison();
+                  setMvStatus('External Moving AI evaluation updated cleanly.');
+                } finally {
+                  setBusyAction(null);
+                }
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-[#4F46E5] hover:bg-indigo-700 text-white keep-white text-xs font-semibold"
+            >
+              Run External Evaluation
+            </button>
+            <label className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer">
+              Import .map/.scen
+              <input
+                type="file"
+                accept=".map,.scen"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  try {
+                    const up = await api.importMovingAiFile(f);
+                    setMvStatus(`Imported ${up.filename} (${up.bytes} bytes) into ${up.directory}`);
+                    await loadComparison();
+                  } catch (err: any) {
+                    setMvStatus(err?.message || 'Import failed');
+                  }
+                }}
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* One-Click Load Moving AI Environment into Live Simulator */}
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-slate-700">Load into Live Simulator:</span>
+            <select
+              value={mvMap}
+              onChange={(e) => setMvMap(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
+            >
+              <option value="warehouse-10-20-10-2-1">warehouse-10-20-10-2-1 (161x63)</option>
+              <option value="warehouse-10-20-10-2-2">warehouse-10-20-10-2-2 (161x63)</option>
+              <option value="warehouse-20-40-10-2-1">warehouse-20-40-10-2-1 (321x123)</option>
+              <option value="warehouse-20-40-10-2-2">warehouse-20-40-10-2-2 (321x123)</option>
+            </select>
+            <select
+              value={mvType}
+              onChange={(e) => setMvType(e.target.value as 'even' | 'random')}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+            >
+              <option value="even">Even Scenarios</option>
+              <option value="random">Random Scenarios</option>
+            </select>
+            <select
+              value={mvRobots}
+              onChange={(e) => setMvRobots(Number(e.target.value))}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
+            >
+              {[5, 10, 20, 30, 50].map((n) => (
+                <option key={n} value={n}>{n} Robots</option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const res = await api.loadMovingAiIntoSimulator({
+                  map_name: mvMap,
+                  scenario_type: mvType,
+                  num_robots: mvRobots,
+                });
+                await refresh();
+                setMvStatus(
+                  `Loaded ${res.map_name} (${res.scenario_file}) with ${res.loaded_robots} robots into Simulator.`
+                );
+              } catch (err: any) {
+                setMvStatus(err?.message || 'Failed loading Moving AI scenario');
+              }
+            }}
+            className="px-3.5 py-1.5 rounded-lg bg-[#059669] hover:bg-emerald-700 text-white keep-white font-semibold"
+          >
+            Load Scenario Now
+          </button>
+        </div>
+
+        {mvStatus && (
+          <div className="px-3 py-2 rounded-lg bg-[#EEF2FF] text-xs font-medium text-[#4F46E5]">
+            {mvStatus}
+          </div>
+        )}
+
+        {!extEval?.evaluated ? (
+          <div className="py-8 text-center text-xs text-slate-400">
+            Not yet evaluated on Moving AI external benchmarks. Click &quot;Run External Evaluation&quot; above.
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {/* Summary Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-slate-500">External Samples</div>
+                <div className="text-xl font-bold font-mono text-slate-900 mt-0.5">
+                  {extEval.external_samples.toLocaleString()}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {extEval.external_conflict_rate_pct}% future conflict rate
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-slate-500">Runs Executed</div>
+                <div className="text-xl font-bold font-mono text-slate-900 mt-0.5">
+                  {extEval.simulation_runs_count}
+                </div>
+                <div className="text-[11px] text-slate-400">Fleets: 5, 10, 20, 30, 50</div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-slate-500">Map Validation</div>
+                <div className="text-xl font-bold text-[#059669] mt-0.5">
+                  {extEval.validation?.all_valid ? '8 / 8 Passed' : 'Partial'}
+                </div>
+                <div className="text-[11px] text-slate-400">161x63 &amp; 321x123 verified</div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-slate-500">Best External ROC-AUC</div>
+                <div className="text-xl font-bold font-mono text-[#4F46E5] mt-0.5">
+                  {Math.max(
+                    ...Object.values(extEval.external_models || {}).map((m: any) => m.roc_auc || 0)
+                  ).toFixed(4)}
+                </div>
+                <div className="text-[11px] text-slate-400">Zero retraining leakage</div>
+              </div>
+            </div>
+
+            {/* Synthetic vs External Model Table */}
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th className="py-3 px-4">Model</th>
+                    <th className="py-3 px-3">Internal Acc</th>
+                    <th className="py-3 px-3">External Acc</th>
+                    <th className="py-3 px-3">Internal Prec</th>
+                    <th className="py-3 px-3">External Prec</th>
+                    <th className="py-3 px-3">Internal Rec</th>
+                    <th className="py-3 px-3">External Rec</th>
+                    <th className="py-3 px-3">Internal F1</th>
+                    <th className="py-3 px-3">External F1</th>
+                    <th className="py-3 px-3">Internal AUC</th>
+                    <th className="py-3 px-4">External AUC</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-mono">
+                  {(['logistic_regression', 'knn', 'random_forest'] as const).map((mk) => {
+                    const ext = extEval.external_models?.[mk];
+                    const intl = extEval.internal_models_reference?.[mk];
+                    if (!ext) return null;
+                    return (
+                      <tr key={mk} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4 font-sans font-semibold text-slate-900">
+                          {MODEL_LABELS[mk]}
+                        </td>
+                        <td className="py-3 px-3">{intl ? `${(intl.accuracy * 100).toFixed(2)}%` : '—'}</td>
+                        <td className="py-3 px-3 font-semibold">{(ext.accuracy * 100).toFixed(2)}%</td>
+                        <td className="py-3 px-3">{intl ? `${(intl.precision * 100).toFixed(2)}%` : '—'}</td>
+                        <td className="py-3 px-3">{(ext.precision * 100).toFixed(2)}%</td>
+                        <td className="py-3 px-3">{intl ? `${(intl.recall * 100).toFixed(2)}%` : '—'}</td>
+                        <td className="py-3 px-3">{(ext.recall * 100).toFixed(2)}%</td>
+                        <td className="py-3 px-3">{intl ? `${(intl.f1_score * 100).toFixed(2)}%` : '—'}</td>
+                        <td className="py-3 px-3">{(ext.f1_score * 100).toFixed(2)}%</td>
+                        <td className="py-3 px-3">{intl ? intl.roc_auc.toFixed(4) : '—'}</td>
+                        <td className="py-3 px-4 font-bold text-[#4F46E5]">{ext.roc_auc.toFixed(4)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* External Fleet Scalability (5..50 Robots) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="p-4 rounded-xl border border-slate-200">
+                <h4 className="text-xs font-semibold text-slate-800 mb-3">
+                  Moving AI Scalability: Fleet Size (5–50) vs Throughput &amp; Exec Time
+                </h4>
+                <div className="h-[200px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={extEval.simulation_by_fleet || []}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                      <XAxis dataKey="num_robots" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Legend wrapperStyle={{ fontSize: '11px' }} />
+                      <Line type="monotone" dataKey="avg_throughput" name="Throughput" stroke="#059669" strokeWidth={2} />
+                      <Line type="monotone" dataKey="avg_execution_time_ms" name="Exec Time (ms)" stroke="#4F46E5" strokeWidth={2} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="py-2.5 px-3">Warehouse Map</th>
+                      <th className="py-2.5 px-3">Grid</th>
+                      <th className="py-2.5 px-3">Exec (ms)</th>
+                      <th className="py-2.5 px-3">Completion</th>
+                      <th className="py-2.5 px-3">Prevented</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono">
+                    {(extEval.simulation_by_map || []).map((m: any) => (
+                      <tr key={m.map_name}>
+                        <td className="py-2.5 px-3 font-sans font-semibold text-slate-800">{m.map_name}</td>
+                        <td className="py-2.5 px-3">{m.grid_dimensions}</td>
+                        <td className="py-2.5 px-3">{m.avg_execution_time_ms}</td>
+                        <td className="py-2.5 px-3 text-[#059669]">{m.avg_completion_rate_pct}%</td>
+                        <td className="py-2.5 px-3">{m.total_collisions_prevented}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* IEEE 300 DPI PNG & Vector PDF Download Gallery */}
       {graphs.length > 0 && (

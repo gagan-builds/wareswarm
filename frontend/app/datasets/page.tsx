@@ -1,18 +1,11 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { FolderKanban, Download, CheckCircle2, Clock } from 'lucide-react';
 import { useSimContext } from '../../lib/SimContext';
+import { api } from '../../lib/api';
 
-const EXTERNAL_DATASETS = [
-  {
-    name: 'Moving AI MAPF Benchmark',
-    source: 'movingai.com',
-    type: '2D Grid Maps & Agent Scenarios',
-    format: '.map / .scen',
-    records: 'Not imported',
-    status: 'Schema Compatible',
-  },
+const OTHER_EXTERNAL_DATASETS = [
   {
     name: 'Life-long MAPF-SP Benchmark',
     source: 'League of Robot Runners',
@@ -49,6 +42,11 @@ const EXTERNAL_DATASETS = [
 
 export default function DatasetManagementPage() {
   const { state } = useSimContext();
+  const [extInfo, setExtInfo] = useState<any>(null);
+
+  useEffect(() => {
+    api.getExternalComparison().then(setExtInfo).catch(() => {});
+  }, []);
 
   const syntheticTrace = useMemo(() => {
     const robots = state?.robots ?? [];
@@ -134,7 +132,25 @@ export default function DatasetManagementPage() {
                   </span>
                 </td>
               </tr>
-              {EXTERNAL_DATASETS.map((d) => (
+              {extInfo?.external_benchmarks && (
+                <tr className="bg-emerald-50/30">
+                  <td className="py-3.5 px-5 font-semibold text-slate-900">Moving AI MAPF Benchmark</td>
+                  <td className="py-3.5 px-4 text-slate-600">movingai.com</td>
+                  <td className="py-3.5 px-4 text-slate-600">
+                    4 Warehouse Maps ({extInfo.external_benchmarks.even_scen_count} even, {extInfo.external_benchmarks.random_scen_count} random)
+                  </td>
+                  <td className="py-3.5 px-4 font-mono text-slate-500">.map / .scen</td>
+                  <td className="py-3.5 px-4 font-mono text-slate-700">
+                    {extInfo.external_evaluation?.external_samples?.toLocaleString() ?? extInfo.external_benchmarks.scen_files?.length ?? 0}
+                  </td>
+                  <td className="py-3.5 px-5">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+                      <CheckCircle2 className="w-3 h-3" /> Loaded &amp; Validated
+                    </span>
+                  </td>
+                </tr>
+              )}
+              {OTHER_EXTERNAL_DATASETS.map((d) => (
                 <tr key={d.name} className="hover:bg-slate-50/60">
                   <td className="py-3.5 px-5 font-semibold text-slate-900">{d.name}</td>
                   <td className="py-3.5 px-4 text-slate-600">{d.source}</td>

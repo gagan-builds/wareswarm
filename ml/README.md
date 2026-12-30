@@ -75,9 +75,20 @@ Proposed uncoordinated future positions $P_A[0..5], P_B[0..5]$ are checked befor
 
 ---
 
-## 5. External Benchmark Integration (Moving AI Lab)
+## 5. Official Moving AI Lab Benchmark Integration
 
-Place authentic `.map` and `.scen` files from `https://www.movingai.com/benchmarks/mapf.html` into `ml/datasets/external/`. Use `ml/src/external_loader.py` (`parse_movingai_map`, `parse_movingai_scen`) to load unseen maps cleanly without fabricating external records.
+Source: **Moving AI Lab Multi-Agent Pathfinding Benchmarks** (`https://movingai.com/benchmarks/mapf/index.html`, Nathan R. Sturtevant & Roni Stern et al.).
+
+Original maps and `even` + `random` scenario archives are stored unmodified inside `ml/datasets/external/movingai/`:
+- `warehouse-10-20-10-2-1.map` ($161 \times 63$) + 25 `-even-*.scen` + 25 `-random-*.scen`
+- `warehouse-10-20-10-2-2.map` ($161 \times 63$) + 25 `-even-*.scen` + 25 `-random-*.scen`
+- `warehouse-20-40-10-2-1.map` ($321 \times 123$) + 25 `-even-*.scen` + 25 `-random-*.scen`
+- `warehouse-20-40-10-2-2.map` ($321 \times 123$) + 25 `-even-*.scen` + 25 `-random-*.scen`
+
+**Validation & Execution (`ml/src/external_loader.py` & `ml/src/external_evaluator.py`)**:
+- Strictly validates map headers vs grid row lengths, obstacle cells, bounds, and start/goal traversability (`Grid` limit raised to `400 x 200` and `50` robots).
+- Executes scenarios automatically across fleet sizes **5, 10, 20, 30, and 50 robots** (`setup_movingai_simulation`), extracts causal interaction features (`movingai_external_observations.csv`), and evaluates the pre-trained internal Logistic Regression, KNN, and Random Forest models independently without retraining in **`07_external_dataset_evaluation.ipynb`**.
+- Supports manual `.map`/`.scen` import via UI or `POST /api/ml/external/import` when offline.
 
 ---
 

@@ -197,6 +197,53 @@ def build_all_notebooks() -> list[str]:
         ),
     ])
 
+    # 7. 07_external_dataset_evaluation.ipynb
+    _save_nb("07_external_dataset_evaluation.ipynb", [
+        new_markdown_cell(
+            "# 07 — External Benchmark Generalization: Moving AI Lab MAPF Warehouses\n"
+            "Independently evaluates pre-trained internal models (Logistic Regression, KNN, Random Forest) on authentic external warehouse layouts from [Moving AI Lab MAPF Benchmarks](https://movingai.com/benchmarks/mapf/index.html):\n"
+            "- `warehouse-10-20-10-2-1` (161×63)\n"
+            "- `warehouse-10-20-10-2-2` (161×63)\n"
+            "- `warehouse-20-40-10-2-1` (321×123)\n"
+            "- `warehouse-20-40-10-2-2` (321×123)\n\n"
+            "Scenarios covered: `even` and `random` across fleet sizes **5, 10, 20, 30, and 50 robots**."
+        ),
+        new_code_cell(BOOTSTRAP_CELL),
+        new_code_cell(
+            "from ml.src.external_loader import discover_external_benchmarks, WAREHOUSE_BENCHMARK_NAMES\n"
+            "from ml.src.external_evaluator import validate_all_movingai_files, run_external_benchmark_evaluation\n"
+            "from ml.src.paths import RESULTS_DIR\n\n"
+            "disc = discover_external_benchmarks()\n"
+            "print('Directory:', disc['directory'])\n"
+            "print('Maps:', disc['map_files'], '| Even scens:', disc['even_scen_count'], '| Random scens:', disc['random_scen_count'])\n"
+            "val = validate_all_movingai_files()\n"
+            "print('All 4 maps & scenarios validated:', val['all_valid'])"
+        ),
+        new_code_cell(
+            "import pandas as pd\n"
+            "ext_path = RESULTS_DIR / 'external_evaluation_summary.json'\n"
+            "ext = json.loads(ext_path.read_text(encoding='utf-8')) if ext_path.exists() else run_external_benchmark_evaluation()\n\n"
+            "print('External interaction samples:', ext['external_samples'], 'Conflict rate:', ext['external_conflict_rate_pct'], '%')\n"
+            "rows = []\n"
+            "for m, stats in ext['external_models'].items():\n"
+            "    ref = ext.get('internal_models_reference', {}).get(m, {})\n"
+            "    rows.append({\n"
+            "        'model': m,\n"
+            "        'internal_acc': ref.get('accuracy'),\n"
+            "        'external_acc': stats['accuracy'],\n"
+            "        'internal_f1': ref.get('f1_score'),\n"
+            "        'external_f1': stats['f1_score'],\n"
+            "        'internal_roc_auc': ref.get('roc_auc'),\n"
+            "        'external_roc_auc': stats['roc_auc'],\n"
+            "    })\n"
+            "pd.DataFrame(rows)"
+        ),
+        new_code_cell(
+            "print('=== Fleet Scalability Summary (5 to 50 Robots) ===')\n"
+            "pd.DataFrame(ext['simulation_by_fleet'])"
+        ),
+    ])
+
     return [
         "01_dataset_generation.ipynb",
         "02_data_preprocessing.ipynb",
@@ -204,6 +251,7 @@ def build_all_notebooks() -> list[str]:
         "04_model_training.ipynb",
         "05_model_evaluation.ipynb",
         "06_model_comparison.ipynb",
+        "07_external_dataset_evaluation.ipynb",
     ]
 
 

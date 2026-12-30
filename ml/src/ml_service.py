@@ -179,6 +179,7 @@ def get_full_research_payload() -> dict[str, Any]:
     preproc_rep = _read_json_if_exists(PROCESSED_DIR / "preprocessing_report.json")
     corr = _read_json_if_exists(PROCESSED_DIR / "correlation_matrix.json")
     ablation = _read_json_if_exists(RESULTS_DIR / "ablation_experiments.json")
+    external_eval = _read_json_if_exists(RESULTS_DIR / "external_evaluation_summary.json")
     external = discover_external_benchmarks()
 
     graphs: list[dict[str, str]] = []
@@ -207,5 +208,6 @@ def get_full_research_payload() -> dict[str, Any]:
         "correlation_matrix": corr,
         "ablation": ablation,
         "external_benchmarks": external,
+        "external_evaluation": external_eval,
         "graphs": graphs,
     }

@@ -1003,6 +1003,36 @@ export const api = {
       body: JSON.stringify({ target_samples }),
     }),
   trainMlModels: () => request<any>('/api/ml/train', { method: 'POST' }),
+  getExternalComparison: () => request<any>('/api/ml/external-comparison'),
+  downloadMovingAi: (force = false) =>
+    request<any>(`/api/ml/external/download?force=${force}`, { method: 'POST' }),
+  runExternalEvaluation: (fleet_sizes = [5, 10, 20, 30, 50], max_ticks = 75) =>
+    request<any>('/api/ml/external/evaluate', {
+      method: 'POST',
+      body: JSON.stringify({ fleet_sizes, max_ticks }),
+    }),
+  loadMovingAiIntoSimulator: (params: {
+    map_name: string;
+    scenario_type: 'even' | 'random';
+    scen_index?: number;
+    num_robots: number;
+    planner?: string;
+    coordination?: string;
+  }) =>
+    request<any>('/api/ml/external/load-into-simulator', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+  importMovingAiFile: async (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch(`${getApiUrl()}/api/ml/external/import`, {
+      method: 'POST',
+      body: fd,
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
   getMlGraphUrl: (category: string, filename: string) =>
     `${getApiUrl()}/api/ml/graphs/${encodeURIComponent(category)}/${encodeURIComponent(filename)}`,
 };

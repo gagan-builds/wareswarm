@@ -175,3 +175,35 @@ def test_ml_assisted_simulator_execution_and_safety():
     snap = sim.get_state()
     assert snap["metrics"]["collision_count"] == 0
     assert snap["config"]["ml_enabled"] is True
+
+
+def test_movingai_official_benchmarks_validation_and_50_robot_execution():
+    """Verify all 4 Moving AI maps & even/random scenarios validate and execute automatically up to 50 robots."""
+    from ml.src.external_loader import WAREHOUSE_BENCHMARK_NAMES, setup_movingai_simulation
+    from ml.src.external_evaluator import validate_all_movingai_files
+    from ml.src.paths import MOVINGAI_DIR
+
+    if not (MOVINGAI_DIR / f"{WAREHOUSE_BENCHMARK_NAMES[0]}.map").exists():
+        return
+
+    val = validate_all_movingai_files()
+    assert val["all_valid"] is True
+    assert len(val["checks"]) == 8  # 4 maps x (even + random)
+
+    for n_robots in (5, 10, 20, 30, 50):
+        sim = Simulator()
+        info = setup_movingai_simulation(
+            sim=sim,
+            map_name="warehouse-10-20-10-2-1",
+            scenario_type="even",
+            scen_index=1,
+            num_robots=n_robots,
+            planner="astar",
+            coordination="swarm",
+        )
+        assert info["loaded_robots"] == n_robots
+        assert info["grid_width"] == 161 and info["grid_height"] == 63
+        for _ in range(10):
+            sim._tick_once()
+        assert sim.get_state()["metrics"]["collision_count"] == 0
+

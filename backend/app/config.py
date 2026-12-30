@@ -62,9 +62,9 @@ class Settings(BaseSettings):
     default_grid_height: int = 20
     default_num_robots: int = 5
     default_tick_rate_hz: float = 2.0   # ticks per second at 1x speed
-    max_grid_width: int = 60
-    max_grid_height: int = 40
-    max_robots: int = 30
+    max_grid_width: int = 400
+    max_grid_height: int = 200
+    max_robots: int = 50
 
     # Planning defaults
     default_planner: Literal["astar", "dijkstra"] = "astar"

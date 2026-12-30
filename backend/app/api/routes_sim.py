@@ -72,7 +72,7 @@ router = APIRouter(prefix="/api/sim", tags=["simulation"])
 
 class SimConfigRequest(BaseModel):
 
-    num_robots: int = Field(default=5, ge=1, le=30)
+    num_robots: int = Field(default=5, ge=1, le=50)
 
     planner: Literal["astar", "dijkstra", "space_time_astar", "bfs", "weighted_astar", "dstar_lite", "cbs"] = "astar"
 
@@ -730,7 +730,7 @@ async def start_demo_phase(req: DemoPhaseRequest):
 class ShareScenarioPayload(BaseModel):
     map_preset: str = "warehouse"
     seed: Optional[int] = 42
-    num_robots: int = Field(default=5, ge=1, le=30)
+    num_robots: int = Field(default=5, ge=1, le=50)
     planner: Literal["astar", "dijkstra", "space_time_astar", "bfs", "weighted_astar", "dstar_lite", "cbs"] = "astar"
     heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan"
     connectivity: Literal[4, 8] = 4

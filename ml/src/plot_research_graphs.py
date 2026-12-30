@@ -315,6 +315,80 @@ def generate_all_20_graphs() -> list[str]:
         ax.legend(fontsize=8, ncol=2)
         generated.extend(_save_fig(fig, PERF_DIR, "29_threshold_optimization"))
 
+    # 30, 31, 32: Standalone Individual Model ROC Curves (Synthetic Test + Moving AI + MoRoOp)
+    ext_eval_path = RESULTS_DIR / "external_evaluation_summary.json"
+    mor_eval_path = RESULTS_DIR / "moroop_evaluation_summary.json"
+    ext_models = (
+        json.loads(ext_eval_path.read_text(encoding="utf-8")).get("external_models", {})
+        if ext_eval_path.exists()
+        else {}
+    )
+    mor_models = (
+        json.loads(mor_eval_path.read_text(encoding="utf-8")).get("cross_domain_models", {})
+        if mor_eval_path.exists()
+        else {}
+    )
+    for fig_idx, mk in enumerate(m_keys, start=30):
+        st = models[mk]
+        fig, ax = plt.subplots(figsize=(6.4, 5.0))
+        pts_int = st.get("roc_curve", [])
+        if pts_int:
+            ax.plot(
+                [p["x"] for p in pts_int],
+                [p["y"] for p in pts_int],
+                color=COLORS[mk],
+                linewidth=2.3,
+                label=f"Synthetic Test (AUC = {st['roc_auc']:.4f})",
+            )
+        # Operating point at validated classification threshold on Synthetic Test
+        tn, fp, fn, tp = st.get("tn", 0), st.get("fp", 0), st.get("fn", 0), st.get("tp", 0)
+        if (fp + tn) > 0 and (tp + fn) > 0:
+            op_fpr = fp / (fp + tn)
+            op_tpr = tp / (tp + fn)
+            cls_t = st.get("classification_threshold", 0.5)
+            ax.scatter(
+                [op_fpr],
+                [op_tpr],
+                color="#EF4444",
+                s=52,
+                zorder=5,
+                label=f"Threshold {cls_t:.2f} (FPR={op_fpr:.3f}, TPR={op_tpr:.3f})",
+            )
+
+        if mk in ext_models and ext_models[mk].get("roc_curve"):
+            ex_st = ext_models[mk]
+            pts_ext = ex_st["roc_curve"]
+            ax.plot(
+                [p["x"] for p in pts_ext],
+                [p["y"] for p in pts_ext],
+                color="#F59E0B",
+                linestyle="--",
+                linewidth=1.9,
+                label=f"Moving AI MAPF (AUC = {ex_st['roc_auc']:.4f})",
+            )
+
+        if mk in mor_models and mor_models[mk].get("roc_curve"):
+            mo_st = mor_models[mk]
+            pts_mor = mo_st["roc_curve"]
+            ax.plot(
+                [p["x"] for p in pts_mor],
+                [p["y"] for p in pts_mor],
+                color="#64748B",
+                linestyle="-.",
+                linewidth=1.9,
+                label=f"KTH MoRoOp Replay (AUC = {mo_st['roc_auc']:.4f})",
+            )
+
+        ax.plot([0, 1], [0, 1], "k--", alpha=0.4, label="Random Baseline (AUC = 0.50)")
+        ax.set_title(f"ROC Curve — {LABELS[mk]}")
+        ax.set_xlabel("False Positive Rate (FPR)")
+        ax.set_ylabel("True Positive Rate (TPR / Recall)")
+        ax.set_xlim(-0.02, 1.02)
+        ax.set_ylim(-0.02, 1.03)
+        ax.legend(loc="lower right", fontsize=8.5)
+        ax.grid(alpha=0.25)
+        generated.extend(_save_fig(fig, ROC_DIR, f"{fig_idx:02d}_roc_{mk}"))
+
     try:
         from .export_frontend_snapshot import export_frontend_snapshot
 

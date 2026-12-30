@@ -221,6 +221,20 @@ export default function MlLabPage() {
     }));
   }, [evaluated, modelsMap]);
 
+  const individualRocData = useMemo(() => {
+    if (!evaluated) return {};
+    const out: Record<string, Array<{ fpr: number; tpr: number; baseline: number }>> = {};
+    for (const key of ['logistic_regression', 'knn', 'random_forest']) {
+      const pts = modelsMap[key]?.roc_curve || [];
+      out[key] = pts.map((pt: any) => ({
+        fpr: Number(pt.x),
+        tpr: Number(pt.y),
+        baseline: Number(pt.x),
+      }));
+    }
+    return out;
+  }, [evaluated, modelsMap]);
+
   // Ablation summary bar data
   const ablationChartData = useMemo(() => {
     if (!ablation?.summary_by_mode) return [];
@@ -589,6 +603,96 @@ export default function MlLabPage() {
                 </BarChart>
               </ResponsiveContainer>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Individual Model ROC Curves (Logistic Regression, KNN, Random Forest) */}
+      {evaluated && (
+        <div className="ws-card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Individual ROC Curves — Logistic Regression, KNN &amp; Random Forest
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                True Positive Rate (Recall) vs False Positive Rate on held-out synthetic test scenarios with random baseline and validated threshold.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {[
+              { key: 'logistic_regression', figStem: '30_roc_logistic_regression' },
+              { key: 'knn', figStem: '31_roc_knn' },
+              { key: 'random_forest', figStem: '32_roc_random_forest' },
+            ].map(({ key, figStem }) => {
+              const stats = modelsMap[key];
+              const pts = individualRocData[key] || [];
+              if (!stats) return null;
+              return (
+                <div key={key} className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-slate-900">{MODEL_LABELS[key]}</div>
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold text-white keep-white"
+                      style={{ backgroundColor: MODEL_COLORS[key] }}
+                    >
+                      AUC {stats.roc_auc.toFixed(4)}
+                    </span>
+                  </div>
+                  <div className="h-[190px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={pts} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                        <XAxis dataKey="fpr" type="number" domain={[0, 1]} tick={{ fontSize: 10 }} />
+                        <YAxis domain={[0, 1]} tick={{ fontSize: 10 }} />
+                        <Tooltip />
+                        <Line
+                          type="linear"
+                          dataKey="baseline"
+                          name="Random (0.50)"
+                          stroke="#94A3B8"
+                          strokeDasharray="4 4"
+                          dot={false}
+                          strokeWidth={1.3}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="tpr"
+                          name={`${MODEL_LABELS[key]} TPR`}
+                          stroke={MODEL_COLORS[key]}
+                          dot={false}
+                          strokeWidth={2.2}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500">
+                    <span className="font-mono">
+                      Thr {(stats.classification_threshold ?? 0.5).toFixed(2)} · Rec {(stats.recall * 100).toFixed(1)}%
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <a
+                        href={api.getMlGraphUrl('roc_curves', `${figStem}.png`, snapshotMode)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2 py-0.5 rounded bg-[#4F46E5] text-white keep-white font-medium"
+                      >
+                        PNG
+                      </a>
+                      <a
+                        href={api.getMlGraphUrl('roc_curves', `${figStem}.pdf`, snapshotMode)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2 py-0.5 rounded border border-slate-300 bg-white text-slate-700 font-medium"
+                      >
+                        PDF
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

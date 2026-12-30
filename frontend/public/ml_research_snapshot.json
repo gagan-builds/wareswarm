@@ -9225,7 +9225,7 @@
     "source_url": "https://datarepository.kth.se/records/sng0b-6s915",
     "attribution": "MoRoOp Robot Operations Dataset (V1.1.0) \u2014 KTH Royal Institute of Technology Data Repository (https://datarepository.kth.se/records/sng0b-6s915). Original Parquet telemetry, job, operation, dispatch event, kit, and Q&A files preserved unmodified.",
     "target_dir": "C:\\Users\\user\\Downloads\\Ware AI\\wareswarm\\ml\\datasets\\external\\moroop",
-    "generated_at": "2026-12-30T19:09:30.229941+00:00",
+    "generated_at": "2026-12-30T19:12:15.587450+00:00",
     "available": true,
     "shift_count": 9,
     "shifts": [
@@ -11939,6 +11939,24 @@
       "pdf_file": "25_moroop_roc_curves.pdf"
     },
     {
+      "category": "roc_curves",
+      "name": "30 Roc Logistic Regression",
+      "png_file": "30_roc_logistic_regression.png",
+      "pdf_file": "30_roc_logistic_regression.pdf"
+    },
+    {
+      "category": "roc_curves",
+      "name": "31 Roc Knn",
+      "png_file": "31_roc_knn.png",
+      "pdf_file": "31_roc_knn.pdf"
+    },
+    {
+      "category": "roc_curves",
+      "name": "32 Roc Random Forest",
+      "png_file": "32_roc_random_forest.png",
+      "pdf_file": "32_roc_random_forest.pdf"
+    },
+    {
       "category": "performance_graphs",
       "name": "07 Correlation Heatmap",
       "png_file": "07_correlation_heatmap.png",
@@ -12054,5 +12072,5 @@
     }
   ],
   "snapshot_mode": true,
-  "snapshot_exported_at": "2026-12-30T19:10:26.138111+00:00"
+  "snapshot_exported_at": "2026-12-30T22:18:07.463721+00:00"
 }

@@ -4,7 +4,7 @@
   "source_url": "https://datarepository.kth.se/records/sng0b-6s915",
   "attribution": "MoRoOp Robot Operations Dataset (V1.1.0) \u2014 KTH Royal Institute of Technology Data Repository (https://datarepository.kth.se/records/sng0b-6s915). Original Parquet telemetry, job, operation, dispatch event, kit, and Q&A files preserved unmodified.",
   "target_dir": "C:\\Users\\user\\Downloads\\Ware AI\\wareswarm\\ml\\datasets\\external\\moroop",
-  "generated_at": "2026-12-30T18:21:28.901932+00:00",
+  "generated_at": "2026-12-30T19:12:15.587450+00:00",
   "available": true,
   "shift_count": 9,
   "shifts": [

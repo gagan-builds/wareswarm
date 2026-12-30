@@ -1,4 +1,4 @@
-"""ml_service.py - Inference, model registry loading, and genuine artifact readers."""
+"""ml_service.py - Offline model loading, compatibility validation, inference, and verified research readers."""
 
 from __future__ import annotations
 
@@ -11,9 +11,10 @@ from typing import Any
 import joblib
 import numpy as np
 
+from .dataset_metadata import METADATA_PATH, compute_and_save_dataset_metadata
 from .external_loader import discover_external_benchmarks
-from .moroop_loader import discover_moroop_benchmarks
 from .feature_extractor import FEATURE_COLUMNS, MULTICLASS_LABELS, extract_pair_features
+from .moroop_loader import discover_moroop_benchmarks
 from .paths import (
     CM_DIR,
     MODELS_DIR,
@@ -34,7 +35,7 @@ def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
         return None
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=12)
 def load_pipeline(model_name: str, task: str = "binary"):
     target = MODELS_DIR / f"{model_name}_{task}.joblib"
     if not target.exists():
@@ -42,8 +43,14 @@ def load_pipeline(model_name: str, task: str = "binary"):
     return joblib.load(target)
 
 
+@lru_cache(maxsize=2)
+def load_training_metadata_cached() -> dict[str, Any]:
+    return _read_json_if_exists(MODELS_DIR / "training_metadata.json") or {}
+
+
 def clear_model_cache() -> None:
     load_pipeline.cache_clear()
+    load_training_metadata_cached.cache_clear()
 
 
 def list_trained_models() -> list[str]:
@@ -54,17 +61,74 @@ def list_trained_models() -> list[str]:
     return names
 
 
+def is_feature_compatible(meta: dict[str, Any] | None = None) -> bool:
+    meta = meta or load_training_metadata_cached()
+    cols = meta.get("feature_columns")
+    return bool(cols and list(cols) == FEATURE_COLUMNS)
+
+
+def get_thresholds_for_model(model_name: str | None = None) -> tuple[float, float]:
+    meta = load_training_metadata_cached()
+    chosen = model_name or meta.get("best_model") or "random_forest"
+    m_info = (meta.get("models") or {}).get(chosen, {})
+    cls_thr = float(m_info.get("classification_threshold", meta.get("classification_threshold", 0.35)))
+    int_thr = float(m_info.get("intervention_threshold", meta.get("intervention_threshold", max(cls_thr, 0.50))))
+    return cls_thr, int_thr
+
+
+def startup_warm_ml_models() -> dict[str, Any]:
+    """Load saved offline model pipelines, metadata, and metrics cleanly on backend startup (no training)."""
+    trained = list_trained_models()
+    meta = load_training_metadata_cached()
+    compat = is_feature_compatible(meta)
+    chosen = meta.get("best_model") or (trained[0] if trained else "random_forest")
+    loaded_ok = False
+    if trained and compat:
+        bin_p = load_pipeline(chosen, "binary")
+        multi_p = load_pipeline(chosen, "multiclass")
+        loaded_ok = bin_p is not None and multi_p is not None
+    cls_thr, int_thr = get_thresholds_for_model(chosen)
+    eval_sum = _read_json_if_exists(RESULTS_DIR / "evaluation_summary.json")
+    return {
+        "loaded": loaded_ok,
+        "models_available": trained,
+        "best_model": chosen if trained else None,
+        "model_version": meta.get("model_version", "1.0.0"),
+        "feature_compatible": compat,
+        "classification_threshold": cls_thr,
+        "intervention_threshold": int_thr,
+        "evaluated": bool(eval_sum and eval_sum.get("evaluated")),
+    }
+
+
 def get_health_status() -> dict[str, Any]:
     trained = list_trained_models()
-    meta = _read_json_if_exists(MODELS_DIR / "training_metadata.json")
+    meta = load_training_metadata_cached()
     eval_sum = _read_json_if_exists(RESULTS_DIR / "evaluation_summary.json")
+    chosen = (meta or {}).get("best_model") if trained else None
+    cls_thr, int_thr = get_thresholds_for_model(chosen)
     return {
         "status": "ok",
         "service": "wareswarm-ml",
         "models_loaded": trained,
-        "best_model": (meta or {}).get("best_model") if trained else None,
+        "best_model": chosen,
+        "model_version": (meta or {}).get("model_version"),
+        "feature_compatible": is_feature_compatible(meta) if trained else False,
+        "classification_threshold": cls_thr,
+        "intervention_threshold": int_thr,
         "evaluated": bool(eval_sum and eval_sum.get("evaluated")),
     }
+
+
+def _estimate_conflict_cell(robot_a: Any, robot_b: Any, feats: dict[str, Any]) -> tuple[int, int]:
+    """Estimate midpoint / meeting cell along current immediate velocities within prediction horizon."""
+    ttc = float(feats.get("estimated_time_to_conflict", 15.0))
+    t_eff = max(0.5, min(5.0, ttc if ttc < 15.0 else 1.5))
+    ar = robot_a.row + float(feats.get("dir_a_row", 0)) * t_eff
+    ac = robot_a.col + float(feats.get("dir_a_col", 0)) * t_eff
+    br = robot_b.row + float(feats.get("dir_b_row", 0)) * t_eff
+    bc = robot_b.col + float(feats.get("dir_b_col", 0)) * t_eff
+    return int(round((ar + br) * 0.5)), int(round((ac + bc) * 0.5))
 
 
 def predict_pair(
@@ -72,7 +136,13 @@ def predict_pair(
     model_name: str | None = None,
 ) -> dict[str, Any]:
     """Run genuine binary + multiclass conflict prediction on a causal feature vector."""
-    meta = _read_json_if_exists(MODELS_DIR / "training_metadata.json") or {}
+    meta = load_training_metadata_cached()
+    if not is_feature_compatible(meta):
+        return {
+            "available": False,
+            "model_used": model_name or "random_forest",
+            "status": "Model feature schema outdated — run offline evaluation",
+        }
     chosen = model_name or meta.get("best_model") or "random_forest"
     bin_pipe = load_pipeline(chosen, "binary")
     multi_pipe = load_pipeline(chosen, "multiclass")
@@ -84,10 +154,11 @@ def predict_pair(
             "status": "Not yet trained/evaluated",
         }
 
+    cls_thr, int_thr = get_thresholds_for_model(chosen)
     x = np.array([[float(features.get(col, 0.0)) for col in FEATURE_COLUMNS]], dtype=np.float64)
     t0 = time.perf_counter()
-    pred_bin = int(bin_pipe.predict(x)[0])
     prob_bin = float(bin_pipe.predict_proba(x)[0][1])
+    pred_bin = int(prob_bin >= cls_thr)
 
     pred_multi = 0
     multi_label = MULTICLASS_LABELS[0]
@@ -99,8 +170,12 @@ def predict_pair(
     return {
         "available": True,
         "model_used": chosen,
+        "model_version": meta.get("model_version", "2.0.0"),
         "conflict_binary": pred_bin,
         "conflict_probability": round(prob_bin, 4),
+        "classification_threshold": cls_thr,
+        "intervention_threshold": int_thr,
+        "intervention_recommended": prob_bin >= int_thr,
         "conflict_multiclass": pred_multi,
         "conflict_label": multi_label,
         "latency_ms": latency_ms,
@@ -114,59 +189,83 @@ def predict_fleet_conflicts(
     map_preset: str,
     planner: str,
     model_name: str | None = None,
-    max_pairs: int = 25,
+    max_pairs: int = 30,
 ) -> list[dict[str, Any]]:
-    """Score active close robot pairs in the live simulator using trained ML pipeline."""
+    """
+    Score close active robot pairs in the live simulator using cached trained ML pipelines
+    and validated probability thresholds. Horizon=5 -> max closing separation 2*5=10 cells.
+    """
     if len(robots) < 2:
         return []
-    meta = _read_json_if_exists(MODELS_DIR / "training_metadata.json") or {}
+    meta = load_training_metadata_cached()
+    if not is_feature_compatible(meta):
+        return []
     chosen = model_name or meta.get("best_model") or "random_forest"
     bin_pipe = load_pipeline(chosen, "binary")
     if bin_pipe is None:
         return []
 
+    cls_thr, int_thr = get_thresholds_for_model(chosen)
     multi_pipe = load_pipeline(chosen, "multiclass")
+
     pair_records: list[tuple[Any, Any, dict[str, float | int]]] = []
     for i in range(len(robots)):
         ra = robots[i]
+        if getattr(ra, "failed", False):
+            continue
         for j in range(i + 1, len(robots)):
             rb = robots[j]
+            if getattr(rb, "failed", False):
+                continue
             dist = abs(ra.row - rb.row) + abs(ra.col - rb.col)
-            if dist <= 6:
+            if dist <= 10:
                 feats = extract_pair_features(ra, rb, robots, grid, tick, map_preset, planner)
-                pair_records.append((ra, rb, feats))
+                if feats["velocity_a"] > 0 or feats["velocity_b"] > 0 or dist <= 3:
+                    pair_records.append((ra, rb, feats))
 
     if not pair_records:
         return []
 
-    # Sort closest first and batch-predict in a single vector call for ultra-low overhead
-    pair_records.sort(key=lambda item: item[2]["manhattan_distance"])
+    pair_records.sort(key=lambda item: (item[2]["predicted_min_separation"], item[2]["manhattan_distance"]))
     pair_records = pair_records[:max_pairs]
 
     X = np.array([[float(rec[2][c]) for c in FEATURE_COLUMNS] for rec in pair_records], dtype=np.float64)
     t0 = time.perf_counter()
     probs = bin_pipe.predict_proba(X)[:, 1]
-    preds = (probs >= 0.5).astype(int)
+    preds = (probs >= cls_thr).astype(int)
     multi_preds = np.zeros(len(X), dtype=int)
-    high_idx = np.where(probs >= 0.40)[0]
-    if multi_pipe is not None and len(high_idx) > 0:
-        multi_preds[high_idx] = multi_pipe.predict(X[high_idx])
+    elevated_idx = np.where(probs >= min(cls_thr, 0.35))[0]
+    if multi_pipe is not None and len(elevated_idx) > 0:
+        multi_preds[elevated_idx] = multi_pipe.predict(X[elevated_idx])
     batch_ms = round((time.perf_counter() - t0) * 1000.0, 3)
 
     out: list[dict[str, Any]] = []
     for idx, (ra, rb, feats) in enumerate(pair_records):
         prob = float(probs[idx])
         cls_m = int(multi_preds[idx])
+        if cls_m == 0 and prob >= cls_thr:
+            cos_val = float(feats.get("relative_direction_cosine", 0.0))
+            cls_m = 2 if cos_val <= -0.5 else (3 if abs(cos_val) < 0.2 else 1)
+        est_r, est_c = _estimate_conflict_cell(ra, rb, feats)
+        ttc_val = round(float(feats.get("estimated_time_to_conflict", 15.0)), 2)
+
         out.append({
             "robot_a_id": ra.robot_id,
             "robot_b_id": rb.robot_id,
-            "manhattan_distance": feats["manhattan_distance"],
+            "manhattan_distance": int(feats["manhattan_distance"]),
+            "predicted_min_separation": float(feats["predicted_min_separation"]),
+            "estimated_time_to_conflict": ttc_val,
+            "estimated_conflict_cell": [est_r, est_c],
             "conflict_predicted": int(preds[idx]),
+            "intervention_recommended": bool(prob >= int_thr),
             "conflict_probability": round(prob, 4),
+            "classification_threshold": cls_thr,
+            "intervention_threshold": int_thr,
             "conflict_type_code": cls_m,
-            "conflict_type": MULTICLASS_LABELS.get(cls_m, "Conflict"),
-            "risk_level": "High" if prob >= 0.70 else ("Medium" if prob >= 0.40 else "Low"),
+            "conflict_type": MULTICLASS_LABELS.get(cls_m, "Cell Conflict"),
+            "risk_level": "High" if prob >= int_thr else ("Medium" if prob >= cls_thr else "Low"),
             "model_used": chosen,
+            "model_version": meta.get("model_version", "2.0.0"),
             "batch_latency_ms": batch_ms,
         })
     out.sort(key=lambda d: d["conflict_probability"], reverse=True)
@@ -174,7 +273,7 @@ def predict_fleet_conflicts(
 
 
 def get_full_research_payload() -> dict[str, Any]:
-    """Assemble genuine dataset, evaluation, correlation, ablation, and graph manifests."""
+    """Assemble verified dataset metadata, evaluation results, external benchmarks, and graph manifests."""
     eval_sum = _read_json_if_exists(RESULTS_DIR / "evaluation_summary.json")
     dataset_sum = _read_json_if_exists(SYNTHETIC_DIR / "dataset_summary.json")
     preproc_rep = _read_json_if_exists(PROCESSED_DIR / "preprocessing_report.json")
@@ -184,6 +283,7 @@ def get_full_research_payload() -> dict[str, Any]:
     external = discover_external_benchmarks()
     moroop_eval = _read_json_if_exists(RESULTS_DIR / "moroop_evaluation_summary.json")
     moroop = discover_moroop_benchmarks()
+    dataset_meta = _read_json_if_exists(METADATA_PATH) or compute_and_save_dataset_metadata()
 
     graphs: list[dict[str, str]] = []
     for cat_name, cat_dir in [
@@ -205,6 +305,7 @@ def get_full_research_payload() -> dict[str, Any]:
         "evaluated": bool(eval_sum and eval_sum.get("evaluated")),
         "status": "Evaluated" if (eval_sum and eval_sum.get("evaluated")) else "Not yet evaluated",
         "health": get_health_status(),
+        "dataset_metadata": dataset_meta,
         "dataset_summary": dataset_sum,
         "preprocessing_report": preproc_rep,
         "evaluation": eval_sum,

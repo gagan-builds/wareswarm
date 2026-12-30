@@ -99,8 +99,9 @@ def test_synthetic_generator_and_leak_free_splits(tmp_path: Path):
 
     tmp_csv = tmp_path / "sample.csv"
     df.to_csv(tmp_csv, index=False)
-    rep = run_preprocessing(csv_path=str(tmp_csv), seed=42)
+    rep = run_preprocessing(csv_path=str(tmp_csv), seed=42, out_dir=tmp_path / "processed")
     assert rep["group_leakage_verified"] is True
+    assert rep["splits"]["train_samples"] + rep["splits"]["val_samples"] + rep["splits"]["test_samples"] == rep["clean_samples"]
 
 
 def test_trained_models_and_ml_api_endpoints():
@@ -121,17 +122,19 @@ def test_trained_models_and_ml_api_endpoints():
     if (MODELS_DIR / "random_forest_binary.joblib").exists() and (RESULTS_DIR / "evaluation_summary.json").exists():
         sample_feats = {col: 0.0 for col in FEATURE_COLUMNS}
         sample_feats.update({
-            "robot_a_row": 5,
-            "robot_a_col": 5,
-            "robot_b_row": 5,
-            "robot_b_col": 7,
             "relative_dr": 0,
             "relative_dc": 2,
             "euclidean_distance": 2.0,
             "manhattan_distance": 2,
             "dir_a_col": 1,
             "dir_b_col": -1,
+            "rel_vx": 0.0,
+            "rel_vy": -2.0,
+            "relative_speed": 2.0,
             "relative_direction_cosine": -1.0,
+            "closing_speed": 2.0,
+            "estimated_time_to_conflict": 1.0,
+            "predicted_min_separation": 0.0,
             "velocity_a": 1.0,
             "velocity_b": 1.0,
             "fleet_size": 10,
@@ -250,4 +253,23 @@ def test_moroop_parquet_parsing_simulation_and_ml_metrics():
         for metric_key in ("accuracy", "precision", "recall", "f1_score", "specificity", "roc_auc", "pr_auc"):
             assert metric_key in data["cross_domain_models"]["random_forest"]
             assert metric_key in data["sla_evaluation"]["models"]["random_forest"]
+
+
+def test_dataset_metadata_consistency_and_cm_totals():
+    """Verify centralized dataset_metadata.json matches train+val+test==cleaned and CM totals==test."""
+    from ml.src.dataset_metadata import METADATA_PATH, compute_and_save_dataset_metadata
+
+    if not (PROCESSED_DIR / "train.csv").exists():
+        return
+    meta = json.loads(METADATA_PATH.read_text(encoding="utf-8")) if METADATA_PATH.exists() else compute_and_save_dataset_metadata()
+    assert meta["train_sample_count"] + meta["val_sample_count"] + meta["test_sample_count"] == meta["cleaned_sample_count"]
+    assert meta["independent_simulation_runs"]["zero_run_overlap"] is True
+
+    eval_path = RESULTS_DIR / "evaluation_summary.json"
+    if eval_path.exists():
+        ev = json.loads(eval_path.read_text(encoding="utf-8"))
+        assert ev["test_samples"] == meta["test_sample_count"]
+        for mstats in ev["models"].values():
+            cm_sum = mstats["tp"] + mstats["tn"] + mstats["fp"] + mstats["fn"]
+            assert cm_sum == ev["test_samples"]
 

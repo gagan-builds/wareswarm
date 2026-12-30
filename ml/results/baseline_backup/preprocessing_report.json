@@ -1,0 +1,34 @@
+{
+  "raw_samples": 4787,
+  "clean_samples": 4661,
+  "missing_values_detected": {},
+  "duplicates_removed": 126,
+  "outlier_counts_iqr": {
+    "euclidean_distance": 155,
+    "manhattan_distance": 171,
+    "congestion_level": 0,
+    "wait_ticks_a": 0,
+    "wait_ticks_b": 0
+  },
+  "splits": {
+    "train_samples": 3748,
+    "train_runs": 4,
+    "val_samples": 283,
+    "val_runs": 1,
+    "test_samples": 630,
+    "test_runs": 1
+  },
+  "class_balance": {
+    "train_conflict_rate_pct": 3.71,
+    "val_conflict_rate_pct": 0.0,
+    "test_conflict_rate_pct": 2.7,
+    "multiclass_train_counts": {
+      "No Conflict": 3609,
+      "Cell Conflict": 29,
+      "Head-On Conflict": 53,
+      "Crossing Conflict": 24,
+      "Swap Conflict": 33
+    }
+  },
+  "group_leakage_verified": true
+}

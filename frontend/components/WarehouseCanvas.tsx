@@ -372,6 +372,27 @@ export default function WarehouseCanvas({
       }
     }
 
+    // 3.5 Predicted ML Conflict Risk Cells
+    if (currentState.ml_conflict_cells && currentState.ml_conflict_cells.length > 0) {
+      for (const [cr, cc] of currentState.ml_conflict_cells) {
+        if (cr < 0 || cr >= grid.height || cc < 0 || cc >= grid.width) continue;
+        const cx = offsetX + cc * CELL;
+        const cy = offsetY + cr * CELL;
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+        ctx.fillRect(cx + 2, cy + 2, Math.max(2, CELL - 4), Math.max(2, CELL - 4));
+        ctx.strokeStyle = '#EF4444';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(cx + 2, cy + 2, Math.max(2, CELL - 4), Math.max(2, CELL - 4));
+        if (CELL >= 14) {
+          ctx.fillStyle = '#DC2626';
+          ctx.font = `bold ${Math.max(8, Math.floor(CELL * 0.42))}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('!', cx + CELL / 2, cy + CELL / 2);
+        }
+      }
+    }
+
     // 4. Interpolate and draw robots
     const r_radius = Math.max(4, CELL * 0.38);
     const LERP_FACTOR = 0.26; // High responsiveness with smooth continuous gliding

@@ -223,3 +223,26 @@ async def import_moroop_archive(file: UploadFile = File(...)):
         dest.write_bytes(content)
         return {"status": "imported_parquet", "filename": fname, "bytes": len(content)}
     raise HTTPException(400, "Only .zip or .parquet MoRoOp files are supported")
+
+
+@router.get("/ai-decisions")
+async def get_ai_decisions(limit: int = 40):
+    """Return live + database-persisted AI-Assisted adaptive planning decisions."""
+    from app.db.session import SessionLocal
+    from app.db.models import AIDecisionRecord
+
+    live = list(reversed(simulator.ai_decision_log[-limit:]))
+    saved: list[dict] = []
+    try:
+        db = SessionLocal()
+        try:
+            rows = db.query(AIDecisionRecord).order_by(AIDecisionRecord.id.desc()).limit(limit).all()
+            saved = [r.to_dict() for r in rows]
+        finally:
+            db.close()
+    except Exception:
+        saved = []
+    return {
+        "live_decisions": live,
+        "persisted_decisions": saved,
+    }

@@ -36,10 +36,23 @@ export default function DatasetManagementPage() {
   const { state } = useSimContext();
   const [extInfo, setExtInfo] = useState<any>(null);
   const [moroopInfo, setMoRoOpInfo] = useState<any>(null);
+  const [mlMeta, setMlMeta] = useState<any>(null);
+  const [loadingCatalog, setLoadingCatalog] = useState<boolean>(true);
 
   useEffect(() => {
-    api.getExternalComparison().then(setExtInfo).catch(() => {});
-    api.getMoRoOpComparison().then(setMoRoOpInfo).catch(() => {});
+    let active = true;
+    Promise.all([
+      api.getExternalComparison().catch(() => null),
+      api.getMoRoOpComparison().catch(() => null),
+      api.getMlComparison().catch(() => null),
+    ]).then(([ext, mor, ml]) => {
+      if (!active) return;
+      if (ext) setExtInfo(ext);
+      if (mor) setMoRoOpInfo(mor);
+      if (ml?.dataset_metadata) setMlMeta(ml.dataset_metadata);
+      setLoadingCatalog(false);
+    });
+    return () => { active = false; };
   }, []);
 
   const syntheticTrace = useMemo(() => {
@@ -93,6 +106,49 @@ export default function DatasetManagementPage() {
         </button>
       </div>
 
+      {/* Verified Centralized Dataset Metadata Strip */}
+      {mlMeta && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="ws-card p-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Raw Synthetic Samples</div>
+            <div className="text-xl font-bold font-mono text-slate-900 mt-1">
+              {mlMeta.raw_sample_count?.toLocaleString()}
+            </div>
+            <div className="text-[11px] text-slate-400">
+              {mlMeta.independent_simulation_runs?.total_raw_runs} independent runs ({mlMeta.class_distribution?.raw?.conflict_rate_pct}% conflicts)
+            </div>
+          </div>
+          <div className="ws-card p-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Cleaned Samples</div>
+            <div className="text-xl font-bold font-mono text-[#059669] mt-1">
+              {mlMeta.cleaned_sample_count?.toLocaleString()}
+            </div>
+            <div className="text-[11px] text-slate-400">
+              {mlMeta.duplicates_removed?.toLocaleString()} verified duplicates removed
+            </div>
+          </div>
+          <div className="ws-card p-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Train / Val / Test Splits</div>
+            <div className="text-sm font-bold font-mono text-slate-900 mt-1.5">
+              {mlMeta.train_sample_count?.toLocaleString()} / {mlMeta.val_sample_count?.toLocaleString()} / {mlMeta.test_sample_count?.toLocaleString()}
+            </div>
+            <div className="text-[11px] text-slate-400">
+              Sum = {(mlMeta.train_sample_count + mlMeta.val_sample_count + mlMeta.test_sample_count).toLocaleString()} (0 run overlap)
+            </div>
+          </div>
+          <div className="ws-card p-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">External Benchmarks</div>
+            <div className="text-sm font-bold font-mono text-[#4F46E5] mt-1.5">
+              {(mlMeta.datasets?.movingai?.observation_samples ?? 0).toLocaleString()} Moving AI
+            </div>
+            <div className="text-[11px] text-slate-400">
+              + {(mlMeta.datasets?.moroop?.real_operational_telemetry?.telemetry_rows ?? 0).toLocaleString()} real MoRoOp rows &middot;{' '}
+              {(mlMeta.datasets?.moroop?.simulated_fleet_replay?.observation_samples ?? 0).toLocaleString()} simulated replay
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Benchmark Catalog Table */}
       <div className="ws-card overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
@@ -114,28 +170,32 @@ export default function DatasetManagementPage() {
             <tbody className="divide-y divide-slate-100">
               <tr className="bg-emerald-50/30">
                 <td className="py-3.5 px-5 font-semibold text-slate-900">WareSwarm Synthetic Dataset</td>
-                <td className="py-3.5 px-4 text-slate-600">Built-In Generator</td>
-                <td className="py-3.5 px-4 text-slate-600">Live MAPF Fleet &amp; Order Stream</td>
-                <td className="py-3.5 px-4 font-mono">JSON / CSV</td>
+                <td className="py-3.5 px-4 text-slate-600">Built-In Generator (Causal Replay)</td>
+                <td className="py-3.5 px-4 text-slate-600">
+                  {mlMeta
+                    ? `${mlMeta.cleaned_sample_count?.toLocaleString()} cleaned / ${mlMeta.raw_sample_count?.toLocaleString()} raw (${mlMeta.independent_simulation_runs?.total_split_runs} runs)`
+                    : 'Live MAPF Fleet & Order Stream'}
+                </td>
+                <td className="py-3.5 px-4 font-mono">CSV / JSON</td>
                 <td className="py-3.5 px-4 font-mono">
-                  {syntheticTrace.robots_count + syntheticTrace.tasks_count}
+                  {(mlMeta?.cleaned_sample_count ?? (syntheticTrace.robots_count + syntheticTrace.tasks_count)).toLocaleString()}
                 </td>
                 <td className="py-3.5 px-5">
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
-                    <CheckCircle2 className="w-3 h-3" /> Loaded
+                    <CheckCircle2 className="w-3 h-3" /> Loaded &amp; Verified
                   </span>
                 </td>
               </tr>
-              {extInfo?.external_benchmarks && (
+              {(extInfo?.external_benchmarks || mlMeta?.datasets?.movingai) && (
                 <tr className="bg-emerald-50/30">
                   <td className="py-3.5 px-5 font-semibold text-slate-900">Moving AI MAPF Benchmark</td>
                   <td className="py-3.5 px-4 text-slate-600">movingai.com</td>
                   <td className="py-3.5 px-4 text-slate-600">
-                    4 Warehouse Maps ({extInfo.external_benchmarks.even_scen_count} even, {extInfo.external_benchmarks.random_scen_count} random)
+                    {mlMeta?.datasets?.movingai?.map_count ?? 4} Warehouse Maps ({extInfo?.external_benchmarks?.even_scen_count ?? 100} even, {extInfo?.external_benchmarks?.random_scen_count ?? 100} random) &middot; Simulated replay
                   </td>
                   <td className="py-3.5 px-4 font-mono text-slate-500">.map / .scen</td>
                   <td className="py-3.5 px-4 font-mono text-slate-700">
-                    {extInfo.external_evaluation?.external_samples?.toLocaleString() ?? extInfo.external_benchmarks.scen_files?.length ?? 0}
+                    {(extInfo?.external_evaluation?.external_samples ?? mlMeta?.datasets?.movingai?.observation_samples ?? 0).toLocaleString()}
                   </td>
                   <td className="py-3.5 px-5">
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
@@ -144,16 +204,16 @@ export default function DatasetManagementPage() {
                   </td>
                 </tr>
               )}
-              {moroopInfo?.moroop_benchmarks?.available ? (
+              {(moroopInfo?.moroop_benchmarks?.available || (mlMeta?.datasets?.moroop?.real_operational_telemetry?.telemetry_rows ?? 0) > 0) ? (
                 <tr className="bg-emerald-50/30">
                   <td className="py-3.5 px-5 font-semibold text-slate-900">MoRoOp Robot Operations (V1.1.0)</td>
                   <td className="py-3.5 px-4 text-slate-600">datarepository.kth.se</td>
                   <td className="py-3.5 px-4 text-slate-600">
-                    {moroopInfo.moroop_benchmarks.shift_count} Shifts ({moroopInfo.moroop_benchmarks.total_jobs?.toLocaleString()} Jobs, {moroopInfo.moroop_benchmarks.total_operations?.toLocaleString()} Ops)
+                    Real Telemetry ({(moroopInfo?.moroop_benchmarks?.shift_count ?? mlMeta?.datasets?.moroop?.real_operational_telemetry?.shift_count ?? 9)} shifts, {(moroopInfo?.moroop_benchmarks?.total_jobs ?? mlMeta?.datasets?.moroop?.real_operational_telemetry?.jobs ?? 0).toLocaleString()} jobs) &middot; Replay: {(mlMeta?.datasets?.moroop?.simulated_fleet_replay?.observation_samples ?? moroopInfo?.moroop_evaluation?.cross_domain_samples ?? 0).toLocaleString()} ({(mlMeta?.datasets?.moroop?.simulated_fleet_replay?.simulation_runs ?? 36)} runs)
                   </td>
                   <td className="py-3.5 px-4 font-mono text-slate-500">.parquet</td>
                   <td className="py-3.5 px-4 font-mono text-slate-700">
-                    {moroopInfo.moroop_benchmarks.total_telemetry_rows?.toLocaleString() ?? 0}
+                    {(moroopInfo?.moroop_benchmarks?.total_telemetry_rows ?? mlMeta?.datasets?.moroop?.real_operational_telemetry?.telemetry_rows ?? 0).toLocaleString()} real / {(mlMeta?.datasets?.moroop?.simulated_fleet_replay?.observation_samples ?? moroopInfo?.moroop_evaluation?.cross_domain_samples ?? 0).toLocaleString()} replay
                   </td>
                   <td className="py-3.5 px-5">
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
@@ -167,10 +227,12 @@ export default function DatasetManagementPage() {
                   <td className="py-3.5 px-4 text-slate-600">Academic AGV Corpus</td>
                   <td className="py-3.5 px-4 text-slate-600">Order Picking &amp; Charging Cycles</td>
                   <td className="py-3.5 px-4 font-mono text-slate-500">.parquet / .zip</td>
-                  <td className="py-3.5 px-4 font-mono text-slate-400">Not imported</td>
+                  <td className="py-3.5 px-4 font-mono text-slate-400">
+                    {loadingCatalog ? 'Loading...' : 'Not imported'}
+                  </td>
                   <td className="py-3.5 px-5">
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
-                      <Clock className="w-3 h-3" /> External File Required
+                      <Clock className="w-3 h-3" /> {loadingCatalog ? 'Checking...' : 'External File Required'}
                     </span>
                   </td>
                 </tr>

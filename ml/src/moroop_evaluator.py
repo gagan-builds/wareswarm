@@ -18,9 +18,11 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
+    balanced_accuracy_score,
     classification_report,
     confusion_matrix,
     f1_score,
+    fbeta_score,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -75,13 +77,16 @@ def _evaluate_binary_suite(
     y_pred: np.ndarray,
     y_prob: np.ndarray,
     pred_ms_per_sample: float,
+    threshold: float = 0.5,
 ) -> dict[str, Any]:
     cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
     tn, fp, fn, tp = (int(cm[0, 0]), int(cm[0, 1]), int(cm[1, 0]), int(cm[1, 1]))
     acc = float(accuracy_score(y_true, y_pred))
+    bal_acc = float(balanced_accuracy_score(y_true, y_pred))
     prec = float(precision_score(y_true, y_pred, zero_division=0))
     rec = float(recall_score(y_true, y_pred, zero_division=0))
     f1 = float(f1_score(y_true, y_pred, zero_division=0))
+    f2 = float(fbeta_score(y_true, y_pred, beta=2.0, zero_division=0))
     spec = float(tn / max(1, tn + fp))
     has_both = len(np.unique(y_true)) > 1
     roc_auc = float(roc_auc_score(y_true, y_prob)) if has_both else 0.0
@@ -89,10 +94,13 @@ def _evaluate_binary_suite(
     fpr, tpr, _ = roc_curve(y_true, y_prob) if has_both else (np.array([0.0, 1.0]), np.array([0.0, 1.0]), None)
     return {
         "accuracy": round(acc, 4),
+        "balanced_accuracy": round(bal_acc, 4),
         "precision": round(prec, 4),
         "recall": round(rec, 4),
         "f1_score": round(f1, 4),
+        "f2_score": round(f2, 4),
         "specificity": round(spec, 4),
+        "classification_threshold": round(float(threshold), 3),
         "tp": tp,
         "tn": tn,
         "fp": fp,
@@ -458,7 +466,12 @@ def run_moroop_benchmark_evaluation(
     runs_df = pd.DataFrame(runs_summary)
     runs_df.to_csv(MOROOP_DIR / "moroop_simulation_runs.csv", index=False)
 
-    # Track A: Evaluate pre-trained WareSwarm conflict models on MoRoOp fleet interactions (0 retraining)
+    # Track A: Evaluate pre-trained WareSwarm conflict models on MoRoOp fleet interactions (0 retraining!)
+    tmeta_path = MODELS_DIR / "training_metadata.json"
+    train_meta = json.loads(tmeta_path.read_text(encoding="utf-8")) if tmeta_path.exists() else {}
+    baseline_mro_path = RESULTS_DIR / "baseline_backup" / "moroop_evaluation_summary.json"
+    baseline_mro = json.loads(baseline_mro_path.read_text(encoding="utf-8")) if baseline_mro_path.exists() else {}
+
     X_obs = obs_df[FEATURE_COLUMNS].to_numpy(dtype=np.float64)
     y_obs = obs_df["conflict_binary"].to_numpy(dtype=int)
     y_obs_multi = obs_df["conflict_multiclass"].to_numpy(dtype=int)
@@ -470,12 +483,21 @@ def run_moroop_benchmark_evaluation(
         if not bin_path.exists():
             continue
         bin_model = joblib.load(bin_path)
+        cls_thr = float(train_meta.get("models", {}).get(name, {}).get("classification_threshold", 0.5))
         t0 = time.perf_counter()
-        y_pred = bin_model.predict(X_obs)
         y_prob = bin_model.predict_proba(X_obs)[:, 1]
+        y_pred = (y_prob >= cls_thr).astype(int)
         pred_ms = ((time.perf_counter() - t0) * 1000.0) / max(1, len(X_obs))
 
-        m_res = _evaluate_binary_suite(y_obs, y_pred, y_prob, pred_ms)
+        m_res = _evaluate_binary_suite(y_obs, y_pred, y_prob, pred_ms, threshold=cls_thr)
+        base_cm = baseline_mro.get("cross_domain_models", {}).get(name)
+        if base_cm:
+            m_res["baseline_reference"] = {
+                "accuracy": base_cm.get("accuracy"),
+                "recall": base_cm.get("recall"),
+                "f1_score": base_cm.get("f1_score"),
+                "roc_auc": base_cm.get("roc_auc"),
+            }
         if multi_path.exists():
             m_model = joblib.load(multi_path)
             y_pm = m_model.predict(X_obs)
@@ -548,8 +570,10 @@ def run_moroop_benchmark_evaluation(
     }
     (RESULTS_DIR / "moroop_evaluation_summary.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     try:
+        from .dataset_metadata import compute_and_save_dataset_metadata
         from .export_frontend_snapshot import export_frontend_snapshot
 
+        compute_and_save_dataset_metadata()
         export_frontend_snapshot()
     except Exception:
         pass

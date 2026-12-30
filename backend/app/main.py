@@ -48,8 +48,21 @@ from app.api import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan: initialise DB and run multi-tenant migrations on startup."""
+    """Application lifespan: initialise DB, migrations, and warm saved ML pipelines on startup."""
     init_db()
+    try:
+        import sys as _sys
+        from pathlib import Path as _Path
+
+        _root = _Path(__file__).resolve().parents[2]
+        if str(_root) not in _sys.path:
+            _sys.path.insert(0, str(_root))
+        from ml.src.ml_service import startup_warm_ml_models
+        from app.core.simulator import simulator
+
+        simulator.ml_startup_status = startup_warm_ml_models()
+    except Exception:
+        pass
     yield
     # Cleanup on shutdown
     from app.core.simulator import simulator

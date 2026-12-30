@@ -90,6 +90,7 @@ export default function MlLabPage() {
   const modelsMap = payload?.evaluation?.models || {};
   const activeStats = modelsMap[selectedModel] || null;
   const ds = payload?.dataset_summary;
+  const dsMeta = payload?.dataset_metadata;
   const preproc = payload?.preprocessing_report;
   const corr = payload?.correlation_matrix;
   const ablation = payload?.ablation;
@@ -325,31 +326,45 @@ export default function MlLabPage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="ws-card p-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Dataset Samples
+            Dataset Samples (Raw / Cleaned)
           </div>
           <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
-            {ds?.total_samples ? ds.total_samples.toLocaleString() : 'Not generated'}
+            {dsMeta?.cleaned_sample_count
+              ? dsMeta.cleaned_sample_count.toLocaleString()
+              : ds?.total_samples
+              ? ds.total_samples.toLocaleString()
+              : 'Not generated'}
           </div>
           <div className="text-[11px] text-slate-400">
-            {ds ? `${ds.num_independent_runs} independent runs · ${ds.conflict_rate_pct}% conflict` : '—'}
+            {dsMeta
+              ? `${dsMeta.raw_sample_count?.toLocaleString()} raw · ${dsMeta.duplicates_removed?.toLocaleString()} dups removed (${dsMeta.class_distribution?.raw?.conflict_rate_pct ?? ds?.conflict_rate_pct}% conflicts)`
+              : ds
+              ? `${ds.num_independent_runs} independent runs · ${ds.conflict_rate_pct}% conflict`
+              : '—'}
           </div>
         </div>
         <div className="ws-card p-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Group-Split Samples
+            Verified Group Splits (Train / Val / Test)
           </div>
-          <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
-            {preproc ? `${preproc.splits.train_samples.toLocaleString()}` : 'Not yet evaluated'}
+          <div className="text-base font-bold font-mono text-slate-900 mt-2">
+            {dsMeta
+              ? `${dsMeta.train_sample_count?.toLocaleString()} / ${dsMeta.val_sample_count?.toLocaleString()} / ${dsMeta.test_sample_count?.toLocaleString()}`
+              : preproc
+              ? `${preproc.splits.train_samples.toLocaleString()} / ${preproc.splits.val_samples.toLocaleString()} / ${preproc.splits.test_samples.toLocaleString()}`
+              : 'Not yet evaluated'}
           </div>
           <div className="text-[11px] text-slate-400">
-            {preproc
+            {dsMeta
+              ? `Sum = ${dsMeta.cleaned_sample_count?.toLocaleString()} across ${dsMeta.independent_simulation_runs?.total_split_runs} runs (0 overlap)`
+              : preproc
               ? `Val ${preproc.splits.val_samples} · Test ${preproc.splits.test_samples} (0 leakage)`
               : '70% / 15% / 15% by run_id'}
           </div>
         </div>
         <div className="ws-card p-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Best Selected Model
+            Best Selected Model &amp; Thresholds
           </div>
           <div className="text-lg font-bold text-[#4F46E5] mt-1.5 flex items-center gap-1.5">
             <Award className="w-4 h-4 shrink-0" />
@@ -357,7 +372,11 @@ export default function MlLabPage() {
               {evaluated ? MODEL_LABELS[payload.evaluation.best_model] || payload.evaluation.best_model : 'Not yet evaluated'}
             </span>
           </div>
-          <div className="text-[11px] text-slate-400">Validation Recall + F1 - Latency</div>
+          <div className="text-[11px] text-slate-400">
+            {evaluated && activeStats?.classification_threshold !== undefined
+              ? `Cls thr: ${Number(activeStats.classification_threshold).toFixed(2)} · Interv thr: ${Number(activeStats.intervention_threshold ?? activeStats.classification_threshold).toFixed(2)}`
+              : 'Validation F2 + Recall + PR-AUC'}
+          </div>
         </div>
         <div className="ws-card p-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -403,21 +422,41 @@ export default function MlLabPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
           {[
             { label: 'Accuracy', val: activeStats ? `${(activeStats.accuracy * 100).toFixed(2)}%` : 'Not yet evaluated' },
+            { label: 'Balanced Acc', val: activeStats?.balanced_accuracy !== undefined ? `${(activeStats.balanced_accuracy * 100).toFixed(2)}%` : '—' },
             { label: 'Precision', val: activeStats ? `${(activeStats.precision * 100).toFixed(2)}%` : 'Not yet evaluated' },
             { label: 'Recall', val: activeStats ? `${(activeStats.recall * 100).toFixed(2)}%` : 'Not yet evaluated' },
             { label: 'F1-Score', val: activeStats ? `${(activeStats.f1_score * 100).toFixed(2)}%` : 'Not yet evaluated' },
+            { label: 'F2-Score', val: activeStats?.f2_score !== undefined ? `${(activeStats.f2_score * 100).toFixed(2)}%` : '—' },
             { label: 'Specificity', val: activeStats ? `${(activeStats.specificity * 100).toFixed(2)}%` : 'Not yet evaluated' },
-            { label: 'ROC-AUC', val: activeStats ? activeStats.roc_auc.toFixed(4) : 'Not yet evaluated' },
+            { label: 'ROC / PR-AUC', val: activeStats ? `${activeStats.roc_auc.toFixed(3)} / ${activeStats.pr_auc.toFixed(3)}` : 'Not yet evaluated' },
           ].map((k) => (
             <div key={k.label} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
               <div className="text-[11px] font-medium text-slate-500">{k.label}</div>
-              <div className="text-lg font-bold font-mono text-slate-900 mt-0.5">{k.val}</div>
+              <div className="text-base font-bold font-mono text-slate-900 mt-0.5">{k.val}</div>
             </div>
           ))}
         </div>
+
+        {activeStats?.baseline_reference && (
+          <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-slate-800">
+              Before vs. After ({MODEL_LABELS[selectedModel]} · {activeStats.imbalance_strategy ?? 'tuned'}):
+            </span>
+            <span className="font-mono text-slate-700">
+              Recall {(activeStats.baseline_reference.recall * 100).toFixed(2)}% &rarr;{' '}
+              <strong className="text-[#059669]">{(activeStats.recall * 100).toFixed(2)}%</strong>
+              {' · '}
+              F1 {(activeStats.baseline_reference.f1_score * 100).toFixed(2)}% &rarr;{' '}
+              <strong className="text-[#4F46E5]">{(activeStats.f1_score * 100).toFixed(2)}%</strong>
+              {' · '}
+              PR-AUC {(activeStats.baseline_reference.pr_auc ?? 0).toFixed(3)} &rarr;{' '}
+              <strong>{activeStats.pr_auc.toFixed(3)}</strong>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Model Comparison Table */}
@@ -441,10 +480,11 @@ export default function MlLabPage() {
                   <th className="py-3 px-3">Precision</th>
                   <th className="py-3 px-3">Recall</th>
                   <th className="py-3 px-3">F1</th>
+                  <th className="py-3 px-3">F2</th>
                   <th className="py-3 px-3">Specificity</th>
                   <th className="py-3 px-3">ROC-AUC</th>
                   <th className="py-3 px-3">PR-AUC</th>
-                  <th className="py-3 px-3">CV F1 (Mean±Std)</th>
+                  <th className="py-3 px-3">Thr (Cls/Int)</th>
                   <th className="py-3 px-3">Train (s)</th>
                   <th className="py-3 px-3">Pred (ms/1k)</th>
                   <th className="py-3 px-4">Multi Macro-F1</th>
@@ -461,13 +501,16 @@ export default function MlLabPage() {
                       </td>
                       <td className="py-3 px-3">{(m.accuracy * 100).toFixed(2)}%</td>
                       <td className="py-3 px-3">{(m.precision * 100).toFixed(2)}%</td>
-                      <td className="py-3 px-3">{(m.recall * 100).toFixed(2)}%</td>
+                      <td className="py-3 px-3 font-semibold text-[#059669]">{(m.recall * 100).toFixed(2)}%</td>
                       <td className="py-3 px-3 font-bold text-[#4F46E5]">{(m.f1_score * 100).toFixed(2)}%</td>
+                      <td className="py-3 px-3">{m.f2_score !== undefined ? `${(m.f2_score * 100).toFixed(2)}%` : '—'}</td>
                       <td className="py-3 px-3">{(m.specificity * 100).toFixed(2)}%</td>
                       <td className="py-3 px-3">{m.roc_auc.toFixed(4)}</td>
                       <td className="py-3 px-3">{m.pr_auc.toFixed(4)}</td>
                       <td className="py-3 px-3">
-                        {m.cv_f1_mean.toFixed(3)}±{m.cv_f1_std.toFixed(3)}
+                        {m.classification_threshold !== undefined
+                          ? `${Number(m.classification_threshold).toFixed(2)} / ${Number(m.intervention_threshold ?? m.classification_threshold).toFixed(2)}`
+                          : '0.50'}
                       </td>
                       <td className="py-3 px-3">{m.training_time_sec}s</td>
                       <td className="py-3 px-3">{(m.prediction_time_per_sample_ms * 1000).toFixed(2)}ms</td>

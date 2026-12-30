@@ -16,9 +16,11 @@ import seaborn as sns
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
+    balanced_accuracy_score,
     classification_report,
     confusion_matrix,
     f1_score,
+    fbeta_score,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -86,7 +88,7 @@ def validate_all_movingai_files() -> dict[str, Any]:
 def run_external_benchmark_evaluation(
     fleet_sizes: list[int] | None = None,
     max_ticks: int = 75,
-    scen_index: int = 1,
+    scen_index: int = 2,
 ) -> dict[str, Any]:
     """
     Execute all 4 Moving AI warehouse benchmarks (`even` + `random`) across fleet sizes
@@ -193,9 +195,13 @@ def run_external_benchmark_evaluation(
     runs_df = pd.DataFrame(sim_runs_summary)
     runs_df.to_csv(MOVINGAI_DIR / "movingai_simulation_runs.csv", index=False)
 
-    # Load internal evaluation for direct side-by-side comparison
+    # Load internal evaluation and validated decision thresholds for honest external testing (zero threshold leakage!)
     internal_eval_path = RESULTS_DIR / "evaluation_summary.json"
     internal_eval = json.loads(internal_eval_path.read_text(encoding="utf-8")) if internal_eval_path.exists() else {}
+    tmeta_path = MODELS_DIR / "training_metadata.json"
+    train_meta = json.loads(tmeta_path.read_text(encoding="utf-8")) if tmeta_path.exists() else {}
+    baseline_ext_path = RESULTS_DIR / "baseline_backup" / "external_evaluation_summary.json"
+    baseline_ext = json.loads(baseline_ext_path.read_text(encoding="utf-8")) if baseline_ext_path.exists() else {}
 
     # Independent evaluation of trained models on external Moving AI observations (zero retraining!)
     X_ext = ext_df[FEATURE_COLUMNS].to_numpy(dtype=np.float64)
@@ -209,17 +215,21 @@ def run_external_benchmark_evaluation(
         if not bin_path.exists():
             continue
         bin_model = joblib.load(bin_path)
+        cls_thr = float(train_meta.get("models", {}).get(name, {}).get("classification_threshold", 0.5))
         t0 = time.perf_counter()
-        y_pred = bin_model.predict(X_ext)
         y_prob = bin_model.predict_proba(X_ext)[:, 1]
+        y_pred = (y_prob >= cls_thr).astype(int)
         pred_ms = round(((time.perf_counter() - t0) * 1000.0) / max(1, len(X_ext)), 5)
 
         cm = confusion_matrix(y_ext, y_pred, labels=[0, 1])
         tn, fp, fn, tp = (int(cm[0, 0]), int(cm[0, 1]), int(cm[1, 0]), int(cm[1, 1]))
+        assert tn + fp + fn + tp == len(y_ext), "Moving AI CM total mismatch!"
         acc = float(accuracy_score(y_ext, y_pred))
+        bal_acc = float(balanced_accuracy_score(y_ext, y_pred))
         prec = float(precision_score(y_ext, y_pred, zero_division=0))
         rec = float(recall_score(y_ext, y_pred, zero_division=0))
         f1 = float(f1_score(y_ext, y_pred, zero_division=0))
+        f2 = float(fbeta_score(y_ext, y_pred, beta=2.0, zero_division=0))
         spec = float(tn / max(1, tn + fp))
         roc_auc = float(roc_auc_score(y_ext, y_prob)) if len(np.unique(y_ext)) > 1 else 0.0
         pr_auc = float(average_precision_score(y_ext, y_prob)) if len(np.unique(y_ext)) > 1 else 0.0
@@ -238,12 +248,16 @@ def run_external_benchmark_evaluation(
                 "labels": present_names,
             }
 
+        base_mv = baseline_ext.get("external_models", {}).get(name)
         ext_models[name] = {
             "accuracy": round(acc, 4),
+            "balanced_accuracy": round(bal_acc, 4),
             "precision": round(prec, 4),
             "recall": round(rec, 4),
             "f1_score": round(f1, 4),
+            "f2_score": round(f2, 4),
             "specificity": round(spec, 4),
+            "classification_threshold": cls_thr,
             "tp": tp,
             "tn": tn,
             "fp": fp,
@@ -253,6 +267,12 @@ def run_external_benchmark_evaluation(
             "pr_auc": round(pr_auc, 4),
             "roc_curve": _downsample_curve(fpr, tpr),
             "prediction_time_per_sample_ms": pred_ms,
+            "baseline_reference": {
+                "accuracy": base_mv.get("accuracy"),
+                "recall": base_mv.get("recall"),
+                "f1_score": base_mv.get("f1_score"),
+                "roc_auc": base_mv.get("roc_auc"),
+            } if base_mv else None,
             "multiclass": multi_metrics,
         }
 
@@ -322,8 +342,10 @@ def run_external_benchmark_evaluation(
         json.dumps(payload, indent=2), encoding="utf-8"
     )
     try:
+        from .dataset_metadata import compute_and_save_dataset_metadata
         from .export_frontend_snapshot import export_frontend_snapshot
 
+        compute_and_save_dataset_metadata()
         export_frontend_snapshot()
     except Exception:
         pass

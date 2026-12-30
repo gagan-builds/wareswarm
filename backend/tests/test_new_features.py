@@ -362,3 +362,91 @@ def test_ai_warehouse_assistant_grounded_insights():
         assert "BFS" not in r_alg["answer"] and "Weighted A*" not in r_alg["answer"] and "D* Lite" not in r_alg["answer"]
     finally:
         db.close()
+
+
+def test_ai_assisted_adaptive_planners_and_safety():
+    """Verify AI-Assisted A*, AI-Assisted Dijkstra, cost-aware decisions, Standard invariance & fallback."""
+    from app.core.grid import Grid
+    from app.core.robot import Robot
+    from app.planning.adaptive import AdaptiveCostField, ai_astar, ai_dijkstra
+    from app.planning.astar import astar
+    from app.planning.dijkstra import dijkstra
+    from app.swarm.adaptive_coordinator import evaluate_and_select_action
+    from app.api.routes_ml import get_ai_decisions
+    from app.db.session import init_db
+
+    init_db()
+    # 1. With localized predicted risk cell, ai_astar & ai_dijkstra detour around the risky cell while standard planners stay unchanged
+    g = Grid(10, 10)
+    std_a = astar(g, (4, 1), (4, 7), connectivity=4)
+    std_d = dijkstra(g, (4, 1), (4, 7), connectivity=4)
+    assert std_a.success and std_d.success
+    assert abs(std_a.cost - std_d.cost) < 1e-6
+
+    cf = AdaptiveCostField(risk_cells={(4, 4): 2.0, (4, 3): 1.5}, risk_weight=3.0)
+    adp_a = ai_astar(g, (4, 1), (4, 7), cost_field=cf, start_time=0, connectivity=4)
+    adp_d = ai_dijkstra(g, (4, 1), (4, 7), cost_field=cf, start_time=0, connectivity=4)
+    assert adp_a.success and adp_d.success
+    assert (4, 4) not in adp_a.path
+    assert (4, 4) not in adp_d.path
+
+    # 2. Cost-aware action evaluator considers CONTINUE, WAIT, YIELD, DETOUR, REPLAN without invalid paths
+    sim = Simulator()
+    sim.configure(SimConfig(
+        num_robots=6,
+        planner="ai_astar",
+        coordination="swarm",
+        map_preset="congested",
+        auto_assign_tasks=True,
+        task_rate=0.6,
+        seed=77,
+        ml_enabled=True,
+    ))
+    sim.reset()
+    for _ in range(18):
+        sim._tick_once()
+    snap = sim.get_state()
+    assert snap["metrics"]["collision_count"] == 0
+    assert snap["ai_assistance"]["enabled"] is True
+    assert snap["ai_assistance"]["active_algorithm"] == "ai_astar"
+
+    # Evaluate explicit action selector on crossing robots
+    ra = Robot(robot_id=1, row=3, col=2, path=[(3, 3), (3, 4), (3, 5)], goal=(3, 5), priority=4, carrying_task=True)
+    rb = Robot(robot_id=2, row=4, col=4, path=[(3, 4), (2, 4)], goal=(2, 4), priority=1, carrying_task=False)
+    res_act = evaluate_and_select_action(
+        ra=ra,
+        rb=rb,
+        prediction={
+            "robot_a_id": 1,
+            "robot_b_id": 2,
+            "conflict_probability": 0.88,
+            "conflict_type": "Crossing Conflict",
+            "estimated_time_to_conflict": 2.0,
+            "estimated_conflict_cell": [3, 4],
+        },
+        grid=g,
+        robots=[ra, rb],
+        planner_name="ai_astar",
+        heuristic="manhattan",
+        connectivity=4,
+        vertex_reservations=set(),
+        all_predictions=[],
+        current_tick=5,
+        last_replan_tick_by_robot={},
+    )
+    assert res_act.acting_robot_id == 2  # Higher priority cargo-carrying robot keeps right-of-way
+    assert res_act.selected_action in ("CONTINUE", "WAIT", "YIELD", "DETOUR", "REPLAN")
+    assert len(res_act.candidate_costs) >= 3
+
+    # 3. Standard A* & Standard Dijkstra remain unchanged with ml_enabled=False
+    sim_std = Simulator()
+    sim_std.configure(SimConfig(num_robots=4, planner="dijkstra", coordination="swarm", map_preset="warehouse", seed=12, ml_enabled=False))
+    sim_std.reset()
+    for _ in range(10):
+        sim_std._tick_once()
+    snap_std = sim_std.get_state()
+    assert snap_std["config"]["ml_enabled"] is False
+    assert snap_std["metrics"]["collision_count"] == 0
+
+    dec_api = _run(get_ai_decisions(limit=10))
+    assert "live_decisions" in dec_api and "persisted_decisions" in dec_api

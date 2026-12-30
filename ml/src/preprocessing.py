@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -16,13 +18,16 @@ from .paths import PROCESSED_DIR, SYNTHETIC_DIR, ensure_directories
 def run_preprocessing(
     csv_path: str | None = None,
     seed: int = 42,
+    out_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """
     Clean raw synthetic dataset, analyze missing values/duplicates/outliers/correlations,
     perform group-aware 70/15/15 train/val/test split grouped strictly by `run_id`,
-    and save processed splits to `ml/datasets/processed/`.
+    and save processed splits to `out_dir` (defaults to `ml/datasets/processed/`).
     """
     ensure_directories()
+    target_dir = Path(out_dir) if out_dir is not None else PROCESSED_DIR
+    target_dir.mkdir(parents=True, exist_ok=True)
     src = csv_path or str(SYNTHETIC_DIR / "wareswarm_interactions.csv")
     df = pd.read_csv(src)
 
@@ -69,38 +74,30 @@ def run_preprocessing(
     assert len(val_runs & test_runs) == 0, "Data leakage between val and test runs!"
 
     # Save CSV splits
-    train_df.to_csv(PROCESSED_DIR / "train.csv", index=False)
-    val_df.to_csv(PROCESSED_DIR / "val.csv", index=False)
-    test_df.to_csv(PROCESSED_DIR / "test.csv", index=False)
+    train_df.to_csv(target_dir / "train.csv", index=False)
+    val_df.to_csv(target_dir / "val.csv", index=False)
+    test_df.to_csv(target_dir / "test.csv", index=False)
 
     # Descriptive statistics fit on training set only
     desc = train_df[FEATURE_COLUMNS].describe().round(4).to_dict()
-    (PROCESSED_DIR / "feature_stats.json").write_text(json.dumps(desc, indent=2), encoding="utf-8")
+    (target_dir / "feature_stats.json").write_text(json.dumps(desc, indent=2), encoding="utf-8")
 
     # Correlation matrix on numeric features + targets (computed on train split)
-    corr_cols = [
-        "euclidean_distance",
-        "manhattan_distance",
-        "relative_direction_cosine",
-        "velocity_a",
-        "velocity_b",
-        "local_obstacle_density_a",
-        "nearby_robots_a",
-        "wait_ticks_a",
-        "fleet_size",
-        "congestion_level",
-        "conflict_binary",
-    ]
+    corr_cols = [c for c in FEATURE_COLUMNS[:14] + ["wait_ticks_a", "fleet_size", "congestion_level"] if c in train_df.columns]
+    if "conflict_binary" in train_df.columns and "conflict_binary" not in corr_cols:
+        corr_cols.append("conflict_binary")
     corr_mat = train_df[corr_cols].corr().fillna(0.0).round(4)
     corr_payload = {
         "columns": corr_cols,
         "matrix": corr_mat.values.tolist(),
     }
-    (PROCESSED_DIR / "correlation_matrix.json").write_text(
+    (target_dir / "correlation_matrix.json").write_text(
         json.dumps(corr_payload, indent=2), encoding="utf-8"
     )
 
+    pre_ts = datetime.now(timezone.utc).isoformat()
     report = {
+        "preprocessing_timestamp": pre_ts,
         "raw_samples": raw_rows,
         "clean_samples": int(len(df)),
         "missing_values_detected": missing_before,
@@ -125,9 +122,13 @@ def run_preprocessing(
         },
         "group_leakage_verified": True,
     }
-    (PROCESSED_DIR / "preprocessing_report.json").write_text(
+    (target_dir / "preprocessing_report.json").write_text(
         json.dumps(report, indent=2), encoding="utf-8"
     )
+    if out_dir is None:
+        from .dataset_metadata import compute_and_save_dataset_metadata
+
+        compute_and_save_dataset_metadata(preprocessing_timestamp=pre_ts)
     return report
 
 

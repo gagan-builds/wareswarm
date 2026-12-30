@@ -43,6 +43,7 @@ from app.core.task import Task, TaskStatus, TaskQueue
 from app.core.metrics import MetricsCollector
 from app.planning.astar import astar, PlanResult
 from app.planning.dijkstra import dijkstra
+from app.planning.adaptive import ai_astar, ai_dijkstra, build_adaptive_cost_field
 from app.planning.bfs import bfs
 from app.planning.weighted_astar import weighted_astar
 from app.planning.advanced_planners import dstar_lite
@@ -89,6 +90,7 @@ class SwarmCoordinator:
         charging_speed_pct: float = 8.0,
         battery_safety_margin_pct: float = 10.0,
         disabled_chargers: set[tuple[int, int]] | None = None,
+        ml_enabled: bool = False,
     ) -> None:
         self.grid = grid
         self.robots = robots
@@ -105,6 +107,8 @@ class SwarmCoordinator:
         self.charging_speed_pct = charging_speed_pct
         self.battery_safety_margin_pct = battery_safety_margin_pct
         self.disabled_chargers: set[tuple[int, int]] = disabled_chargers if disabled_chargers is not None else set()
+        self.ml_enabled: bool = ml_enabled
+        self.latest_ml_predictions: list[dict] = []
         self.events: list[dict] = []
         self.last_wait_for_edges: list[dict] = []
         self.last_conflict_cells: list[tuple[int, int]] = []
@@ -530,7 +534,7 @@ class SwarmCoordinator:
         # In swarm mode, consult the space-time reservation table aligned at current tick
         vr = self.reservation.get_vertex_reservations()
         er = self.reservation.get_edge_reservations()
-        if (self.planner in ("space_time_astar", "cbs")) or (self.planner == "astar" and vr):
+        if (self.planner in ("space_time_astar", "cbs")) or (self.planner == "astar" and not self.ml_enabled and vr):
             # Block static/failed obstacles across planning horizon
             static_vr = set(vr)
             if stationary_obstacles:
@@ -548,6 +552,32 @@ class SwarmCoordinator:
             )
             if st_res.success and len(st_res.path) > 0:
                 return st_res
+
+        if self.planner in ("ai_astar", "ai_dijkstra") or (self.ml_enabled and self.planner in ("astar", "dijkstra")):
+            cost_field = build_adaptive_cost_field(
+                grid=self.grid,
+                robots=self.robots,
+                self_robot_id=robot.robot_id,
+                ml_predictions=self.latest_ml_predictions,
+                vertex_reservations=vr,
+                current_tick=self._current_tick,
+            )
+            for sr, sc in stationary_obstacles:
+                cost_field.congestion_cells[(sr, sc)] = cost_field.congestion_cells.get((sr, sc), 0.0) + 2.5
+            if "dijkstra" in self.planner:
+                return ai_dijkstra(
+                    self.grid, start, goal,
+                    cost_field=cost_field,
+                    start_time=self._current_tick,
+                    connectivity=self.connectivity,
+                )
+            return ai_astar(
+                self.grid, start, goal,
+                cost_field=cost_field,
+                start_time=self._current_tick,
+                heuristic=self.heuristic,
+                connectivity=self.connectivity,
+            )
 
         if stationary_obstacles:
             return replan(

@@ -16,8 +16,10 @@ export interface PlannerOption {
 }
 
 export const CORE_PLANNERS: PlannerOption[] = [
-  { id: 'astar', label: 'A* Algorithm', shortDesc: 'Heuristic-guided shortest path search (f = g + h)' },
-  { id: 'dijkstra', label: 'Dijkstra Algorithm', shortDesc: 'Uninformed guaranteed optimal shortest-cost search' },
+  { id: 'astar', label: 'Standard A*', shortDesc: 'Heuristic-guided shortest path search (f = g + h)' },
+  { id: 'dijkstra', label: 'Standard Dijkstra', shortDesc: 'Uninformed guaranteed optimal shortest-cost search' },
+  { id: 'ai_astar', label: 'AI-Assisted A*', shortDesc: 'Risk- and congestion-aware adaptive A* (f = g_adaptive + h)' },
+  { id: 'ai_dijkstra', label: 'AI-Assisted Dijkstra', shortDesc: 'Risk- and congestion-aware adaptive Dijkstra (no heuristic)' },
   { id: 'space_time_astar', label: 'Space-Time A*', shortDesc: 'Time-expanded 3D (row, col, t) reservation-aware planner' },
   { id: 'cbs', label: 'Conflict-Based Search (CBS)', shortDesc: 'Two-level multi-agent optimal conflict solver' },
 ];

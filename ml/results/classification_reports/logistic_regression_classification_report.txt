@@ -1,24 +1,24 @@
-=== LOGISTIC_REGRESSION BINARY REPORT ===
+=== LOGISTIC_REGRESSION BINARY REPORT (Threshold=0.260) ===
               precision    recall  f1-score   support
 
- No Conflict     0.9828    0.7768    0.8677      9838
-    Conflict     0.0937    0.6288    0.1631       361
+ No Conflict     0.9712    0.9735    0.9724     14131
+    Conflict     0.6488    0.6288    0.6386      1099
 
-    accuracy                         0.7715     10199
-   macro avg     0.5382    0.7028    0.5154     10199
-weighted avg     0.9513    0.7715    0.8428     10199
+    accuracy                         0.9487     15230
+   macro avg     0.8100    0.8011    0.8055     15230
+weighted avg     0.9479    0.9487    0.9483     15230
 
 
 === LOGISTIC_REGRESSION MULTICLASS REPORT ===
                    precision    recall  f1-score   support
 
-      No Conflict     0.9890    0.5733    0.7258      9838
-    Cell Conflict     0.0934    0.7132    0.1652       129
- Head-On Conflict     0.0413    0.3605    0.0742        86
-Crossing Conflict     0.0211    0.6032    0.0407        63
-    Swap Conflict     0.0428    0.4940    0.0788        83
+      No Conflict     0.9507    0.9982    0.9739     14131
+    Cell Conflict     0.8584    0.5697    0.6849       330
+ Head-On Conflict     0.6923    0.0664    0.1212       271
+Crossing Conflict     1.0000    0.0118    0.0233       170
+    Swap Conflict     0.5448    0.2409    0.3340       328
 
-         accuracy                         0.5728     10199
-        macro avg     0.2375    0.5488    0.2169     10199
-     weighted avg     0.9560    0.5728    0.7037     10199
+         accuracy                         0.9450     15230
+        macro avg     0.8092    0.3774    0.4275     15230
+     weighted avg     0.9359    0.9450    0.9280     15230
 

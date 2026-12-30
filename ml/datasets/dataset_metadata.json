@@ -1,0 +1,110 @@
+{
+  "dataset_name": "WareSwarm Multi-Agent Robot Conflict Dataset",
+  "dataset_version": "2.0.0",
+  "raw_sample_count": 153268,
+  "cleaned_sample_count": 145896,
+  "duplicates_removed": 7372,
+  "train_sample_count": 107417,
+  "val_sample_count": 23249,
+  "test_sample_count": 15230,
+  "heldout_evaluation_samples": 15230,
+  "split_consistency_verified": true,
+  "independent_simulation_runs": {
+    "total_raw_runs": 40,
+    "total_split_runs": 40,
+    "train_runs": 28,
+    "val_runs": 6,
+    "test_runs": 6,
+    "zero_run_overlap": true
+  },
+  "class_distribution": {
+    "raw": {
+      "total": 153268,
+      "no_conflict": 145826,
+      "conflict": 7442,
+      "conflict_rate_pct": 4.86
+    },
+    "cleaned": {
+      "total": 145896,
+      "no_conflict": 139216,
+      "conflict": 6680,
+      "conflict_rate_pct": 4.58
+    },
+    "train": {
+      "total": 107417,
+      "no_conflict": 102949,
+      "conflict": 4468,
+      "conflict_rate_pct": 4.16
+    },
+    "val": {
+      "total": 23249,
+      "no_conflict": 22136,
+      "conflict": 1113,
+      "conflict_rate_pct": 4.79
+    },
+    "test": {
+      "total": 15230,
+      "no_conflict": 14131,
+      "conflict": 1099,
+      "conflict_rate_pct": 7.22
+    }
+  },
+  "preprocessing_timestamp": "2026-12-30T18:56:42.900804+00:00",
+  "model_version": "2.0.0",
+  "evaluation_timestamp": "2026-12-30T19:05:25.874081+00:00",
+  "datasets": {
+    "synthetic": {
+      "label": "WareSwarm Synthetic Warehouse Dataset",
+      "origin": "Generated via WareSwarm multi-agent simulation runs",
+      "raw_sample_count": 153268,
+      "cleaned_sample_count": 145896,
+      "duplicates_removed": 7372,
+      "train_sample_count": 107417,
+      "val_sample_count": 23249,
+      "test_sample_count": 15230,
+      "independent_runs": 40,
+      "conflict_rate_pct": 4.86
+    },
+    "movingai": {
+      "label": "Moving AI Lab MAPF Warehouse Benchmark",
+      "origin": "https://movingai.com/benchmarks/mapf/index.html (unseen external evaluation only)",
+      "simulated_multi_robot_replay": true,
+      "note": "Real benchmark .map and .scen files executed inside WareSwarm simulator; conflicts are simulator-generated trajectories.",
+      "map_count": 4,
+      "scenario_count": 200,
+      "observation_samples": 38461,
+      "simulation_runs": 40,
+      "distribution": {
+        "total": 38461,
+        "no_conflict": 38059,
+        "conflict": 402,
+        "conflict_rate_pct": 1.05
+      }
+    },
+    "moroop": {
+      "label": "KTH MoRoOp Robot Operations Dataset (V1.1.0)",
+      "origin": "https://datarepository.kth.se/records/sng0b-6s915",
+      "real_operational_telemetry": {
+        "note": "Direct measurements logged from a physical mobile robot across 9 production shifts.",
+        "shift_count": 9,
+        "telemetry_rows": 137427,
+        "jobs": 1382,
+        "operations": 4815,
+        "sla_ml_samples": 1038,
+        "sla_late_jobs": 198
+      },
+      "simulated_fleet_replay": {
+        "simulated_multi_robot_replay": true,
+        "note": "MoRoOp real kit-supply orders replayed by multiple simulated WareSwarm robots; conflicts are simulator-generated trajectories (not real-world multi-robot collisions).",
+        "observation_samples": 171209,
+        "simulation_runs": 36,
+        "distribution": {
+          "total": 171209,
+          "no_conflict": 164202,
+          "conflict": 7007,
+          "conflict_rate_pct": 4.09
+        }
+      }
+    }
+  }
+}

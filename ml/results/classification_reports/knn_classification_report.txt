@@ -1,24 +1,24 @@
-=== KNN BINARY REPORT ===
+=== KNN BINARY REPORT (Threshold=0.520) ===
               precision    recall  f1-score   support
 
- No Conflict     0.9748    0.9871    0.9809      9838
-    Conflict     0.4641    0.3047    0.3679       361
+ No Conflict     0.9758    0.9128    0.9433     14131
+    Conflict     0.3874    0.7088    0.5010      1099
 
-    accuracy                         0.9629     10199
-   macro avg     0.7195    0.6459    0.6744     10199
-weighted avg     0.9567    0.9629    0.9592     10199
+    accuracy                         0.8981     15230
+   macro avg     0.6816    0.8108    0.7221     15230
+weighted avg     0.9333    0.8981    0.9113     15230
 
 
 === KNN MULTICLASS REPORT ===
                    precision    recall  f1-score   support
 
-      No Conflict     0.9734    0.9894    0.9813      9838
-    Cell Conflict     0.5532    0.2016    0.2955       129
- Head-On Conflict     0.2083    0.1163    0.1493        86
-Crossing Conflict     0.3846    0.1587    0.2247        63
-    Swap Conflict     0.2692    0.2530    0.2609        83
+      No Conflict     0.9489    0.9976    0.9726     14131
+    Cell Conflict     1.0000    0.4909    0.6585       330
+ Head-On Conflict     0.6075    0.2399    0.3439       271
+Crossing Conflict     1.0000    0.0176    0.0347       170
+    Swap Conflict     0.6275    0.1951    0.2977       328
 
-         accuracy                         0.9610     10199
-        macro avg     0.4778    0.3438    0.3823     10199
-     weighted avg     0.9523    0.9610    0.9551     10199
+         accuracy                         0.9449     15230
+        macro avg     0.8368    0.3882    0.4615     15230
+     weighted avg     0.9376    0.9449    0.9296     15230
 

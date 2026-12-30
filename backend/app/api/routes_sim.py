@@ -74,7 +74,7 @@ class SimConfigRequest(BaseModel):
 
     num_robots: int = Field(default=5, ge=1, le=50)
 
-    planner: Literal["astar", "dijkstra", "space_time_astar", "bfs", "weighted_astar", "dstar_lite", "cbs"] = "astar"
+    planner: Literal["astar", "dijkstra", "ai_astar", "ai_dijkstra", "space_time_astar", "bfs", "weighted_astar", "dstar_lite", "cbs"] = "astar"
 
     heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan"
 
@@ -411,6 +411,20 @@ async def update_config(
     }
     if "auto_assign_tasks" in patch and patch["auto_assign_tasks"] and "task_rate" not in patch and merged["task_rate"] == 0.0:
         merged["task_rate"] = 0.45
+    if "planner" in patch and "ml_enabled" not in patch:
+        if patch["planner"] in ("ai_astar", "ai_dijkstra"):
+            merged["ml_enabled"] = True
+        elif patch["planner"] in ("astar", "dijkstra"):
+            merged["ml_enabled"] = False
+    if "ml_enabled" in patch and "planner" not in patch:
+        if patch["ml_enabled"] and merged["planner"] == "astar":
+            merged["planner"] = "ai_astar"
+        elif patch["ml_enabled"] and merged["planner"] == "dijkstra":
+            merged["planner"] = "ai_dijkstra"
+        elif not patch["ml_enabled"] and merged["planner"] == "ai_astar":
+            merged["planner"] = "astar"
+        elif not patch["ml_enabled"] and merged["planner"] == "ai_dijkstra":
+            merged["planner"] = "dijkstra"
 
     validate_sim_config(merged, org, db)
     new_cfg = SimConfig(**merged)
@@ -430,6 +444,7 @@ async def update_config(
         simulator.coordinator.low_battery_threshold = new_cfg.low_battery_threshold
         simulator.coordinator.charging_speed_pct = new_cfg.charging_speed_pct
         simulator.coordinator.battery_safety_margin_pct = new_cfg.battery_safety_margin_pct
+        simulator.coordinator.ml_enabled = getattr(new_cfg, "ml_enabled", False)
 
     if cells is not None:
         from app.core.grid import Grid
@@ -757,7 +772,7 @@ class ShareScenarioPayload(BaseModel):
     map_preset: str = "warehouse"
     seed: Optional[int] = 42
     num_robots: int = Field(default=5, ge=1, le=50)
-    planner: Literal["astar", "dijkstra", "space_time_astar", "bfs", "weighted_astar", "dstar_lite", "cbs"] = "astar"
+    planner: Literal["astar", "dijkstra", "ai_astar", "ai_dijkstra", "space_time_astar", "bfs", "weighted_astar", "dstar_lite", "cbs"] = "astar"
     heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan"
     connectivity: Literal[4, 8] = 4
     coordination: Literal["swarm", "naive"] = "swarm"

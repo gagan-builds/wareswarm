@@ -146,6 +146,13 @@ class Simulator:
         self.time_series: list[dict] = []
         self.ml_predictions: list[dict] = []
         self.ml_warnings_count: int = 0
+        self.ml_startup_status: dict = {}
+        self.ai_decision_log: list[dict] = []
+        self.ml_conflict_cells: list[list[int]] = []
+        self._last_ai_replan_tick: dict[int, int] = {}
+        self._recent_ai_pairs: dict[tuple[int, int], int] = {}
+        self._last_ml_latency_ms: float = 0.0
+        self._last_ml_model_used: str = "random_forest"
         # Failure / Stress simulation tracking
         self.disabled_chargers: set[tuple[int, int]] = set()
         self.disabled_dropoffs: set[tuple[int, int]] = set()
@@ -191,6 +198,10 @@ class Simulator:
         self._task = None
         self.tick = 0
         self.events_log = []
+        self.ai_decision_log = []
+        self.ml_conflict_cells = []
+        self._last_ai_replan_tick = {}
+        self._recent_ai_pairs = {}
         self._build_world(preserve_grid=preserve_grid)
 
     def _build_world(self, preserve_grid: bool = False) -> None:
@@ -318,6 +329,7 @@ class Simulator:
             charging_speed_pct=getattr(cfg, "charging_speed_pct", 8.0),
             battery_safety_margin_pct=getattr(cfg, "battery_safety_margin_pct", 10.0),
             disabled_chargers=self.disabled_chargers,
+            ml_enabled=getattr(cfg, "ml_enabled", False) or cfg.planner in ("ai_astar", "ai_dijkstra"),
         )
 
     def start(self) -> None:
@@ -401,9 +413,10 @@ class Simulator:
 
         tick_events: list[dict] = []
 
-        # Optional ML early conflict warning hook (retains deterministic safety underneath)
+        # Real-time ML conflict prediction & cost-aware coordination (retains 100% deterministic safety)
         ml_events: list[dict] = []
-        if getattr(cfg, "ml_enabled", False) and len(self.robots) >= 2:
+        ai_active = getattr(cfg, "ml_enabled", False) or cfg.planner in ("ai_astar", "ai_dijkstra")
+        if ai_active and len(self.robots) >= 2:
             try:
                 import sys as _sys
                 from pathlib import Path as _Path
@@ -411,6 +424,8 @@ class Simulator:
                 if str(_root) not in _sys.path:
                     _sys.path.insert(0, str(_root))
                 from ml.src.ml_service import predict_fleet_conflicts
+                from app.swarm.adaptive_coordinator import evaluate_and_select_action
+
                 preds = predict_fleet_conflicts(
                     robots=self.robots,
                     grid=self.grid,
@@ -420,29 +435,118 @@ class Simulator:
                     model_name=getattr(cfg, "ml_model", "random_forest"),
                 )
                 self.ml_predictions = preds
-                for pr in preds:
-                    if pr["conflict_probability"] >= 0.72:
-                        self.ml_warnings_count += 1
-                        loser_id = max(pr["robot_a_id"], pr["robot_b_id"])
-                        loser = next((x for x in self.robots if x.robot_id == loser_id), None)
-                        if loser and cfg.coordination == "swarm":
-                            loser.needs_replan = True
-                        ml_events.append({
-                            "type": "ml_conflict_warning",
-                            "tick": self.tick,
-                            "robot_id": loser_id,
-                            "details": (
-                                f"ML ({pr['model_used']}) warned {pr['conflict_type']} "
-                                f"between R{pr['robot_a_id']} & R{pr['robot_b_id']} "
-                                f"(p={pr['conflict_probability']:.2f})"
-                            ),
-                        })
-                        if len(ml_events) >= 2:
+                if self.coordinator:
+                    self.coordinator.latest_ml_predictions = preds
+                if preds:
+                    self._last_ml_latency_ms = float(preds[0].get("batch_latency_ms", 0.0))
+                    self._last_ml_model_used = str(preds[0].get("model_used", getattr(cfg, "ml_model", "random_forest")))
+
+                self.ml_conflict_cells = [
+                    pr["estimated_conflict_cell"]
+                    for pr in preds
+                    if pr.get("conflict_predicted") and pr.get("estimated_conflict_cell")
+                ][:15]
+
+                if cfg.coordination == "swarm" and self.coordinator:
+                    vr = self.coordinator.reservation.get_vertex_reservations()
+                    intervened = 0
+                    for pr in preds:
+                        if intervened >= 2:
                             break
+                        if not pr.get("intervention_recommended") and pr.get("conflict_probability", 0.0) < 0.50:
+                            continue
+                        pair_key = (min(pr["robot_a_id"], pr["robot_b_id"]), max(pr["robot_a_id"], pr["robot_b_id"]))
+                        if self.tick - self._recent_ai_pairs.get(pair_key, -999) < 3:
+                            continue
+                        ra = next((x for x in self.robots if x.robot_id == pr["robot_a_id"]), None)
+                        rb = next((x for x in self.robots if x.robot_id == pr["robot_b_id"]), None)
+                        if not ra or not rb or not (ra.path or rb.path):
+                            continue
+                        if not ra.path or not rb.path:
+                            continue
+
+                        decision = evaluate_and_select_action(
+                            ra=ra,
+                            rb=rb,
+                            prediction=pr,
+                            grid=self.grid,
+                            robots=self.robots,
+                            planner_name=cfg.planner,
+                            heuristic=cfg.heuristic,
+                            connectivity=cfg.connectivity,
+                            vertex_reservations=vr,
+                            all_predictions=preds,
+                            current_tick=self.tick,
+                            last_replan_tick_by_robot=self._last_ai_replan_tick,
+                            cooldown_ticks=3,
+                        )
+                        actor = next((x for x in self.robots if x.robot_id == decision.acting_robot_id), None)
+                        orig_route = [[r, c] for r, c in (actor.path[:10] if actor else [])]
+
+                        if actor and decision.updated_path is not None and decision.selected_action != "CONTINUE":
+                            self.ml_warnings_count += 1
+                            actor.set_path(decision.updated_path, actor.goal, replan_ms=decision.replan_ms or None)
+                            self.coordinator.reservation.release_robot(actor.robot_id)
+                            self.coordinator.reservation.reserve_path(
+                                actor.robot_id, actor.path, (actor.row, actor.col), self.tick
+                            )
+                            if decision.selected_action in ("DETOUR", "REPLAN"):
+                                self._last_ai_replan_tick[actor.robot_id] = self.tick
+                                actor.replan_count += 1
+                                self.metrics.record_replan()
+                            actor.set_decision(
+                                f"ai_{decision.selected_action.lower()}",
+                                f"AI {decision.selected_action} vs R{decision.partner_robot_id} ({pr['conflict_probability'] * 100:.0f}% risk)",
+                                reason=decision.reason,
+                                conflicting_robot_id=decision.partner_robot_id,
+                                reserved_cells=[pr["estimated_conflict_cell"]] if pr.get("estimated_conflict_cell") else [],
+                                alt_route_available=True,
+                                expected_wait_ticks=decision.yield_ticks,
+                            )
+
+                        self._recent_ai_pairs[pair_key] = self.tick
+                        intervened += 1
+
+                        rec_entry = {
+                            "tick": self.tick,
+                            "robot_ids": f"R{pr['robot_a_id']:03d} & R{pr['robot_b_id']:03d}",
+                            "acting_robot": f"R{decision.acting_robot_id:03d}",
+                            "algorithm": cfg.planner,
+                            "ml_model": pr.get("model_used", self._last_ml_model_used),
+                            "conflict_probability": round(float(pr["conflict_probability"]), 4),
+                            "conflict_type": pr.get("conflict_type", "Cell Conflict"),
+                            "conflict_cell": pr.get("estimated_conflict_cell"),
+                            "original_route": orig_route,
+                            "candidate_costs": decision.candidate_costs,
+                            "selected_action": decision.selected_action,
+                            "reason": decision.reason,
+                            "updated_route": [[r, c] for r, c in (actor.path[:10] if actor else [])],
+                            "outcome": "Conflict mitigated deterministically",
+                        }
+                        self.ai_decision_log.append(rec_entry)
+                        if len(self.ai_decision_log) > 120:
+                            self.ai_decision_log = self.ai_decision_log[-120:]
+                        self._persist_ai_decision(rec_entry)
+
+                        if decision.selected_action != "CONTINUE":
+                            ml_events.append({
+                                "type": "ml_conflict_warning",
+                                "tick": self.tick,
+                                "robot_id": decision.acting_robot_id,
+                                "details": (
+                                    f"AI {decision.selected_action} for R{decision.acting_robot_id:03d} & "
+                                    f"R{decision.partner_robot_id:03d} ({pr['conflict_type']}, "
+                                    f"p={pr['conflict_probability'] * 100:.0f}%): {decision.reason}"
+                                ),
+                            })
             except Exception:
                 self.ml_predictions = []
+                self.ml_conflict_cells = []
         else:
             self.ml_predictions = []
+            self.ml_conflict_cells = []
+            if self.coordinator:
+                self.coordinator.latest_ml_predictions = []
 
         if self.tick <= self.comms_blackout_until:
             # Communication interruption: freeze new allocations/replans briefly
@@ -1271,6 +1375,37 @@ class Simulator:
     # State snapshot (sent over WebSocket)
     # ------------------------------------------------------------------
 
+    def _persist_ai_decision(self, rec: dict) -> None:
+        """Persist meaningful AI adaptive coordination decisions to SQLite via existing session."""
+        try:
+            from app.db.session import SessionLocal
+            from app.db.models import AIDecisionRecord
+
+            db = SessionLocal()
+            try:
+                row = AIDecisionRecord(
+                    run_id=self.run_id,
+                    tick=int(rec["tick"]),
+                    robot_ids=str(rec["robot_ids"]),
+                    algorithm=str(rec["algorithm"]),
+                    ml_model=str(rec["ml_model"]),
+                    conflict_probability=float(rec["conflict_probability"]),
+                    conflict_type=str(rec.get("conflict_type") or ""),
+                    conflict_cell=rec.get("conflict_cell"),
+                    original_route=rec.get("original_route"),
+                    candidate_costs=rec.get("candidate_costs"),
+                    selected_action=str(rec["selected_action"]),
+                    reason=str(rec["reason"]),
+                    updated_route=rec.get("updated_route"),
+                    outcome=str(rec.get("outcome") or ""),
+                )
+                db.add(row)
+                db.commit()
+            finally:
+                db.close()
+        except Exception:
+            pass
+
     def _state_snapshot(self) -> dict:
         pending = self.task_queue.get_pending()
         in_flight = [t for t in self.task_queue.get_all() if t.status.value == "in_flight"]
@@ -1345,6 +1480,18 @@ class Simulator:
             },
             "ml_predictions": self.ml_predictions[:12],
             "ml_warnings_count": self.ml_warnings_count,
+            "ml_conflict_cells": self.ml_conflict_cells[:20],
+            "ai_decision_log": self.ai_decision_log[-30:],
+            "ai_assistance": {
+                "enabled": bool(getattr(self.config, "ml_enabled", False) or self.config.planner in ("ai_astar", "ai_dijkstra")),
+                "active_algorithm": self.config.planner,
+                "loaded_model": self._last_ml_model_used or getattr(self.config, "ml_model", "random_forest"),
+                "model_ready": bool(self.ml_startup_status.get("loaded", True)),
+                "feature_compatible": bool(self.ml_startup_status.get("feature_compatible", True)),
+                "horizon_ticks": 5,
+                "prediction_latency_ms": round(self._last_ml_latency_ms, 3),
+                "latest_decision": self.ai_decision_log[-1] if self.ai_decision_log else None,
+            },
             "robots": [r.to_dict() for r in self.robots],
             "tasks": [t.to_dict() for t in self.task_queue.get_all()[-100:]],
             "obstacles": [

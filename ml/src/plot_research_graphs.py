@@ -292,6 +292,29 @@ def generate_all_20_graphs() -> list[str]:
     ax.grid(axis="y", alpha=0.25)
     generated.extend(_save_fig(fig, PERF_DIR, "20_existing_vs_ml_assisted_comparison"))
 
+    # 29: Validation Decision Threshold Optimization Graph
+    best_key = eval_data.get("best_model", "random_forest")
+    best_stats = models.get(best_key, {})
+    sweep = best_stats.get("threshold_optimization", {}).get("threshold_sweep", [])
+    if sweep:
+        thrs = [p["threshold"] for p in sweep]
+        fig, ax = plt.subplots(figsize=(7.6, 4.5))
+        ax.plot(thrs, [p["recall"] for p in sweep], label="Recall", color="#059669", linewidth=2)
+        ax.plot(thrs, [p["precision"] for p in sweep], label="Precision", color="#4F46E5", linewidth=2)
+        ax.plot(thrs, [p["f1"] for p in sweep], label="F1-Score", color="#0EA5E9", linewidth=1.8)
+        ax.plot(thrs, [p["f2"] for p in sweep], label="F2-Score", color="#F59E0B", linewidth=2)
+        cls_t = best_stats.get("classification_threshold", 0.5)
+        int_t = best_stats.get("intervention_threshold", cls_t)
+        ax.axvline(cls_t, color="#059669", linestyle="--", linewidth=1.4, label=f"Class Threshold ({cls_t:.2f})")
+        ax.axvline(int_t, color="#EF4444", linestyle=":", linewidth=1.6, label=f"Intervention Threshold ({int_t:.2f})")
+        ax.set_xlabel("Probability Threshold")
+        ax.set_ylabel("Validation Score")
+        ax.set_title(f"Decision Threshold Optimization — {LABELS.get(best_key, best_key)}")
+        ax.set_ylim(0, 1.05)
+        ax.grid(alpha=0.25)
+        ax.legend(fontsize=8, ncol=2)
+        generated.extend(_save_fig(fig, PERF_DIR, "29_threshold_optimization"))
+
     try:
         from .export_frontend_snapshot import export_frontend_snapshot
 

@@ -330,3 +330,44 @@ class SharedScenario(Base):
     short_id = Column(String(24), unique=True, index=True, nullable=False)
     payload = Column(JSON, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class AIDecisionRecord(Base):
+    """Persisted AI-Assisted adaptive path planning decision record."""
+    __tablename__ = "ai_decision_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    run_id = Column(Integer, ForeignKey("sim_runs.id", ondelete="SET NULL"), nullable=True, index=True)
+    tick = Column(Integer, nullable=False, index=True)
+    robot_ids = Column(String(64), nullable=False)
+    algorithm = Column(String(32), nullable=False)
+    ml_model = Column(String(64), nullable=False)
+    conflict_probability = Column(Float, nullable=False)
+    conflict_type = Column(String(64), nullable=True)
+    conflict_cell = Column(JSON, nullable=True)
+    original_route = Column(JSON, nullable=True)
+    candidate_costs = Column(JSON, nullable=True)
+    selected_action = Column(String(24), nullable=False)
+    reason = Column(Text, nullable=False)
+    updated_route = Column(JSON, nullable=True)
+    outcome = Column(String(128), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "tick": self.tick,
+            "robot_ids": self.robot_ids,
+            "algorithm": self.algorithm,
+            "ml_model": self.ml_model,
+            "conflict_probability": self.conflict_probability,
+            "conflict_type": self.conflict_type,
+            "conflict_cell": self.conflict_cell,
+            "original_route": self.original_route,
+            "candidate_costs": self.candidate_costs,
+            "selected_action": self.selected_action,
+            "reason": self.reason,
+            "updated_route": self.updated_route,
+            "outcome": self.outcome,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }

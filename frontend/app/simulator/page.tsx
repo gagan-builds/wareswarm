@@ -151,6 +151,7 @@ export default function SimulatorPage() {
   } | null>(null);
   const [showDebugger, setShowDebugger] = useState(false);
   const [showTrail, setShowTrail] = useState(true);
+  const [showAiLog, setShowAiLog] = useState(false);
 
   // Zoom, Pan, Fullscreen
   const [zoom, setZoom] = useState(1);
@@ -858,6 +859,9 @@ export default function SimulatorPage() {
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded-full bg-[#8B5CF6]" /> Robot
                 </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded-sm bg-rose-500/30 border border-rose-500" /> Risk Zone
+                </span>
               </div>
 
               {/* Compact Canvas Controls */}
@@ -1111,6 +1115,143 @@ export default function SimulatorPage() {
                 )}
               </div>
             )}
+          </div>
+
+          {/* Compact AI-Assisted Adaptive Path Planning & Decision Log Card */}
+          <div className="ws-card p-4 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5 text-[#4F46E5]" />
+                <span className="font-semibold text-slate-900">AI-Assisted Adaptive Planning</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    activeState?.ai_assistance?.enabled
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {activeState?.ai_assistance?.enabled ? 'ON' : 'OFF'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  handleConfigure({
+                    ml_enabled: !Boolean(activeState?.ai_assistance?.enabled),
+                  })
+                }
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                  activeState?.ai_assistance?.enabled
+                    ? 'bg-slate-900 border-slate-900 text-white keep-white'
+                    : 'bg-[#4F46E5] border-[#4F46E5] text-white keep-white'
+                }`}
+              >
+                {activeState?.ai_assistance?.enabled ? 'Disable AI' : 'Enable AI'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] pt-1 border-t border-slate-100">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Algorithm</span>
+                <span className="font-mono font-medium text-slate-800">
+                  {activeState?.config?.planner ?? 'astar'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">ML Model</span>
+                <span className="font-mono font-medium text-slate-800">
+                  {activeState?.ai_assistance?.loaded_model ?? 'random_forest'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Readiness</span>
+                <span className="font-mono text-[#059669]">
+                  {activeState?.ai_assistance?.model_ready === false ? 'Fallback' : 'Loaded (5t)'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Latency / Replans</span>
+                <span className="font-mono text-slate-800">
+                  {(activeState?.ai_assistance?.prediction_latency_ms ?? 0).toFixed(2)}ms ·{' '}
+                  {activeState?.ml_warnings_count ?? 0}
+                </span>
+              </div>
+            </div>
+
+            {(() => {
+              const topPred = activeState?.ml_predictions?.[0];
+              const latestDec = activeState?.ai_assistance?.latest_decision;
+              if (!topPred && !latestDec) {
+                return (
+                  <div className="text-[11px] text-slate-400">
+                    {activeState?.ai_assistance?.enabled
+                      ? 'Monitoring nearby trajectories (5-tick horizon) — no elevated risk.'
+                      : 'Switch Algo to AI-Assisted A*/Dijkstra or click Enable AI.'}
+                  </div>
+                );
+              }
+              return (
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-[11px]">
+                  <div className="flex items-center justify-between font-semibold text-slate-800">
+                    <span>
+                      {latestDec
+                        ? `${latestDec.robot_ids} · ${latestDec.selected_action}`
+                        : `R${String(topPred?.robot_a_id).padStart(3, '0')} & R${String(topPred?.robot_b_id).padStart(3, '0')}`}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-mono text-[10px] ${
+                        (latestDec?.conflict_probability ?? topPred?.conflict_probability ?? 0) >= 0.5
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-amber-100 text-amber-700'
+                      }`}
+                    >
+                      {(((latestDec?.conflict_probability ?? topPred?.conflict_probability ?? 0) as number) * 100).toFixed(0)}% risk
+                    </span>
+                  </div>
+                  {(latestDec?.conflict_cell || topPred?.estimated_conflict_cell) && (
+                    <div className="font-mono text-[10.5px] text-slate-500">
+                      Conflict cell: ({(latestDec?.conflict_cell || topPred?.estimated_conflict_cell).join(', ')}) &middot;{' '}
+                      {latestDec?.conflict_type || topPred?.conflict_type}
+                    </div>
+                  )}
+                  {latestDec?.reason && (
+                    <div className="text-slate-600 leading-snug">{latestDec.reason}</div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Expandable AI Decision Log */}
+            <div className="pt-1 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowAiLog((v) => !v)}
+                className="w-full flex items-center justify-between text-[11px] font-semibold text-[#4F46E5] hover:underline"
+              >
+                <span>AI Decision Log ({activeState?.ai_decision_log?.length ?? 0} entries)</span>
+                <span>{showAiLog ? 'Hide' : 'Expand'}</span>
+              </button>
+              {showAiLog && (
+                <div className="mt-2 max-h-[180px] overflow-y-auto space-y-1.5 pr-1">
+                  {(activeState?.ai_decision_log ?? []).length === 0 ? (
+                    <div className="text-[11px] text-slate-400">No AI intervention decisions recorded yet.</div>
+                  ) : (
+                    [...(activeState?.ai_decision_log ?? [])].reverse().slice(0, 15).map((d, i) => (
+                      <div key={`${d.tick}-${i}`} className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10.5px] space-y-0.5">
+                        <div className="flex items-center justify-between font-mono font-semibold text-slate-800">
+                          <span>Tick {d.tick} &middot; {d.robot_ids}</span>
+                          <span className="text-[#4F46E5]">{d.selected_action}</span>
+                        </div>
+                        <div className="text-slate-500">
+                          Risk {(d.conflict_probability * 100).toFixed(0)}% ({d.conflict_type})
+                        </div>
+                        <div className="text-slate-600">{d.reason}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Dark Navy Live Simulation Log Panel matching Screenshot 3 */}

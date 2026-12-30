@@ -7,10 +7,12 @@ import type { SavedRun, SimState } from '../../lib/types';
 export default function ReportsPage() {
   const [runs, setRuns] = useState<SavedRun[]>([]);
   const [liveState, setLiveState] = useState<SimState | null>(null);
+  const [mlSummary, setMlSummary] = useState<any>(null);
 
   useEffect(() => {
     api.getRuns().then((r) => Array.isArray(r) && setRuns(r as SavedRun[])).catch(() => {});
     api.getState().then((s) => setLiveState(s as SimState)).catch(() => {});
+    api.getMlComparison().then(setMlSummary).catch(() => {});
   }, []);
 
   const stats = useMemo(() => {
@@ -144,6 +146,18 @@ export default function ReportsPage() {
           <p className="text-xs text-gray-400">
             No saved runs found yet. Run a simulation or NAIVE vs SWARM comparison to populate statistical summaries.
           </p>
+        )}
+
+        {mlSummary?.dataset_metadata && (
+          <div className="bg-surface-2/40 border border-gray-800 rounded-xl p-4 text-xs space-y-1.5">
+            <div className="font-bold text-white">Verified ML Dataset &amp; Model Metadata ({mlSummary.dataset_metadata.dataset_version})</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-gray-300">
+              <span>Raw: {mlSummary.dataset_metadata.raw_sample_count?.toLocaleString()}</span>
+              <span>Cleaned: {mlSummary.dataset_metadata.cleaned_sample_count?.toLocaleString()}</span>
+              <span>Splits: {mlSummary.dataset_metadata.train_sample_count} / {mlSummary.dataset_metadata.val_sample_count} / {mlSummary.dataset_metadata.test_sample_count}</span>
+              <span>Best Model: {mlSummary.evaluation?.best_model ?? '—'}</span>
+            </div>
+          </div>
         )}
 
         {liveState && (

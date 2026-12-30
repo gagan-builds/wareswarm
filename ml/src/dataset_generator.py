@@ -1,4 +1,4 @@
-"""dataset_generator.py - Generates 20,000+ genuine leak-free WareSwarm interaction samples."""
+"""dataset_generator.py - Generates diverse, reproducible, leak-free WareSwarm interaction samples."""
 
 from __future__ import annotations
 
@@ -19,35 +19,56 @@ from .feature_extractor import (
 )
 from .paths import SYNTHETIC_DIR, ensure_backend_on_path, ensure_directories
 
+# Diverse scenario suite covering low/high density, narrow aisles, bidirectional traffic, intersections, & deadlocks
 SCENARIO_GRID = [
-    ("warehouse", 8, "astar", "nearest", "swarm", 0.45),
-    ("warehouse", 12, "astar", "priority", "swarm", 0.55),
-    ("warehouse", 16, "dijkstra", "cost_optimized", "swarm", 0.60),
-    ("congested", 10, "astar", "nearest", "naive", 0.50),
-    ("congested", 14, "dijkstra", "congestion_aware", "swarm", 0.65),
-    ("congested", 18, "space_time_astar", "nearest", "swarm", 0.70),
-    ("open_floor", 12, "astar", "nearest", "naive", 0.55),
-    ("open_floor", 18, "dijkstra", "workload_balanced", "swarm", 0.65),
-    ("random", 10, "astar", "nearest", "naive", 0.50),
-    ("random", 14, "astar", "priority", "swarm", 0.60),
-    ("congested", 20, "astar", "nearest", "naive", 0.75),
-    ("warehouse", 22, "space_time_astar", "cost_optimized", "swarm", 0.75),
+    ("warehouse", 30, 20, 4, "astar", "nearest", "swarm", 0.30, False),
+    ("warehouse", 30, 20, 8, "astar", "nearest", "swarm", 0.50, False),
+    ("warehouse", 30, 20, 14, "dijkstra", "priority", "swarm", 0.65, True),
+    ("warehouse", 30, 20, 22, "astar", "congestion_aware", "swarm", 0.80, False),
+    ("warehouse", 24, 16, 18, "astar", "nearest", "naive", 0.75, True),
+    ("congested", 30, 20, 10, "astar", "nearest", "naive", 0.55, False),
+    ("congested", 30, 20, 16, "dijkstra", "congestion_aware", "swarm", 0.70, True),
+    ("congested", 24, 16, 20, "space_time_astar", "nearest", "swarm", 0.80, False),
+    ("congested", 30, 20, 24, "astar", "priority", "naive", 0.85, True),
+    ("open_floor", 30, 20, 12, "astar", "nearest", "naive", 0.55, False),
+    ("open_floor", 24, 16, 20, "dijkstra", "workload_balanced", "swarm", 0.75, False),
+    ("random", 30, 20, 12, "astar", "nearest", "naive", 0.60, True),
+    ("random", 30, 20, 18, "dijkstra", "cost_optimized", "swarm", 0.75, False),
+    ("random", 36, 24, 24, "space_time_astar", "priority", "swarm", 0.80, True),
+    ("warehouse", 36, 24, 26, "astar", "cost_optimized", "swarm", 0.85, False),
+    ("congested", 30, 20, 12, "dijkstra", "nearest", "naive", 0.65, False),
 ]
 
 
+def _inject_dynamic_obstacle(sim: Any, rng: random.Random) -> None:
+    """Safely toggle a temporary obstacle in a walkable interior aisle cell during dynamic runs."""
+    from app.core.grid import CellType
+
+    occ = {(r.row, r.col) for r in sim.robots}
+    candidates = [
+        (r, c)
+        for r in range(2, sim.grid.height - 2)
+        for c in range(2, sim.grid.width - 2)
+        if sim.grid.cells[r, c] == CellType.FREE and (r, c) not in occ
+    ]
+    if candidates:
+        orow, ocol = rng.choice(candidates)
+        sim.add_obstacle(orow, ocol)
+
+
 def generate_synthetic_dataset(
-    target_samples: int = 22000,
+    target_samples: int = 32000,
     base_seed: int = 2026,
-    ticks_per_run: int = 45,
-    min_runs: int = 36,
+    ticks_per_run: int = 50,
+    min_runs: int = 40,
     max_runs: int = 72,
     horizon: int = 5,
     save_csv: bool = True,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """
-    Execute reproducible WareSwarm simulation runs and extract valid pairwise
-    robot interaction rows with causal features at tick t and independent ground-truth
-    conflict labels over t+1..t+horizon before conflict resolution.
+    Execute reproducible WareSwarm simulation runs across varied densities, layouts,
+    dynamic obstacles, and conflict modes to extract causal pairwise interactions
+    at tick t and independent ground-truth labels over t+1..t+horizon.
     """
     ensure_backend_on_path()
     ensure_directories()
@@ -59,10 +80,9 @@ def generate_synthetic_dataset(
     run_counter = 0
 
     while (len(rows) < target_samples or run_counter < min_runs) and run_counter < max_runs:
-        preset, num_robots, planner, allocation, coordination, task_rate = SCENARIO_GRID[
+        preset, w, h, num_robots, planner, allocation, coordination, task_rate, inject_dyn = SCENARIO_GRID[
             run_counter % len(SCENARIO_GRID)
         ]
-        # Slightly vary fleet size & speed configuration across repeats
         seed = base_seed + run_counter
         rng = random.Random(seed)
         speed_variant = rng.choice([0.75, 1.0, 1.25])
@@ -72,6 +92,8 @@ def generate_synthetic_dataset(
         cfg = SimConfig(
             num_robots=num_robots,
             map_preset=preset,
+            grid_width=w,
+            grid_height=h,
             planner=planner,
             heuristic="manhattan",
             connectivity=4,
@@ -86,23 +108,22 @@ def generate_synthetic_dataset(
         sim.configure(cfg)
         sim.reset()
 
-        for _ in range(ticks_per_run):
+        for step_idx in range(ticks_per_run):
+            if inject_dyn and step_idx in (15, 32):
+                _inject_dynamic_obstacle(sim, rng)
             sim._tick_once()
             robots = sim.robots
             n = len(robots)
             if n < 2:
                 continue
 
-            # Extract causal features for pairs at current tick BEFORE future resolution step
             for i in range(n):
                 ra = robots[i]
                 for j in range(i + 1, n):
                     rb = robots[j]
                     dist_l1 = abs(ra.row - rb.row) + abs(ra.col - rb.col)
-                    # Focus on realistic local interaction zone (dist <= 6) plus stratified medium/far negatives
-                    if dist_l1 > 6 and (sim.tick + i + j) % 14 != 0:
-                        continue
-                    if dist_l1 > 12 and (sim.tick + i + j) % 3 != 0:
+                    # Focus sampling cleanly on nearby interaction horizon (<= 10) + stratified distant pairs
+                    if dist_l1 > 10 and (sim.tick + i + j) % 10 != 0:
                         continue
 
                     feats = extract_pair_features(
@@ -122,6 +143,13 @@ def generate_synthetic_dataset(
                         "map_preset_name": preset,
                         "planner_name": planner,
                         "speed_multiplier": speed_variant,
+                        "tick": int(sim.tick),
+                        "robot_a_id": int(ra.robot_id),
+                        "robot_b_id": int(rb.robot_id),
+                        "robot_a_row": int(ra.row),
+                        "robot_a_col": int(ra.col),
+                        "robot_b_row": int(rb.row),
+                        "robot_b_col": int(rb.col),
                         **feats,
                         "conflict_binary": y_bin,
                         "conflict_multiclass": y_multi,
@@ -163,7 +191,7 @@ def generate_synthetic_dataset(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate WareSwarm ML interaction dataset")
-    parser.add_argument("--target-samples", type=int, default=24000)
+    parser.add_argument("--target-samples", type=int, default=32000)
     args = parser.parse_args()
     df_out, info = generate_synthetic_dataset(target_samples=args.target_samples)
     print(f"Generated {info['total_samples']} rows across {info['num_independent_runs']} runs in {info['generation_time_sec']}s")

@@ -292,6 +292,13 @@ def generate_all_20_graphs() -> list[str]:
     ax.grid(axis="y", alpha=0.25)
     generated.extend(_save_fig(fig, PERF_DIR, "20_existing_vs_ml_assisted_comparison"))
 
+    try:
+        from .export_frontend_snapshot import export_frontend_snapshot
+
+        export_frontend_snapshot()
+    except Exception:
+        pass
+
     return generated
 
 

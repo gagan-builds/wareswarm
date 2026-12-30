@@ -207,3 +207,47 @@ def test_movingai_official_benchmarks_validation_and_50_robot_execution():
             sim._tick_once()
         assert sim.get_state()["metrics"]["collision_count"] == 0
 
+
+def test_moroop_parquet_parsing_simulation_and_ml_metrics():
+    """Verify KTH MoRoOp shift loading, causal telemetry job-SLA extraction, and all evaluation metrics."""
+    from ml.src.moroop_loader import (
+        build_moroop_manifest,
+        build_moroop_telemetry_job_dataset,
+        list_moroop_shifts,
+        setup_moroop_simulation,
+    )
+    from ml.src.paths import RESULTS_DIR
+
+    shifts = list_moroop_shifts()
+    if not shifts:
+        return
+
+    manifest = build_moroop_manifest()
+    assert manifest["available"] is True
+    assert manifest["shift_count"] >= 9
+    assert manifest["total_telemetry_rows"] > 100000
+
+    sim = Simulator()
+    info = setup_moroop_simulation(sim=sim, shift_name=shifts[0], num_robots=8, planner="astar", coordination="swarm")
+    assert info["loaded_robots"] == 8
+    assert info["queued_tasks"] >= 32
+    for _ in range(10):
+        sim._tick_once()
+    assert sim.get_state()["metrics"]["collision_count"] == 0
+
+    sla_df, sla_sum = build_moroop_telemetry_job_dataset()
+    assert len(sla_df) > 1000
+    assert 0.0 < sla_sum["late_rate_pct"] < 100.0
+
+    summary_file = RESULTS_DIR / "moroop_evaluation_summary.json"
+    if summary_file.exists():
+        import json
+
+        data = json.loads(summary_file.read_text(encoding="utf-8"))
+        assert data["evaluated"] is True
+        assert "random_forest" in data["cross_domain_models"]
+        assert "random_forest" in data["sla_evaluation"]["models"]
+        for metric_key in ("accuracy", "precision", "recall", "f1_score", "specificity", "roc_auc", "pr_auc"):
+            assert metric_key in data["cross_domain_models"]["random_forest"]
+            assert metric_key in data["sla_evaluation"]["models"]["random_forest"]
+

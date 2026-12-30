@@ -2,7 +2,7 @@
   "total_samples": 55847,
   "num_independent_runs": 36,
   "horizon_steps": 5,
-  "generation_time_sec": 6.11,
+  "generation_time_sec": 6.03,
   "feature_columns": [
     "robot_a_row",
     "robot_a_col",

@@ -12,6 +12,7 @@ import joblib
 import numpy as np
 
 from .external_loader import discover_external_benchmarks
+from .moroop_loader import discover_moroop_benchmarks
 from .feature_extractor import FEATURE_COLUMNS, MULTICLASS_LABELS, extract_pair_features
 from .paths import (
     CM_DIR,
@@ -181,6 +182,8 @@ def get_full_research_payload() -> dict[str, Any]:
     ablation = _read_json_if_exists(RESULTS_DIR / "ablation_experiments.json")
     external_eval = _read_json_if_exists(RESULTS_DIR / "external_evaluation_summary.json")
     external = discover_external_benchmarks()
+    moroop_eval = _read_json_if_exists(RESULTS_DIR / "moroop_evaluation_summary.json")
+    moroop = discover_moroop_benchmarks()
 
     graphs: list[dict[str, str]] = []
     for cat_name, cat_dir in [
@@ -209,5 +212,7 @@ def get_full_research_payload() -> dict[str, Any]:
         "ablation": ablation,
         "external_benchmarks": external,
         "external_evaluation": external_eval,
+        "moroop_benchmarks": moroop,
+        "moroop_evaluation": moroop_eval,
         "graphs": graphs,
     }

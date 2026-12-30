@@ -10,6 +10,7 @@ DATASETS_DIR = ML_DIR / "datasets"
 SYNTHETIC_DIR = DATASETS_DIR / "synthetic"
 EXTERNAL_DIR = DATASETS_DIR / "external"
 MOVINGAI_DIR = EXTERNAL_DIR / "movingai"
+MOROOP_DIR = EXTERNAL_DIR / "moroop"
 PROCESSED_DIR = DATASETS_DIR / "processed"
 NOTEBOOKS_DIR = ML_DIR / "notebooks"
 MODELS_DIR = ML_DIR / "models"
@@ -35,6 +36,7 @@ def ensure_directories() -> None:
         SYNTHETIC_DIR,
         EXTERNAL_DIR,
         MOVINGAI_DIR,
+        MOROOP_DIR,
         PROCESSED_DIR,
         NOTEBOOKS_DIR,
         MODELS_DIR,

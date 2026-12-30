@@ -86,6 +86,7 @@ export default function MlLabPage() {
   }, [state?.tick, selectedModel, state]);
 
   const evaluated = Boolean(payload?.evaluated);
+  const snapshotMode = Boolean(payload?.snapshot_mode);
   const modelsMap = payload?.evaluation?.models || {};
   const activeStats = modelsMap[selectedModel] || null;
   const ds = payload?.dataset_summary;
@@ -94,6 +95,8 @@ export default function MlLabPage() {
   const ablation = payload?.ablation;
   const external = payload?.external_benchmarks;
   const extEval = payload?.external_evaluation;
+  const moroop = payload?.moroop_benchmarks;
+  const moroopEval = payload?.moroop_evaluation;
   const graphs: Array<{ category: string; name: string; png_file: string; pdf_file: string }> =
     payload?.graphs || [];
 
@@ -101,6 +104,10 @@ export default function MlLabPage() {
   const [mvType, setMvType] = useState<'even' | 'random'>('even');
   const [mvRobots, setMvRobots] = useState<number>(20);
   const [mvStatus, setMvStatus] = useState<string | null>(null);
+
+  const [mroShift, setMroShift] = useState('2026_07_27_evening');
+  const [mroRobots, setMroRobots] = useState<number>(10);
+  const [mroStatus, setMroStatus] = useState<string | null>(null);
 
   const handleToggleMlSim = async () => {
     await api.configure({
@@ -123,13 +130,14 @@ export default function MlLabPage() {
         },
         ...h,
       ]);
-    } finally {
       setBusyAction(null);
+    } catch {
+      setBusyAction('Backend server offline — start FastAPI backend to regenerate dataset live.');
     }
   };
 
   const handleTrainModels = async () => {
-    setBusyAction('Training LogReg, KNN, Random Forest + Generating 20 IEEE Graphs...');
+    setBusyAction('Training LogReg, KNN, Random Forest + Generating IEEE Graphs...');
     try {
       const res = await api.trainMlModels();
       await loadComparison();
@@ -141,8 +149,9 @@ export default function MlLabPage() {
         },
         ...h,
       ]);
-    } finally {
       setBusyAction(null);
+    } catch {
+      setBusyAction('Backend server offline — displaying saved offline-trained models & metrics.');
     }
   };
 
@@ -234,10 +243,18 @@ export default function MlLabPage() {
             </h2>
             <span
               className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                evaluated ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+                evaluated
+                  ? snapshotMode
+                    ? 'bg-indigo-50 text-[#4F46E5]'
+                    : 'bg-emerald-50 text-emerald-700'
+                  : 'bg-amber-50 text-amber-700'
               }`}
             >
-              {evaluated ? 'Evaluated (Genuine Test Results)' : 'Not yet evaluated'}
+              {evaluated
+                ? snapshotMode
+                  ? 'Offline Snapshot (Saved Results)'
+                  : 'Evaluated (Genuine Test Results)'
+                : 'Not yet evaluated'}
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
@@ -344,13 +361,21 @@ export default function MlLabPage() {
         </div>
         <div className="ws-card p-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            External MAPF Benchmarks
+            External MAPF &amp; AGV Benchmarks
           </div>
           <div className="text-sm font-semibold text-slate-800 mt-2">
-            {external?.available ? `${external.map_files.length} Moving AI Maps` : 'Local Importer Ready'}
+            {external?.available && moroop?.available
+              ? `${external.map_files.length} Moving AI + ${moroop.shift_count} MoRoOp Shifts`
+              : external?.available
+              ? `${external.map_files.length} Moving AI Maps`
+              : 'Local Importer Ready'}
           </div>
-          <div className="text-[11px] text-slate-400">
-            {external?.available ? external.map_files.join(', ') : 'Add .map/.scen to ml/datasets/external/'}
+          <div className="text-[11px] text-slate-400 truncate">
+            {moroop?.available
+              ? `${(extEval?.external_samples ?? 0).toLocaleString()} Moving AI · ${moroop.total_telemetry_rows?.toLocaleString()} MoRoOp rows`
+              : external?.available
+              ? external.map_files.join(', ')
+              : 'Add .map/.scen or .zip to ml/datasets/external/'}
           </div>
         </div>
       </div>
@@ -910,6 +935,284 @@ export default function MlLabPage() {
         )}
       </div>
 
+      {/* KTH MoRoOp Robot Operations Dataset Benchmark & Telemetry SLA Evaluation */}
+      <div className="ws-card p-5 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">
+              MoRoOp Robot Operations (KTH) — All-Metric ML &amp; Telemetry Evaluation
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Source: <span className="font-mono">datarepository.kth.se/records/sng0b-6s915</span> (V1.1.0) &middot;{' '}
+              Evaluates both cross-domain 5-tick fleet conflicts and shift-grouped Job SLA delay predictions from real robot telemetry.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={Boolean(busyAction)}
+              onClick={async () => {
+                setBusyAction('Running MoRoOp cross-domain & telemetry SLA ML evaluation (9 shifts)...');
+                try {
+                  await api.runMoRoOpEvaluation([5, 10, 20, 30], 75);
+                  await loadComparison();
+                  setMroStatus('MoRoOp evaluation completed across all 9 shifts and telemetry metrics.');
+                } finally {
+                  setBusyAction(null);
+                }
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-[#4F46E5] hover:bg-indigo-700 text-white keep-white text-xs font-semibold disabled:opacity-50"
+            >
+              Run MoRoOp Evaluation
+            </button>
+            <label className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer">
+              Import .zip/.parquet
+              <input
+                type="file"
+                accept=".zip,.parquet"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  try {
+                    await api.importMoRoOpFile(f);
+                    setMroStatus(`Imported ${f.name} into ml/datasets/external/moroop/.`);
+                    await loadComparison();
+                  } catch (err: any) {
+                    setMroStatus(err?.message || 'MoRoOp import failed');
+                  }
+                }}
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* One-Click Load Real MoRoOp Shift Order Stream into Simulator */}
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-slate-700">Replay Real MoRoOp Shift in Simulator:</span>
+            <select
+              value={mroShift}
+              onChange={(e) => setMroShift(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
+            >
+              {(moroop?.shifts?.length
+                ? moroop.shifts
+                : [
+                    '2026_07_27_evening',
+                    '2026_07_27_morning',
+                    '2026_07_28_evening',
+                    '2026_07_28_morning',
+                    '2026_07_29_evening',
+                    '2026_07_29_morning',
+                    '2026_07_30_morning',
+                    '2026_07_31_evening',
+                    '2026_07_31_morning',
+                  ]
+              ).map((sh: string) => (
+                <option key={sh} value={sh}>
+                  {sh}
+                </option>
+              ))}
+            </select>
+            <select
+              value={mroRobots}
+              onChange={(e) => setMroRobots(Number(e.target.value))}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
+            >
+              {[5, 10, 20, 30].map((n) => (
+                <option key={n} value={n}>{n} Robots</option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const res = await api.loadMoRoOpIntoSimulator({
+                  shift_name: mroShift,
+                  num_robots: mroRobots,
+                });
+                await refresh();
+                setMroStatus(
+                  `Loaded MoRoOp shift ${res.shift_name}: ${res.queued_tasks} kit-supply orders with ${res.loaded_robots} robots.`
+                );
+              } catch (err: any) {
+                setMroStatus(err?.message || 'Failed loading MoRoOp shift');
+              }
+            }}
+            className="px-3.5 py-1.5 rounded-lg bg-[#059669] hover:bg-emerald-700 text-white keep-white font-semibold"
+          >
+            Load Shift Now
+          </button>
+        </div>
+
+        {mroStatus && (
+          <div className="px-3 py-2 rounded-lg bg-[#EEF2FF] text-xs font-medium text-[#4F46E5]">
+            {mroStatus}
+          </div>
+        )}
+
+        {!moroopEval?.evaluated ? (
+          <div className="py-8 text-center text-xs text-slate-400">
+            Not yet evaluated on MoRoOp Robot Operations. Click &quot;Run MoRoOp Evaluation&quot; above.
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {/* Summary KPIs */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-slate-500">MoRoOp Telemetry &amp; Jobs</div>
+                <div className="text-xl font-bold font-mono text-slate-900 mt-0.5">
+                  {moroop?.total_telemetry_rows?.toLocaleString() ?? 0}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {moroop?.total_jobs?.toLocaleString() ?? 0} jobs &middot; {moroop?.total_operations?.toLocaleString() ?? 0} ops ({moroop?.shift_count ?? 0} shifts)
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-slate-500">MoRoOp Fleet Samples</div>
+                <div className="text-xl font-bold font-mono text-slate-900 mt-0.5">
+                  {moroopEval.cross_domain_samples?.toLocaleString() ?? 0}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {moroopEval.cross_domain_conflict_rate_pct}% conflict rate across {moroopEval.simulation_runs_count} runs
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-slate-500">Cross-Domain Conflict AUC</div>
+                <div className="text-xl font-bold font-mono text-[#059669] mt-0.5">
+                  {Math.max(
+                    ...Object.values(moroopEval.cross_domain_models || {}).map((m: any) => m.roc_auc || 0)
+                  ).toFixed(4)}
+                </div>
+                <div className="text-[11px] text-slate-400">Zero retraining on MoRoOp streams</div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-slate-500">Telemetry Job SLA AUC</div>
+                <div className="text-xl font-bold font-mono text-[#4F46E5] mt-0.5">
+                  {Math.max(
+                    ...Object.values(moroopEval.sla_evaluation?.models || {}).map((m: any) => m.roc_auc || 0)
+                  ).toFixed(4)}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Best: {MODEL_LABELS[moroopEval.sla_evaluation?.best_model] || moroopEval.sla_evaluation?.best_model} (shift-split)
+                </div>
+              </div>
+            </div>
+
+            {/* Unified All-Metrics Table: Cross-Domain Conflict + Telemetry SLA */}
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th className="py-3 px-4">Evaluation Track &amp; Model</th>
+                    <th className="py-3 px-3">Accuracy</th>
+                    <th className="py-3 px-3">Precision</th>
+                    <th className="py-3 px-3">Recall</th>
+                    <th className="py-3 px-3">F1-Score</th>
+                    <th className="py-3 px-3">Specificity</th>
+                    <th className="py-3 px-3">ROC-AUC</th>
+                    <th className="py-3 px-3">PR-AUC</th>
+                    <th className="py-3 px-4">Pred (ms/1k)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-mono">
+                  {(['logistic_regression', 'knn', 'random_forest'] as const).map((mk) => {
+                    const mc = moroopEval.cross_domain_models?.[mk];
+                    if (!mc) return null;
+                    return (
+                      <tr key={`mro-cross-${mk}`} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 px-4 font-sans font-semibold text-slate-900">
+                          Conflicts &middot; {MODEL_LABELS[mk]}
+                        </td>
+                        <td className="py-2.5 px-3">{(mc.accuracy * 100).toFixed(2)}%</td>
+                        <td className="py-2.5 px-3">{(mc.precision * 100).toFixed(2)}%</td>
+                        <td className="py-2.5 px-3">{(mc.recall * 100).toFixed(2)}%</td>
+                        <td className="py-2.5 px-3 font-semibold">{(mc.f1_score * 100).toFixed(2)}%</td>
+                        <td className="py-2.5 px-3">{(mc.specificity * 100).toFixed(2)}%</td>
+                        <td className="py-2.5 px-3 font-bold text-[#059669]">{mc.roc_auc.toFixed(4)}</td>
+                        <td className="py-2.5 px-3">{mc.pr_auc.toFixed(4)}</td>
+                        <td className="py-2.5 px-4">{(mc.prediction_time_per_sample_ms * 1000).toFixed(2)}ms</td>
+                      </tr>
+                    );
+                  })}
+                  {(['logistic_regression', 'knn', 'random_forest'] as const).map((mk) => {
+                    const ms = moroopEval.sla_evaluation?.models?.[mk];
+                    if (!ms) return null;
+                    return (
+                      <tr key={`mro-sla-${mk}`} className="bg-indigo-50/20 hover:bg-slate-50/70">
+                        <td className="py-2.5 px-4 font-sans font-semibold text-slate-900">
+                          Job SLA &middot; {MODEL_LABELS[mk]}
+                        </td>
+                        <td className="py-2.5 px-3">{(ms.accuracy * 100).toFixed(2)}%</td>
+                        <td className="py-2.5 px-3">{(ms.precision * 100).toFixed(2)}%</td>
+                        <td className="py-2.5 px-3">{(ms.recall * 100).toFixed(2)}%</td>
+                        <td className="py-2.5 px-3 font-semibold">{(ms.f1_score * 100).toFixed(2)}%</td>
+                        <td className="py-2.5 px-3">{(ms.specificity * 100).toFixed(2)}%</td>
+                        <td className="py-2.5 px-3 font-bold text-[#4F46E5]">{ms.roc_auc.toFixed(4)}</td>
+                        <td className="py-2.5 px-3">{ms.pr_auc.toFixed(4)}</td>
+                        <td className="py-2.5 px-4">{(ms.prediction_time_per_sample_ms * 1000).toFixed(2)}ms</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Fleet Replay Scaling & 9 Real Shift Outcomes */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="p-4 rounded-xl border border-slate-200">
+                <h4 className="text-xs font-semibold text-slate-800 mb-3">
+                  MoRoOp Multi-Robot Replay Scaling (5–30 Robots)
+                </h4>
+                <div className="h-[200px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={moroopEval.simulation_by_fleet || []}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                      <XAxis dataKey="num_robots" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Legend wrapperStyle={{ fontSize: '11px' }} />
+                      <Line type="monotone" dataKey="avg_throughput" name="Throughput" stroke="#059669" strokeWidth={2} />
+                      <Line type="monotone" dataKey="avg_execution_time_ms" name="Exec Time (ms)" stroke="#4F46E5" strokeWidth={2} />
+                      <Line type="monotone" dataKey="avg_collisions_prevented" name="Prevented" stroke="#F59E0B" strokeWidth={2} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[260px]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="py-2.5 px-3">MoRoOp Shift</th>
+                      <th className="py-2.5 px-3">Rows</th>
+                      <th className="py-2.5 px-3">Idle %</th>
+                      <th className="py-2.5 px-3">SOC %</th>
+                      <th className="py-2.5 px-3">Jobs</th>
+                      <th className="py-2.5 px-3">SLA %</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono">
+                    {(moroop?.shift_summaries || []).map((s: any) => (
+                      <tr key={s.shift}>
+                        <td className="py-2 px-3 font-sans font-semibold text-slate-800">{s.shift.replace('2026_07_', '')}</td>
+                        <td className="py-2 px-3">{s.telemetry_rows.toLocaleString()}</td>
+                        <td className="py-2 px-3">{s.idle_pct}%</td>
+                        <td className="py-2 px-3">{s.mean_soc_pct}%</td>
+                        <td className="py-2 px-3">{s.jobs}</td>
+                        <td className="py-2 px-3 text-[#059669]">{s.sla_ontime_pct}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* IEEE 300 DPI PNG & Vector PDF Download Gallery */}
       {graphs.length > 0 && (
         <div className="ws-card p-5 space-y-3">
@@ -929,7 +1232,7 @@ export default function MlLabPage() {
                 <div className="font-medium text-slate-800">{g.name}</div>
                 <div className="flex items-center gap-2">
                   <a
-                    href={api.getMlGraphUrl(g.category, g.png_file)}
+                    href={api.getMlGraphUrl(g.category, g.png_file, snapshotMode)}
                     target="_blank"
                     rel="noreferrer"
                     className="px-2.5 py-1 rounded-lg bg-[#4F46E5] text-white keep-white text-[11px] font-medium"
@@ -938,7 +1241,7 @@ export default function MlLabPage() {
                   </a>
                   {g.pdf_file && (
                     <a
-                      href={api.getMlGraphUrl(g.category, g.pdf_file)}
+                      href={api.getMlGraphUrl(g.category, g.pdf_file, snapshotMode)}
                       target="_blank"
                       rel="noreferrer"
                       className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-[11px] font-medium"

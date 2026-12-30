@@ -23,14 +23,6 @@ const OTHER_EXTERNAL_DATASETS = [
     status: 'External File Required',
   },
   {
-    name: 'MoRoOp Robot Operations',
-    source: 'Academic AGV Corpus',
-    type: 'Order Picking & Charging Cycles',
-    format: '.csv / .json',
-    records: 'Not imported',
-    status: 'External File Required',
-  },
-  {
     name: 'Warehouse Order Picking Dataset',
     source: 'Intra-logistics Benchmark',
     type: 'SKU Frequency & Batch Queues',
@@ -43,9 +35,11 @@ const OTHER_EXTERNAL_DATASETS = [
 export default function DatasetManagementPage() {
   const { state } = useSimContext();
   const [extInfo, setExtInfo] = useState<any>(null);
+  const [moroopInfo, setMoRoOpInfo] = useState<any>(null);
 
   useEffect(() => {
     api.getExternalComparison().then(setExtInfo).catch(() => {});
+    api.getMoRoOpComparison().then(setMoRoOpInfo).catch(() => {});
   }, []);
 
   const syntheticTrace = useMemo(() => {
@@ -146,6 +140,37 @@ export default function DatasetManagementPage() {
                   <td className="py-3.5 px-5">
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
                       <CheckCircle2 className="w-3 h-3" /> Loaded &amp; Validated
+                    </span>
+                  </td>
+                </tr>
+              )}
+              {moroopInfo?.moroop_benchmarks?.available ? (
+                <tr className="bg-emerald-50/30">
+                  <td className="py-3.5 px-5 font-semibold text-slate-900">MoRoOp Robot Operations (V1.1.0)</td>
+                  <td className="py-3.5 px-4 text-slate-600">datarepository.kth.se</td>
+                  <td className="py-3.5 px-4 text-slate-600">
+                    {moroopInfo.moroop_benchmarks.shift_count} Shifts ({moroopInfo.moroop_benchmarks.total_jobs?.toLocaleString()} Jobs, {moroopInfo.moroop_benchmarks.total_operations?.toLocaleString()} Ops)
+                  </td>
+                  <td className="py-3.5 px-4 font-mono text-slate-500">.parquet</td>
+                  <td className="py-3.5 px-4 font-mono text-slate-700">
+                    {moroopInfo.moroop_benchmarks.total_telemetry_rows?.toLocaleString() ?? 0}
+                  </td>
+                  <td className="py-3.5 px-5">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+                      <CheckCircle2 className="w-3 h-3" /> Loaded &amp; Validated
+                    </span>
+                  </td>
+                </tr>
+              ) : (
+                <tr className="hover:bg-slate-50/60">
+                  <td className="py-3.5 px-5 font-semibold text-slate-900">MoRoOp Robot Operations</td>
+                  <td className="py-3.5 px-4 text-slate-600">Academic AGV Corpus</td>
+                  <td className="py-3.5 px-4 text-slate-600">Order Picking &amp; Charging Cycles</td>
+                  <td className="py-3.5 px-4 font-mono text-slate-500">.parquet / .zip</td>
+                  <td className="py-3.5 px-4 font-mono text-slate-400">Not imported</td>
+                  <td className="py-3.5 px-5">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
+                      <Clock className="w-3 h-3" /> External File Required
                     </span>
                   </td>
                 </tr>

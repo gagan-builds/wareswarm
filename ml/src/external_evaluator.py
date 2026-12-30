@@ -321,6 +321,12 @@ def run_external_benchmark_evaluation(
     (RESULTS_DIR / "external_evaluation_summary.json").write_text(
         json.dumps(payload, indent=2), encoding="utf-8"
     )
+    try:
+        from .export_frontend_snapshot import export_frontend_snapshot
+
+        export_frontend_snapshot()
+    except Exception:
+        pass
     return payload
 
 

@@ -986,7 +986,19 @@ export const api = {
 
   // ---- Machine Learning Research Lab ----
 
-  getMlComparison: () => request<any>('/api/ml/model-comparison'),
+  getMlComparison: async () => {
+    try {
+      const live = await request<any>('/api/ml/model-comparison');
+      if (live?.evaluated) return live;
+    } catch {
+      // Fallback to static offline-trained snapshot exported into public/
+    }
+    if (typeof window !== 'undefined') {
+      const snap = await fetch('/ml_research_snapshot.json');
+      if (snap.ok) return snap.json();
+    }
+    throw new Error('ML evaluation data unavailable');
+  },
   getMlLivePredictions: (model_name?: string) => {
     const q = model_name ? `?model_name=${encodeURIComponent(model_name)}` : '';
     return request<{
@@ -1003,7 +1015,27 @@ export const api = {
       body: JSON.stringify({ target_samples }),
     }),
   trainMlModels: () => request<any>('/api/ml/train', { method: 'POST' }),
-  getExternalComparison: () => request<any>('/api/ml/external-comparison'),
+  getExternalComparison: async () => {
+    try {
+      const live = await request<any>('/api/ml/external-comparison');
+      if (live?.external_benchmarks) return live;
+    } catch {
+      // Fallback to offline static snapshot
+    }
+    if (typeof window !== 'undefined') {
+      const snapRes = await fetch('/ml_research_snapshot.json');
+      if (snapRes.ok) {
+        const snap = await snapRes.json();
+        return {
+          snapshot_mode: true,
+          external_benchmarks: snap.external_benchmarks,
+          external_evaluation: snap.external_evaluation,
+          internal_evaluation: snap.evaluation,
+        };
+      }
+    }
+    throw new Error('External benchmark comparison unavailable');
+  },
   downloadMovingAi: (force = false) =>
     request<any>(`/api/ml/external/download?force=${force}`, { method: 'POST' }),
   runExternalEvaluation: (fleet_sizes = [5, 10, 20, 30, 50], max_ticks = 75) =>
@@ -1033,8 +1065,57 @@ export const api = {
     if (!res.ok) throw new Error(await res.text());
     return res.json();
   },
-  getMlGraphUrl: (category: string, filename: string) =>
-    `${getApiUrl()}/api/ml/graphs/${encodeURIComponent(category)}/${encodeURIComponent(filename)}`,
+  getMoRoOpComparison: async () => {
+    try {
+      const live = await request<any>('/api/ml/moroop-comparison');
+      if (live?.moroop_benchmarks) return live;
+    } catch {
+      // Fallback to offline static snapshot
+    }
+    if (typeof window !== 'undefined') {
+      const snapRes = await fetch('/ml_research_snapshot.json');
+      if (snapRes.ok) {
+        const snap = await snapRes.json();
+        return {
+          snapshot_mode: true,
+          moroop_benchmarks: snap.moroop_benchmarks,
+          moroop_evaluation: snap.moroop_evaluation,
+          internal_evaluation: snap.evaluation,
+        };
+      }
+    }
+    throw new Error('MoRoOp comparison unavailable');
+  },
+  runMoRoOpEvaluation: (fleet_sizes = [5, 10, 20, 30], max_ticks = 75) =>
+    request<any>('/api/ml/moroop/evaluate', {
+      method: 'POST',
+      body: JSON.stringify({ fleet_sizes, max_ticks }),
+    }),
+  loadMoRoOpIntoSimulator: (params: {
+    shift_name: string;
+    num_robots: number;
+    map_preset?: string;
+    planner?: string;
+    coordination?: string;
+  }) =>
+    request<any>('/api/ml/moroop/load-into-simulator', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+  importMoRoOpFile: async (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch(`${getApiUrl()}/api/ml/moroop/import`, {
+      method: 'POST',
+      body: fd,
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+  getMlGraphUrl: (category: string, filename: string, snapshotMode = false) =>
+    snapshotMode
+      ? `/ml_graphs/${encodeURIComponent(category)}/${encodeURIComponent(filename)}`
+      : `${getApiUrl()}/api/ml/graphs/${encodeURIComponent(category)}/${encodeURIComponent(filename)}`,
 };
 
 /** Authenticated user profile information returned by auth endpoints. */

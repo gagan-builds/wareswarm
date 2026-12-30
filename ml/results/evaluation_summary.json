@@ -779,9 +779,9 @@
           "y": 0.0354
         }
       ],
-      "training_time_sec": 0.417,
-      "prediction_time_total_ms": 3.4,
-      "prediction_time_per_sample_ms": 0.00033,
+      "training_time_sec": 0.459,
+      "prediction_time_total_ms": 3.08,
+      "prediction_time_per_sample_ms": 0.0003,
       "cv_f1_mean": 0.206,
       "cv_f1_std": 0.0365,
       "best_params": {
@@ -1784,9 +1784,9 @@
           "y": 0.0354
         }
       ],
-      "training_time_sec": 18.208,
-      "prediction_time_total_ms": 2375.01,
-      "prediction_time_per_sample_ms": 0.23287,
+      "training_time_sec": 7.041,
+      "prediction_time_total_ms": 595.07,
+      "prediction_time_per_sample_ms": 0.05835,
       "cv_f1_mean": 0.5339,
       "cv_f1_std": 0.0227,
       "best_params": {
@@ -1796,67 +1796,63 @@
       "feature_importances": [
         {
           "feature": "relative_dc",
-          "importance": 0.1119
+          "importance": 0.1124
         },
         {
           "feature": "nearby_robots_b",
-          "importance": 0.0916
+          "importance": 0.092
         },
         {
           "feature": "relative_dr",
-          "importance": 0.0869
+          "importance": 0.0873
         },
         {
           "feature": "nearby_robots_a",
-          "importance": 0.0853
+          "importance": 0.0857
         },
         {
           "feature": "robot_a_row",
-          "importance": 0.0835
+          "importance": 0.0839
         },
         {
           "feature": "dir_b_col",
-          "importance": 0.0717
+          "importance": 0.072
         },
         {
           "feature": "tick",
-          "importance": 0.0664
+          "importance": 0.0667
         },
         {
           "feature": "robot_b_row",
-          "importance": 0.0653
+          "importance": 0.0656
         },
         {
           "feature": "robot_a_col",
-          "importance": 0.0631
+          "importance": 0.0624
         },
         {
           "feature": "relative_direction_cosine",
-          "importance": 0.0617
+          "importance": 0.062
         },
         {
           "feature": "dir_b_row",
-          "importance": 0.0418
+          "importance": 0.042
         },
         {
           "feature": "velocity_a",
-          "importance": 0.0334
-        },
-        {
-          "feature": "dir_a_row",
-          "importance": 0.031
+          "importance": 0.0335
         },
         {
           "feature": "robot_b_col",
-          "importance": 0.0285
+          "importance": 0.032
+        },
+        {
+          "feature": "dir_a_row",
+          "importance": 0.0311
         },
         {
           "feature": "dir_a_col",
-          "importance": 0.0176
-        },
-        {
-          "feature": "local_obstacle_density_a",
-          "importance": 0.0164
+          "importance": 0.0177
         },
         {
           "feature": "euclidean_distance",
@@ -1864,11 +1860,15 @@
         },
         {
           "feature": "fleet_size",
-          "importance": 0.0135
+          "importance": 0.0136
         },
         {
           "feature": "wait_ticks_a",
           "importance": 0.0101
+        },
+        {
+          "feature": "local_obstacle_density_a",
+          "importance": 0.0099
         },
         {
           "feature": "velocity_b",
@@ -2790,9 +2790,9 @@
           "y": 0.0354
         }
       ],
-      "training_time_sec": 37.855,
-      "prediction_time_total_ms": 155.93,
-      "prediction_time_per_sample_ms": 0.01529,
+      "training_time_sec": 38.053,
+      "prediction_time_total_ms": 158.88,
+      "prediction_time_per_sample_ms": 0.01558,
       "cv_f1_mean": 0.6816,
       "cv_f1_std": 0.029,
       "best_params": {

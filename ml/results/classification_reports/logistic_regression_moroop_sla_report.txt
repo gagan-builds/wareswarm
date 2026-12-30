@@ -1,0 +1,8 @@
+              precision    recall  f1-score   support
+
+ On-Time Job     0.9937    0.9875    0.9906       319
+Late SLA Job     0.8621    0.9259    0.8929        27
+
+    accuracy                         0.9827       346
+   macro avg     0.9279    0.9567    0.9417       346
+weighted avg     0.9834    0.9827    0.9829       346

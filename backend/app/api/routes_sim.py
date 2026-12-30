@@ -74,7 +74,7 @@ class SimConfigRequest(BaseModel):
 
     num_robots: int = Field(default=5, ge=1, le=30)
 
-    planner: Literal["astar", "dijkstra", "space_time_astar"] = "astar"
+    planner: Literal["astar", "dijkstra", "space_time_astar", "bfs", "weighted_astar", "dstar_lite", "cbs"] = "astar"
 
     heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan"
 
@@ -86,6 +86,7 @@ class SimConfigRequest(BaseModel):
         "nearest",
         "fcfs",
         "round_robin",
+        "hungarian",
         "priority",
         "battery_aware",
         "congestion_aware",
@@ -120,6 +121,10 @@ class SimConfigRequest(BaseModel):
 
     battery_safety_margin_pct: Optional[float] = Field(default=10.0, ge=0.0, le=40.0)
 
+    ml_enabled: Optional[bool] = False
+
+    ml_model: Optional[str] = "random_forest"
+
     preserve_grid: Optional[bool] = False
 
     cells: Optional[list[list[int]]] = None
@@ -152,9 +157,15 @@ class TaskRequest(BaseModel):
 
 class RobotRequest(BaseModel):
 
-    row: int
+    row: Optional[int] = None
 
-    col: int
+    col: Optional[int] = None
+
+
+class RobotEditRequest(BaseModel):
+    name: Optional[str] = None
+    priority: Optional[int] = Field(default=None, ge=1, le=4)
+    battery_pct: Optional[float] = Field(default=None, ge=0.0, le=100.0)
 
 
 
@@ -351,6 +362,10 @@ async def get_config():
 
         "battery_safety_margin_pct": getattr(cfg, "battery_safety_margin_pct", 10.0),
 
+        "ml_enabled": getattr(cfg, "ml_enabled", False),
+
+        "ml_model": getattr(cfg, "ml_model", "random_forest"),
+
     }
 
 
@@ -441,7 +456,7 @@ async def add_task(req: TaskRequest):
 
 async def add_robot(req: RobotRequest):
 
-    """Add a robot at the specified cell."""
+    """Add a robot at the specified cell (or auto-place when omitted)."""
 
     robot = simulator.add_robot(req.row, req.col)
 
@@ -452,6 +467,31 @@ async def add_robot(req: RobotRequest):
     await _notify()
 
     return robot.to_dict()
+
+
+@router.put("/robots/{robot_id}")
+async def update_robot_endpoint(robot_id: int, req: RobotEditRequest):
+    """Edit a robot's name, priority, or battery level."""
+    res = simulator.edit_robot(
+        robot_id=robot_id,
+        name=req.name,
+        priority=req.priority,
+        battery_pct=req.battery_pct,
+    )
+    if res.get("status") == "error":
+        raise HTTPException(404, res.get("message", "Robot not found"))
+    await _notify()
+    return res
+
+
+@router.delete("/robots/{robot_id}")
+async def remove_robot_endpoint(robot_id: int):
+    """Remove a robot from the active fleet."""
+    res = simulator.remove_robot(robot_id)
+    if res.get("status") == "error":
+        raise HTTPException(404, res.get("message", "Robot not found"))
+    await _notify()
+    return res
 
 
 
@@ -691,12 +731,12 @@ class ShareScenarioPayload(BaseModel):
     map_preset: str = "warehouse"
     seed: Optional[int] = 42
     num_robots: int = Field(default=5, ge=1, le=30)
-    planner: Literal["astar", "dijkstra", "space_time_astar"] = "astar"
+    planner: Literal["astar", "dijkstra", "space_time_astar", "bfs", "weighted_astar", "dstar_lite", "cbs"] = "astar"
     heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan"
     connectivity: Literal[4, 8] = 4
     coordination: Literal["swarm", "naive"] = "swarm"
     allocation: Literal[
-        "nearest", "fcfs", "round_robin",
+        "nearest", "fcfs", "round_robin", "hungarian",
         "priority", "battery_aware", "congestion_aware", "cost_optimized"
     ] = "nearest"
     speed: float = Field(default=1.0, ge=0.25, le=10.0)

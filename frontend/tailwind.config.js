@@ -18,11 +18,13 @@ module.exports = {
         'surface-2': 'var(--surface-2)',
         accent: 'var(--accent)',
         'accent-2': 'var(--accent-2)',
+        primary: '#4F46E5',
         success: 'var(--success)',
         warning: 'var(--warning)',
         danger: 'var(--danger)',
       },
       fontFamily: {
+        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
         mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
       },
     },

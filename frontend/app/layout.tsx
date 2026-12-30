@@ -1,38 +1,28 @@
-/**
- * Purpose: Root HTML document layout and global shell for the WareSwarm frontend.
- * Role in the project: Wraps every page with HTML meta tags, global CSS styling, dark-theme classes,
- * persistent top navigation, test mode & trial banner, and global upgrade modal.
- * Talks to: frontend/app/globals.css, frontend/components/NavBar.tsx,
- * frontend/components/GlobalBanner.tsx, frontend/components/UpgradeModal.tsx.
- */
-
 import type { Metadata } from 'next';
 import './globals.css';
-import NavBar from '../components/NavBar';
+import { SimProvider } from '../lib/SimContext';
+import AppShell from '../components/AppShell';
 
 export const metadata: Metadata = {
-  title: 'WareSwarm – Autonomous Warehouse Robotics & MAPF Platform',
-  description: 'AI-powered swarm coordination, path planning, fleet optimization, and 2D/3D simulation for warehouse robots.',
+  title: 'WareSwarm – AI Path Planning & Swarm Coordination',
+  description:
+    'Autonomous warehouse robotics simulation, multi-agent path planning (A*, Dijkstra, Space-Time A*, CBS), and swarm coordination platform.',
 };
 
-/**
- * Top-level application layout wrapping all Next.js route children.
- */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
+    <html lang="en" className="light" suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var s=localStorage.getItem('wareswarm_theme');var m=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');var r=document.documentElement;r.classList.toggle('light',m==='light');r.classList.toggle('dark',m==='dark');}catch(e){}})();`,
+            __html: `(function(){try{var s=localStorage.getItem('wareswarm_theme');var m=(s==='light'||s==='dark')?s:'light';var r=document.documentElement;r.classList.toggle('light',m==='light');r.classList.toggle('dark',m==='dark');}catch(e){}})();`,
           }}
         />
       </head>
-      <body className="min-h-screen bg-background text-white font-sans antialiased transition-colors duration-200">
-        <NavBar />
-        <div className="pt-16">
-          <main>{children}</main>
-        </div>
+      <body className="min-h-screen bg-[#F8FAFC] text-[#1E293B] font-sans antialiased transition-colors duration-150">
+        <SimProvider>
+          <AppShell>{children}</AppShell>
+        </SimProvider>
       </body>
     </html>
   );

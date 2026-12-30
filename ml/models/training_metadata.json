@@ -1,0 +1,47 @@
+{
+  "models": {
+    "logistic_regression": {
+      "best_params": {
+        "clf__C": 0.1
+      },
+      "training_time_sec": 0.417,
+      "multiclass_training_time_sec": 0.554,
+      "cv_f1_mean": 0.206,
+      "cv_f1_std": 0.0365,
+      "val_recall": 0.7969,
+      "val_f1": 0.2242,
+      "val_false_positive_rate": 0.3,
+      "val_latency_ms_per_1k": 0.1378
+    },
+    "knn": {
+      "best_params": {
+        "clf__n_neighbors": 5,
+        "clf__weights": "distance"
+      },
+      "training_time_sec": 18.208,
+      "multiclass_training_time_sec": 0.012,
+      "cv_f1_mean": 0.5339,
+      "cv_f1_std": 0.0227,
+      "val_recall": 0.5344,
+      "val_f1": 0.6369,
+      "val_false_positive_rate": 0.0081,
+      "val_latency_ms_per_1k": 113.993
+    },
+    "random_forest": {
+      "best_params": {
+        "clf__max_depth": 18,
+        "clf__n_estimators": 140
+      },
+      "training_time_sec": 37.855,
+      "multiclass_training_time_sec": 3.803,
+      "cv_f1_mean": 0.6816,
+      "cv_f1_std": 0.029,
+      "val_recall": 0.5875,
+      "val_f1": 0.6976,
+      "val_false_positive_rate": 0.0055,
+      "val_latency_ms_per_1k": 8.8242
+    }
+  },
+  "best_model": "random_forest",
+  "selection_criterion": "Weighted validation score (0.45*Recall + 0.40*F1 - 0.15*FPR - LatencyPenalty)"
+}

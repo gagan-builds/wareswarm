@@ -1,0 +1,24 @@
+=== RANDOM_FOREST BINARY REPORT ===
+              precision    recall  f1-score   support
+
+ No Conflict     0.9771    0.9965    0.9867      9838
+    Conflict     0.7939    0.3629    0.4981       361
+
+    accuracy                         0.9741     10199
+   macro avg     0.8855    0.6797    0.7424     10199
+weighted avg     0.9706    0.9741    0.9694     10199
+
+
+=== RANDOM_FOREST MULTICLASS REPORT ===
+                   precision    recall  f1-score   support
+
+      No Conflict     0.9778    0.9962    0.9869      9838
+    Cell Conflict     0.7347    0.2791    0.4045       129
+ Head-On Conflict     0.6739    0.3605    0.4697        86
+Crossing Conflict     0.8636    0.3016    0.4471        63
+    Swap Conflict     0.8103    0.5663    0.6667        83
+
+         accuracy                         0.9740     10199
+        macro avg     0.8121    0.5007    0.5950     10199
+     weighted avg     0.9700    0.9740    0.9692     10199
+

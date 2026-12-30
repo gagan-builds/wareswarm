@@ -1,174 +1,200 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import {
+  Route,
+  Compass,
+  Clock,
+  GitMerge,
+  Network,
+  ShieldCheck,
+  Layers,
+  Lock,
+  RefreshCw,
+  FlaskConical,
+  ArrowDown,
+  Zap,
+} from 'lucide-react';
+import { useSimContext } from '../../lib/SimContext';
 
-const ALGORITHMS = [
+const CORE_CARDS = [
   {
-    name: 'A* (Single-Agent Heuristic)',
-    category: 'Single-Agent Pathfinding',
-    complexity: 'O((V + E) log V)',
-    coordination: 'Requires Swarm Coordinator wrapper for multi-agent safety',
-    limitations: 'Assumes static grid; independently planned paths can collide without reservations.',
-    useCase: 'Fast optimal single-agent routing with Manhattan, Euclidean, or Octile heuristics.',
+    name: 'A* Path Planning',
+    icon: Route,
+    iconBg: 'bg-[#EEF2FF] text-[#4F46E5]',
+    purpose: 'Heuristic-guided optimal shortest path search across static and dynamic warehouse layouts.',
+    principle: 'Evaluates priority queue states using actual cost from start g(n) plus admissible heuristic estimate h(n).',
+    formula: 'f(n) = g(n) + h(n),  where h(n) = |r1 - r2| + |c1 - c2|',
+    advantage: 'Expands dramatically fewer cells than uninformed search while preserving shortest-path optimality.',
+    role: 'Primary single-agent baseline planner and lower-bound path length verifier.',
   },
   {
-    name: 'Dijkstra',
-    category: 'Single-Agent Pathfinding',
-    complexity: 'O((V + E) log V)',
-    coordination: 'Single-agent baseline (not independently collision-free)',
-    limitations: 'Expands more states than A* because h(n) = 0; blind to goal direction.',
-    useCase: 'Uniform-cost shortest-path ground truth benchmark.',
+    name: 'Dijkstra Algorithm',
+    icon: Compass,
+    iconBg: 'bg-sky-50 text-sky-600',
+    purpose: 'Guaranteed shortest-cost navigation without relying on geometric heuristics.',
+    principle: 'Explores vertices in strictly non-decreasing order of accumulated cost g(n) using a binary min-heap.',
+    formula: 'd[v] = min(d[v], d[u] + cost(u, v))',
+    advantage: 'Produces exact shortest paths across uniform and congestion-weighted floor layouts.',
+    role: 'Exact shortest-path reference baseline integrated into Simulator, Path Planning, and Algorithm Comparison.',
   },
   {
-    name: 'Space-Time A* (x, y, t)',
-    category: 'Time-Aware Single-Agent Trajectory',
-    complexity: 'O(V · T log(V · T))',
-    coordination: 'Queries shared vertex (x, y, t) and swap-edge reservation tables',
-    limitations: 'Search horizon capped (T_max); solution quality depends on agent planning order.',
-    useCase: 'Navigating around moving AGVs, supports wait-in-place actions and swap avoidance.',
-  },
-  {
-    name: 'Cooperative A* (CA*)',
-    category: 'Decentralized Multi-Agent (MAPF)',
-    complexity: 'O(N · V · T log(V · T))',
-    coordination: 'Multi-agent space-time reservations sequentially per robot',
-    limitations: 'Not guaranteed globally optimal or complete in tight opposing bottlenecks.',
-    useCase: 'Real-time medium fleet dispatch prioritizing sub-millisecond planning speed.',
-  },
-  {
-    name: 'WHCA* (Windowed Hierarchical)',
-    category: 'Windowed Cooperative MAPF',
-    complexity: 'O(N · V · W log(V · W))',
-    coordination: 'Finite time window W cooperative space-time reservations + abstract heuristic',
-    limitations: 'Finite horizon W can cause greedy short-term turns beyond window boundaries.',
-    useCase: 'Sustained lifelong pickup-and-delivery streams in large warehouses.',
-  },
-  {
-    name: 'Prioritized Planning',
-    category: 'Priority-Ordered MAPF',
-    complexity: 'O(N · V · T log(V · T))',
-    coordination: 'Highest-priority robots reserve (x, y, t) trajectories first',
-    limitations: 'Lower-priority agents may fail or detour heavily if corridor capacity saturates.',
-    useCase: 'SLA-tiered fleets (Critical P4 -> Low P1 right-of-way enforcement).',
+    name: 'Space-Time A*',
+    icon: Clock,
+    iconBg: 'bg-purple-50 text-purple-600',
+    purpose: '3D space-time trajectory search avoiding moving obstacles and reserved robot trajectories.',
+    principle: 'Expands states as (row, col, tick) triples, allowing explicit WAIT actions and checking reservation tables.',
+    formula: 'State s = (r, c, t); valid iff (r, c, t) not in VertexRes and reverse edge not in EdgeRes',
+    advantage: 'Eliminates vertex collisions and head-on edge swaps cleanly in corridors.',
+    role: 'Default route solver used by WareSwarm Swarm Coordination mode.',
   },
   {
     name: 'Conflict-Based Search (CBS)',
-    category: 'Optimal Multi-Agent (MAPF)',
-    complexity: 'Exponential in conflict count worst-case; fast on sparse conflicts',
-    coordination: 'Two-level solver (Constraint Tree + constrained low-level Space-Time A*)',
-    limitations: 'Constraint tree branching grows rapidly under extreme congestion (>15 colliding agents).',
-    useCase: 'Minimum sum-of-costs collision-free trajectories for tight multi-robot intersections.',
+    icon: GitMerge,
+    iconBg: 'bg-emerald-50 text-emerald-600',
+    purpose: 'Optimal two-level multi-agent pathfinding (MAPF) solver for multi-robot teams.',
+    principle: 'High level builds a binary Constraint Tree on vertex/edge conflicts; low level runs constrained Space-Time A*.',
+    formula: 'Min Sum-of-Costs C = sum_i len(path_i) subject to zero vertex & swap conflicts',
+    advantage: 'Finds coordinated collision-free multi-agent solutions where sequential planning gets blocked.',
+    role: 'Available in both Simulator and MAPF solver comparisons.',
   },
   {
-    name: 'Genetic Algorithm (GA)',
-    category: 'Evolutionary Metaheuristic (Non-ML)',
-    complexity: 'O(G · P · Sim_Eval)',
-    coordination: 'Evolves station/rack layouts validated by graph reachability & headless sim',
-    limitations: 'Evaluates discrete candidate designs — selects the best tested layout, not a guaranteed global optimum.',
-    useCase: 'Optimizing pickup, dropoff, and charger placement to trim wait ticks and energy.',
+    name: 'Swarm Coordination & Path Reservation',
+    icon: Network,
+    iconBg: 'bg-indigo-50 text-indigo-600',
+    purpose: 'Fleet-wide centralized conflict resolution and space-time slot allocation.',
+    principle: 'Robots are prioritized lexicographically; higher-priority trajectories reserve (row, col, t) slots first.',
+    formula: 'Priority = (tier, waiting_ticks, starvation_boost)',
+    advantage: 'Achieves zero collisions in SWARM mode versus high collision rates in NAIVE mode.',
+    role: 'Orchestrates task handoff, battery dispatch, reservations, and yielding.',
   },
   {
-    name: 'Cost / Congestion / Battery Allocators',
-    category: 'Multi-Objective Heuristics (Non-ML)',
-    complexity: 'O(R · T)',
-    coordination: 'Scores pickup distance, battery level, queue wait heat, workload & SLA priority',
-    limitations: 'Weighted greedy scoring rules — benchmarked empirically across allocation modes.',
-    useCase: 'Balanced fleet energy longevity and avoiding congested aisles.',
+    name: 'Collision Detection & Deadlock Recovery',
+    icon: Lock,
+    iconBg: 'bg-amber-50 text-amber-600',
+    purpose: 'Prevents head-on aisle gridlocks and breaks circular wait dependencies.',
+    principle: 'Builds directed wait-for dependency graphs and identifies cycles via DFS to assign yielding moves.',
+    formula: 'Cycle detected when R_i -> R_j -> ... -> R_i in Wait-For Graph',
+    advantage: 'Prevents endless waiting loops in narrow warehouse aisles.',
+    role: 'Automatically triggers side-cell backoffs and replanning during Deadlock Challenge runs.',
+  },
+  {
+    name: 'Dynamic Re-planning & Task Allocation',
+    icon: RefreshCw,
+    iconBg: 'bg-rose-50 text-rose-600',
+    purpose: 'Handles sudden dynamic obstacles, robot breakdowns, and battery constraints live.',
+    principle: 'Monitors blocked cells, failed robots, and remaining state-of-charge before dispatching pickups.',
+    formula: 'Feasible iff E(pos->pickup->dropoff->charger) + safety_margin <= battery_Wh',
+    advantage: 'Continuously adapts live fleet routes and preserves cargo handoffs cleanly.',
+    role: 'Powers Obstacle Injection, Disable Robot handoff, and Battery-Aware scheduling.',
+  },
+  {
+    name: 'ML Research Integration',
+    icon: FlaskConical,
+    iconBg: 'bg-slate-100 text-slate-600',
+    purpose: 'Offline conflict prediction and operational classification pipeline.',
+    principle: 'Exports structured tick telemetry (wait times, battery, cell density) for offline scikit-learn/PyTorch models.',
+    formula: 'Configured status: Offline / Not yet trained on external weights',
+    advantage: 'Strict empirical honesty — never displays synthetic or fabricated classification scores.',
+    role: 'Provides clean telemetry schema for future trained conflict prediction models.',
   },
 ];
 
-export default function DocumentationPage() {
+const EXTENDED_CARDS = [
+  {
+    name: 'Breadth-First Search (BFS)',
+    icon: Layers,
+    iconBg: 'bg-cyan-50 text-cyan-700',
+    purpose: 'Unweighted FIFO layer-by-layer shortest hop pathfinding (Extended Suite).',
+    principle: 'Explores every cell at Manhattan hop distance k before distance k+1.',
+    formula: 'Complexity: O(|V| + |E|)',
+    advantage: 'Simple baseline demonstrating search expansion growth without heuristics.',
+    role: 'Enabled via hidden Extended Suite toggle.',
+  },
+  {
+    name: 'Weighted A* & D* Lite',
+    icon: Zap,
+    iconBg: 'bg-violet-50 text-violet-700',
+    purpose: 'Anytime speed boost (Weighted A*) and incremental obstacle replanning (D* Lite).',
+    principle: 'Inflates heuristic weight w > 1.0 or reuses rhs/g priority keys on obstacle deltas.',
+    formula: 'f(n) = g(n) + w * h(n)',
+    advantage: 'Balances suboptimality bound versus rapid replanning speed.',
+    role: 'Enabled via hidden Extended Suite toggle.',
+  },
+];
+
+const FLOW_STEPS = [
+  'Frontend / User Interface (Next.js Dashboard & Live 2D/3D Canvas)',
+  'Warehouse Environment Grid & Predefined Scenarios',
+  'Dataset & Task Generation (Orders, Priority SLA, Battery Awareness)',
+  'Task Assignment & Fleet Allocator (Nearest, Priority, Multi-Objective)',
+  'Path Planning Engine (A*, Dijkstra, Space-Time A*, CBS)',
+  'Swarm Coordination & Space-Time Reservation Table',
+  'Collision Detection, Edge-Swap Prevention & Wait-For Deadlock Resolution',
+  'Dynamic Re-planning & Battery Charger Routing',
+  'Real-Time Telemetry, Heatmaps, Database Snapshots & Research Reports',
+];
+
+export default function AlgorithmsUsedPage() {
+  const { extendedAlgorithms } = useSimContext();
+  const cards = extendedAlgorithms ? [...CORE_CARDS, ...EXTENDED_CARDS] : CORE_CARDS;
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-            WareSwarm Engineering &amp; Algorithm Reference
-          </h1>
-          <p className="text-xs text-gray-400 mt-1 max-w-2xl">
-            Verified technical specification of path planners, multi-agent coordination rules,
-            combinatorial task allocators, assumptions, complexity, and failure limitations.
+    <div className="space-y-8">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {cards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <div key={card.name} className="ws-card p-5 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${card.iconBg}`}>
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-[15px] font-semibold text-slate-900">{card.name}</h3>
+                  <p className="text-xs text-slate-500">{card.purpose}</p>
+                </div>
+              </div>
+              <div className="space-y-1.5 text-xs text-slate-600 pt-1">
+                <p>
+                  <strong className="text-slate-800">Principle:</strong> {card.principle}
+                </p>
+                <p className="font-mono text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800">
+                  {card.formula}
+                </p>
+                <p>
+                  <strong className="text-slate-800">Advantages:</strong> {card.advantage}
+                </p>
+                <p>
+                  <strong className="text-slate-800">Role in WareSwarm:</strong> {card.role}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* System Architecture & Data Flow Diagram matching Screenshot 13 */}
+      <div className="ws-card p-6 space-y-4">
+        <div className="text-center">
+          <h3 className="text-base font-semibold text-slate-900">
+            WareSwarm Architecture &amp; Data Flow
+          </h3>
+          <p className="text-xs text-slate-500">
+            End-to-end deterministic control loop from order intake to collision-free multi-agent execution
           </p>
         </div>
-        <div className="flex gap-2">
-          <Link
-            href="/simulator"
-            className="px-4 py-2 rounded-lg bg-accent hover:opacity-90 text-white text-xs font-bold"
-          >
-            Open Live Simulator
-          </Link>
-          <Link
-            href="/compare"
-            className="px-4 py-2 rounded-lg bg-surface-2 border border-surface-2 hover:bg-gray-700 text-gray-200 text-xs font-semibold"
-          >
-            Run Benchmarks
-          </Link>
-        </div>
-      </div>
-
-      <div className="bg-surface border border-surface-2 rounded-xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-surface-2 flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-gray-300">
-            Implemented Algorithms (Pathfinding, MAPF &amp; Combinatorial Optimization)
-          </h2>
-          <span className="text-[11px] font-mono text-gray-400">13 Solvers &amp; Strategies</span>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-surface-2 text-gray-400 text-[11px]">
-              <tr>
-                <th className="py-2.5 px-3">Algorithm</th>
-                <th className="py-2.5 px-3">Category</th>
-                <th className="py-2.5 px-3">Time Complexity</th>
-                <th className="py-2.5 px-3">Coordination Scope</th>
-                <th className="py-2.5 px-3">Limitations &amp; Assumptions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-2">
-              {ALGORITHMS.map((a) => (
-                <tr key={a.name} className="hover:bg-surface-2/40 align-top">
-                  <td className="py-2.5 px-3 font-bold text-white whitespace-nowrap">{a.name}</td>
-                  <td className="py-2.5 px-3 text-sky-400 whitespace-nowrap">{a.category}</td>
-                  <td className="py-2.5 px-3 font-mono text-amber-300 whitespace-nowrap">{a.complexity}</td>
-                  <td className="py-2.5 px-3 text-gray-300 min-w-[200px]">{a.coordination}</td>
-                  <td className="py-2.5 px-3 text-gray-400 min-w-[240px]">
-                    <div>{a.limitations}</div>
-                    <div className="text-[11px] text-emerald-400 mt-1">Use: {a.useCase}</div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-        <div className="bg-surface border border-surface-2 rounded-xl p-5 space-y-2">
-          <h2 className="text-sm font-bold text-white">Swarm Coordination Architecture</h2>
-          <ul className="space-y-1.5 text-gray-300 list-disc list-inside">
-            <li>
-              <strong>Space-Time Reservation Table:</strong> Stores 3D occupancy keys <code>(row, col, t)</code>{' '}
-              and swap transitions <code>(r1, c1, r2, c2, t)</code> in O(1) dictionary lookups.
-            </li>
-            <li>
-              <strong>Wait-For Deadlock Recovery:</strong> Builds a directed wait-for dependency graph each tick, runs
-              3-color DFS cycle detection (O(R + E)), and backs off the lower-priority agent.
-            </li>
-            <li>
-              <strong>Explainable Robot Decisions:</strong> Every wait, conflict detour, deadlock yield, battery detour,
-              and order allocation records live conflict and reservation reasoning on the engine state.
-            </li>
-          </ul>
-        </div>
-
-        <div className="bg-surface border border-surface-2 rounded-xl p-5 space-y-2">
-          <h2 className="text-sm font-bold text-white">Simulator Controls &amp; Shortcuts</h2>
-          <ul className="space-y-1.5 text-gray-300 list-disc list-inside">
-            <li><strong>User Only 2-Click Dispatch:</strong> First grid click locks Pickup (P); second click sets Destination (D).</li>
-            <li><strong>60 FPS 3D Warehouse:</strong> Includes Full View auto-framing, Isometric, Angled, Top-Down, Flyover &amp; Follow modes.</li>
-            <li><strong>Keyboard Shortcuts:</strong> <code>Space</code> Play/Pause, <code>N</code> Step, <code>R</code> Reset, <code>F</code> Fullscreen, <code>+/-</code> Zoom, <code>Esc</code> Reset Pick, <code>?</code> Help.</li>
-          </ul>
+        <div className="max-w-xl mx-auto flex flex-col items-center gap-2 pt-2">
+          {FLOW_STEPS.map((step, i) => (
+            <React.Fragment key={step}>
+              <div className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs font-medium text-slate-800">
+                {step}
+              </div>
+              {i < FLOW_STEPS.length - 1 && (
+                <ArrowDown className="w-4 h-4 text-[#4F46E5]" />
+              )}
+            </React.Fragment>
+          ))}
         </div>
       </div>
     </div>

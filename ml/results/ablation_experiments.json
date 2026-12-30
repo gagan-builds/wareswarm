@@ -1,0 +1,436 @@
+{
+  "map_preset": "congested",
+  "robot_counts": [
+    5,
+    10,
+    15,
+    20
+  ],
+  "seeds": [
+    42,
+    43
+  ],
+  "max_ticks": 60,
+  "rows": [
+    {
+      "mode": "baseline_no_ml",
+      "num_robots": 5,
+      "collision_count": 0.0,
+      "collisions_prevented": 0.5,
+      "ml_warnings_issued": 0.0,
+      "tasks_completed": 2.5,
+      "avg_waiting_time": 0.1,
+      "total_path_length": 299.5,
+      "execution_time_ms": 187.283,
+      "throughput": 4.17,
+      "deadlock_frequency": 0.0,
+      "robot_utilization_pct": 99.85,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "baseline_no_ml",
+      "num_robots": 10,
+      "collision_count": 0.0,
+      "collisions_prevented": 6.5,
+      "ml_warnings_issued": 0.0,
+      "tasks_completed": 4.5,
+      "avg_waiting_time": 0.6,
+      "total_path_length": 594.0,
+      "execution_time_ms": 318.637,
+      "throughput": 7.5,
+      "deadlock_frequency": 1.0,
+      "robot_utilization_pct": 99.0,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "baseline_no_ml",
+      "num_robots": 15,
+      "collision_count": 0.0,
+      "collisions_prevented": 15.0,
+      "ml_warnings_issued": 0.0,
+      "tasks_completed": 8.5,
+      "avg_waiting_time": 1.133,
+      "total_path_length": 883.0,
+      "execution_time_ms": 583.704,
+      "throughput": 14.165,
+      "deadlock_frequency": 9.5,
+      "robot_utilization_pct": 98.1,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "baseline_no_ml",
+      "num_robots": 20,
+      "collision_count": 0.0,
+      "collisions_prevented": 31.5,
+      "ml_warnings_issued": 0.0,
+      "tasks_completed": 12.5,
+      "avg_waiting_time": 1.9,
+      "total_path_length": 1162.0,
+      "execution_time_ms": 805.23,
+      "throughput": 20.835,
+      "deadlock_frequency": 17.0,
+      "robot_utilization_pct": 96.85,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "logistic_regression",
+      "num_robots": 5,
+      "collision_count": 0.0,
+      "collisions_prevented": 4.0,
+      "ml_warnings_issued": 28.0,
+      "tasks_completed": 1.5,
+      "avg_waiting_time": 1.9,
+      "total_path_length": 290.5,
+      "execution_time_ms": 417.414,
+      "throughput": 2.5,
+      "deadlock_frequency": 0.0,
+      "robot_utilization_pct": 96.8,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "logistic_regression",
+      "num_robots": 10,
+      "collision_count": 0.0,
+      "collisions_prevented": 8.5,
+      "ml_warnings_issued": 47.0,
+      "tasks_completed": 3.5,
+      "avg_waiting_time": 2.7,
+      "total_path_length": 573.0,
+      "execution_time_ms": 701.992,
+      "throughput": 5.835,
+      "deadlock_frequency": 1.5,
+      "robot_utilization_pct": 95.5,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "logistic_regression",
+      "num_robots": 15,
+      "collision_count": 0.0,
+      "collisions_prevented": 16.5,
+      "ml_warnings_issued": 58.5,
+      "tasks_completed": 6.0,
+      "avg_waiting_time": 2.8,
+      "total_path_length": 858.0,
+      "execution_time_ms": 1173.599,
+      "throughput": 10.0,
+      "deadlock_frequency": 8.0,
+      "robot_utilization_pct": 95.35,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "logistic_regression",
+      "num_robots": 20,
+      "collision_count": 0.0,
+      "collisions_prevented": 36.5,
+      "ml_warnings_issued": 60.0,
+      "tasks_completed": 11.0,
+      "avg_waiting_time": 2.9,
+      "total_path_length": 1142.0,
+      "execution_time_ms": 1269.697,
+      "throughput": 18.33,
+      "deadlock_frequency": 9.0,
+      "robot_utilization_pct": 95.15,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "knn",
+      "num_robots": 5,
+      "collision_count": 0.0,
+      "collisions_prevented": 0.5,
+      "ml_warnings_issued": 1.5,
+      "tasks_completed": 2.5,
+      "avg_waiting_time": 0.2,
+      "total_path_length": 299.0,
+      "execution_time_ms": 440.718,
+      "throughput": 4.17,
+      "deadlock_frequency": 0.0,
+      "robot_utilization_pct": 99.7,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "knn",
+      "num_robots": 10,
+      "collision_count": 0.0,
+      "collisions_prevented": 8.5,
+      "ml_warnings_issued": 3.0,
+      "tasks_completed": 4.5,
+      "avg_waiting_time": 0.9,
+      "total_path_length": 591.0,
+      "execution_time_ms": 614.15,
+      "throughput": 7.5,
+      "deadlock_frequency": 1.0,
+      "robot_utilization_pct": 98.5,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "knn",
+      "num_robots": 15,
+      "collision_count": 0.0,
+      "collisions_prevented": 14.0,
+      "ml_warnings_issued": 7.5,
+      "tasks_completed": 8.0,
+      "avg_waiting_time": 1.233,
+      "total_path_length": 881.5,
+      "execution_time_ms": 1054.578,
+      "throughput": 13.335,
+      "deadlock_frequency": 7.0,
+      "robot_utilization_pct": 97.95,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "knn",
+      "num_robots": 20,
+      "collision_count": 0.0,
+      "collisions_prevented": 30.5,
+      "ml_warnings_issued": 5.5,
+      "tasks_completed": 12.5,
+      "avg_waiting_time": 1.875,
+      "total_path_length": 1162.5,
+      "execution_time_ms": 1255.122,
+      "throughput": 20.835,
+      "deadlock_frequency": 14.5,
+      "robot_utilization_pct": 96.9,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "random_forest",
+      "num_robots": 5,
+      "collision_count": 0.0,
+      "collisions_prevented": 0.5,
+      "ml_warnings_issued": 0.0,
+      "tasks_completed": 2.5,
+      "avg_waiting_time": 0.1,
+      "total_path_length": 299.5,
+      "execution_time_ms": 733.475,
+      "throughput": 4.17,
+      "deadlock_frequency": 0.0,
+      "robot_utilization_pct": 99.85,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "random_forest",
+      "num_robots": 10,
+      "collision_count": 0.0,
+      "collisions_prevented": 5.5,
+      "ml_warnings_issued": 0.5,
+      "tasks_completed": 4.5,
+      "avg_waiting_time": 0.5,
+      "total_path_length": 595.0,
+      "execution_time_ms": 850.693,
+      "throughput": 7.5,
+      "deadlock_frequency": 1.0,
+      "robot_utilization_pct": 99.2,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "random_forest",
+      "num_robots": 15,
+      "collision_count": 0.0,
+      "collisions_prevented": 16.5,
+      "ml_warnings_issued": 1.5,
+      "tasks_completed": 8.5,
+      "avg_waiting_time": 1.267,
+      "total_path_length": 881.0,
+      "execution_time_ms": 1223.386,
+      "throughput": 14.165,
+      "deadlock_frequency": 8.0,
+      "robot_utilization_pct": 97.9,
+      "makespan_ticks": 60.0
+    },
+    {
+      "mode": "random_forest",
+      "num_robots": 20,
+      "collision_count": 0.0,
+      "collisions_prevented": 30.5,
+      "ml_warnings_issued": 3.0,
+      "tasks_completed": 12.5,
+      "avg_waiting_time": 1.9,
+      "total_path_length": 1162.0,
+      "execution_time_ms": 1488.136,
+      "throughput": 20.835,
+      "deadlock_frequency": 15.5,
+      "robot_utilization_pct": 96.85,
+      "makespan_ticks": 60.0
+    }
+  ],
+  "summary_by_mode": {
+    "baseline_no_ml": {
+      "avg_collisions": 0.0,
+      "avg_tasks_completed": 7.0,
+      "avg_throughput": 11.668,
+      "avg_waiting_time": 0.933,
+      "avg_execution_time_ms": 473.71,
+      "avg_utilization_pct": 98.45,
+      "avg_ml_warnings": 0.0
+    },
+    "logistic_regression": {
+      "avg_collisions": 0.0,
+      "avg_tasks_completed": 5.5,
+      "avg_throughput": 9.166,
+      "avg_waiting_time": 2.575,
+      "avg_execution_time_ms": 890.68,
+      "avg_utilization_pct": 95.7,
+      "avg_ml_warnings": 48.4
+    },
+    "knn": {
+      "avg_collisions": 0.0,
+      "avg_tasks_completed": 6.875,
+      "avg_throughput": 11.46,
+      "avg_waiting_time": 1.052,
+      "avg_execution_time_ms": 841.14,
+      "avg_utilization_pct": 98.26,
+      "avg_ml_warnings": 4.4
+    },
+    "random_forest": {
+      "avg_collisions": 0.0,
+      "avg_tasks_completed": 7.0,
+      "avg_throughput": 11.668,
+      "avg_waiting_time": 0.942,
+      "avg_execution_time_ms": 1073.92,
+      "avg_utilization_pct": 98.45,
+      "avg_ml_warnings": 1.2
+    }
+  },
+  "individual_robot_sample": [
+    {
+      "mode": "baseline_no_ml",
+      "robot_id": "R1",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 0
+    },
+    {
+      "mode": "baseline_no_ml",
+      "robot_id": "R2",
+      "distance": 59.0,
+      "wait_ticks": 1,
+      "tasks_done": 0
+    },
+    {
+      "mode": "baseline_no_ml",
+      "robot_id": "R3",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 0
+    },
+    {
+      "mode": "baseline_no_ml",
+      "robot_id": "R4",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 0
+    },
+    {
+      "mode": "baseline_no_ml",
+      "robot_id": "R5",
+      "distance": 58.0,
+      "wait_ticks": 2,
+      "tasks_done": 0
+    },
+    {
+      "mode": "baseline_no_ml",
+      "robot_id": "R6",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 0
+    },
+    {
+      "mode": "baseline_no_ml",
+      "robot_id": "R7",
+      "distance": 59.0,
+      "wait_ticks": 1,
+      "tasks_done": 1
+    },
+    {
+      "mode": "baseline_no_ml",
+      "robot_id": "R8",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 1
+    },
+    {
+      "mode": "baseline_no_ml",
+      "robot_id": "R9",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 1
+    },
+    {
+      "mode": "baseline_no_ml",
+      "robot_id": "R10",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 1
+    },
+    {
+      "mode": "random_forest",
+      "robot_id": "R1",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 0
+    },
+    {
+      "mode": "random_forest",
+      "robot_id": "R2",
+      "distance": 59.0,
+      "wait_ticks": 1,
+      "tasks_done": 0
+    },
+    {
+      "mode": "random_forest",
+      "robot_id": "R3",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 0
+    },
+    {
+      "mode": "random_forest",
+      "robot_id": "R4",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 0
+    },
+    {
+      "mode": "random_forest",
+      "robot_id": "R5",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 0
+    },
+    {
+      "mode": "random_forest",
+      "robot_id": "R6",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 0
+    },
+    {
+      "mode": "random_forest",
+      "robot_id": "R7",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 1
+    },
+    {
+      "mode": "random_forest",
+      "robot_id": "R8",
+      "distance": 59.0,
+      "wait_ticks": 1,
+      "tasks_done": 1
+    },
+    {
+      "mode": "random_forest",
+      "robot_id": "R9",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 1
+    },
+    {
+      "mode": "random_forest",
+      "robot_id": "R10",
+      "distance": 60.0,
+      "wait_ticks": 0,
+      "tasks_done": 1
+    }
+  ]
+}

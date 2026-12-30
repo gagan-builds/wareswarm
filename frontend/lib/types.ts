@@ -192,6 +192,8 @@ export interface SimConfigData {
   energy_drain_move_wh?: number;
   energy_drain_wait_wh?: number;
   battery_safety_margin_pct?: number;
+  ml_enabled?: boolean;
+  ml_model?: string;
 }
 
 /** Full state snapshot broadcast by the backend simulator on every tick or HTTP request. */
@@ -235,6 +237,19 @@ export interface SimState {
     dispatch_queue_active: boolean;
     wait_for_robots_free: boolean;
   };
+  ml_predictions?: Array<{
+    robot_a_id: number;
+    robot_b_id: number;
+    manhattan_distance: number;
+    conflict_predicted: number;
+    conflict_probability: number;
+    conflict_type_code: number;
+    conflict_type: string;
+    risk_level: string;
+    model_used: string;
+    batch_latency_ms?: number;
+  }>;
+  ml_warnings_count?: number;
   time_series?: Array<{
     tick: number;
     tasks_completed: number;
@@ -261,13 +276,23 @@ export interface PlannerResult {
   path_length: number;               // Number of waypoints along the final path
 }
 
-/** Comparative benchmarking result across A* and Dijkstra. */
+/** Comparative benchmarking result across A*, Dijkstra, and optional extended planners. */
 export interface PlannerCompareResult {
   astar: PlannerResult;              // Benchmark metrics and explored cells for A*
   dijkstra: PlannerResult;           // Benchmark metrics and explored cells for Dijkstra
+  bfs?: PlannerResult;               // Optional BFS benchmark metrics (extended mode)
+  weighted_astar?: PlannerResult;    // Optional Weighted A* benchmark metrics (extended mode)
+  dstar_lite?: PlannerResult;        // Optional D* Lite benchmark metrics (extended mode)
+  space_time_astar?: PlannerResult;  // Optional Space-Time A* benchmark metrics
   start: [number, number];           // Starting coordinates [row, col]
   goal: [number, number];            // Target coordinates [row, col]
   grid?: GridData;                   // Map layout on which the comparison was executed
+}
+
+/** Single planner calculation output from POST /api/planner/calculate. */
+export interface SinglePlanResult extends PlannerResult {
+  start: [number, number];
+  goal: [number, number];
 }
 
 export interface BatchSeedMetrics {

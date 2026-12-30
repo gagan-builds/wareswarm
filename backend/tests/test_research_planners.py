@@ -85,9 +85,41 @@ def test_compare_api_endpoints():
             ),
             db=db,
         ))
-        for key in ("astar", "dijkstra"):
+        for key in ("astar", "dijkstra", "bfs", "weighted_astar", "dstar_lite", "space_time_astar"):
             assert key in d1
             assert d1[key]["success"] is True
+
+        # Optimal unweighted planners return identical shortest path length
+        assert d1["astar"]["path_length"] == d1["dijkstra"]["path_length"] == d1["bfs"]["path_length"]
+
+        # Single-planner inspect endpoint
+        from app.api.routes_compare import SinglePlanRequest, calculate_single_plan
+        calc_d = _run_coro(calculate_single_plan(
+            SinglePlanRequest(
+                start_row=1, start_col=1, goal_row=10, goal_col=15,
+                planner="dijkstra", map_preset="warehouse",
+            ),
+            db=db,
+        ))
+        assert calc_d["success"] is True
+        assert calc_d["path_length"] == d1["dijkstra"]["path_length"]
+        assert len(calc_d["explored_cells"]) >= calc_d["path_length"]
+
+        # Robot CRUD (auto-place add, edit, remove)
+        from app.core.simulator import Simulator, SimConfig
+        crud_sim = Simulator()
+        crud_sim.configure(SimConfig(num_robots=2, map_preset="warehouse", seed=12))
+        crud_sim.reset()
+        added = crud_sim.add_robot()
+        assert added is not None
+        assert len(crud_sim.robots) == 3
+        edited = crud_sim.edit_robot(added.robot_id, name="R003-Custom", priority=4, battery_pct=88.5)
+        assert edited["status"] == "ok"
+        assert edited["robot"]["priority"] == 4
+        assert edited["robot"]["battery_pct"] == 88.5
+        removed = crud_sim.remove_robot(added.robot_id)
+        assert removed["status"] == "removed"
+        assert len(crud_sim.robots) == 2
 
         # 2. Multi-seed batch compare
         d2 = _run_coro(compare_batch_seeds(

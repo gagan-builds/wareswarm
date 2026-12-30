@@ -41,11 +41,11 @@ interface CameraTween {
 }
 
 const ANGLE_META: Array<{ id: ViewAngle; label: string; title: string }> = [
-  { id: 'full', label: '⛶ Full View', title: 'Fit entire warehouse cleanly inside viewport' },
-  { id: 'isometric', label: '📐 Isometric', title: '45° corner perspective fitted to grid' },
-  { id: 'elevated', label: '👁️ Angled', title: 'Elevated front overview' },
-  { id: 'top', label: '⬇️ Top-Down', title: '90° overhead architectural plan view' },
-  { id: 'low', label: '🏙️ Flyover', title: 'Low-angle aisle perspective' },
+  { id: 'full', label: 'Full View', title: 'Fit entire warehouse cleanly inside viewport' },
+  { id: 'isometric', label: 'Isometric', title: '45° corner perspective fitted to grid' },
+  { id: 'elevated', label: 'Angled', title: 'Elevated front overview' },
+  { id: 'top', label: 'Top-Down', title: '90° overhead architectural plan view' },
+  { id: 'low', label: 'Flyover', title: 'Low-angle aisle perspective' },
 ];
 
 /**

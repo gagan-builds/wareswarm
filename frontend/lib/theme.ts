@@ -39,23 +39,23 @@ export const CELL_THEME: Record<'dark' | 'light', CellThemeColors> = {
     labelLight: '#ffffff',
   },
   light: {
-    floor: '#f8fafc',
-    gridLine: '#e2e8f0',
-    shelf: '#94a3b8',
-    shelfBorder: '#64748b',
-    pickup: '#f59e0b',
-    pickupBorder: '#b45309',
-    dropoff: '#10b981',
-    dropoffBorder: '#047857',
-    charging: '#6366f1',
-    chargingBorder: '#4338ca',
-    labelLight: '#ffffff',
+    floor: '#F1F5F9',
+    gridLine: '#E2E8F0',
+    shelf: '#CBD5E1',
+    shelfBorder: '#94A3B8',
+    pickup: '#34D399',
+    pickupBorder: '#10B981',
+    dropoff: '#38BDF8',
+    dropoffBorder: '#0EA5E9',
+    charging: '#6366F1',
+    chargingBorder: '#4F46E5',
+    labelLight: '#FFFFFF',
   },
 };
 
 export function isLightThemeActive(): boolean {
-  if (typeof document === 'undefined') return false;
-  return document.documentElement.classList.contains('light');
+  if (typeof document === 'undefined') return true;
+  return !document.documentElement.classList.contains('dark');
 }
 
 export function getActiveThemeMode(): ThemeMode {
@@ -75,7 +75,7 @@ export function applyThemeMode(mode: ThemeMode): void {
 }
 
 export function useThemeMode(): ThemeMode {
-  const [mode, setMode] = useState<ThemeMode>('dark');
+  const [mode, setMode] = useState<ThemeMode>('light');
 
   useEffect(() => {
     setMode(getActiveThemeMode());

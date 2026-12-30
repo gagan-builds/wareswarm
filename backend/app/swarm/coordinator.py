@@ -43,12 +43,15 @@ from app.core.task import Task, TaskStatus, TaskQueue
 from app.core.metrics import MetricsCollector
 from app.planning.astar import astar, PlanResult
 from app.planning.dijkstra import dijkstra
+from app.planning.bfs import bfs
+from app.planning.weighted_astar import weighted_astar
+from app.planning.advanced_planners import dstar_lite
 from app.planning.space_time_astar import space_time_astar
 from app.planning.replanner import replan
 from app.swarm.reservation_table import ReservationTable
 from app.swarm.priority import compute_priority
 from app.swarm.deadlock import detect_and_resolve_deadlocks
-from app.swarm.task_allocator import allocate_tasks, assign_nearest
+from app.swarm.task_allocator import allocate_tasks, assign_nearest, assign_hungarian
 from app.config import settings
 
 
@@ -527,7 +530,7 @@ class SwarmCoordinator:
         # In swarm mode, consult the space-time reservation table aligned at current tick
         vr = self.reservation.get_vertex_reservations()
         er = self.reservation.get_edge_reservations()
-        if (self.planner in ("astar", "space_time_astar")) and (vr or self.planner == "space_time_astar"):
+        if (self.planner in ("space_time_astar", "cbs")) or (self.planner == "astar" and vr):
             # Block static/failed obstacles across planning horizon
             static_vr = set(vr)
             if stationary_obstacles:
@@ -557,6 +560,17 @@ class SwarmCoordinator:
 
         if self.planner == "dijkstra":
             return dijkstra(self.grid, start, goal, connectivity=self.connectivity)
+        elif self.planner == "bfs":
+            return bfs(self.grid, start, goal, connectivity=self.connectivity)
+        elif self.planner == "weighted_astar":
+            return weighted_astar(
+                self.grid, start, goal,
+                heuristic=self.heuristic,
+                connectivity=self.connectivity,
+                weight=1.5,
+            )
+        elif self.planner == "dstar_lite":
+            return dstar_lite(self.grid, start, goal, connectivity=self.connectivity)
         else:
             return astar(
                 self.grid, start, goal,

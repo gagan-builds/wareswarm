@@ -8,6 +8,7 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { api } from '../../lib/api';
+import { useSimContext } from '../../lib/SimContext';
 import { getActiveCellTheme, useThemeMode } from '../../lib/theme';
 import type {
   PlannerCompareResult,
@@ -21,11 +22,15 @@ import type {
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import clsx from 'clsx';
 
-type PlannerKey = 'astar' | 'dijkstra';
+type PlannerKey = 'astar' | 'dijkstra' | 'space_time_astar' | 'bfs' | 'weighted_astar' | 'dstar_lite';
 
-const PLANNER_META: Record<PlannerKey, { label: string; pathColor: string; exploredColor: string }> = {
-  astar: { label: 'A* (Optimal Heuristic)', pathColor: '#38bdf8', exploredColor: 'rgba(56, 189, 248, 0.22)' },
-  dijkstra: { label: 'Dijkstra (Uniform Baseline)', pathColor: '#fbbf24', exploredColor: 'rgba(251, 191, 36, 0.22)' },
+const PLANNER_META: Record<PlannerKey, { label: string; pathColor: string; exploredColor: string; extended?: boolean }> = {
+  astar: { label: 'A* (Optimal Heuristic)', pathColor: '#4F46E5', exploredColor: 'rgba(79, 70, 229, 0.20)' },
+  dijkstra: { label: 'Dijkstra (Uniform Baseline)', pathColor: '#0EA5E9', exploredColor: 'rgba(14, 165, 233, 0.20)' },
+  space_time_astar: { label: 'Space-Time A*', pathColor: '#8B5CF6', exploredColor: 'rgba(139, 92, 246, 0.20)' },
+  bfs: { label: 'BFS (Unweighted Layer Search)', pathColor: '#10B981', exploredColor: 'rgba(16, 185, 129, 0.20)', extended: true },
+  weighted_astar: { label: 'Weighted A* (w=1.8)', pathColor: '#F59E0B', exploredColor: 'rgba(245, 158, 11, 0.20)', extended: true },
+  dstar_lite: { label: 'D* Lite (Dynamic Replanner)', pathColor: '#EC4899', exploredColor: 'rgba(236, 72, 153, 0.20)', extended: true },
 };
 
 function SinglePlannerCanvas({
@@ -439,18 +444,23 @@ export default function ComparePage() {
     }
   };
 
+  const { extendedAlgorithms } = useSimContext();
+
   const getPlannerResult = (key: PlannerKey): PlannerResult | undefined => {
     if (!planResult) return undefined;
-    return planResult[key];
+    return (planResult as any)[key] as PlannerResult | undefined;
   };
 
-  const inputCls = 'bg-surface-2 text-white text-xs rounded px-2.5 py-1.5 border border-gray-700 w-full focus:outline-none focus:border-accent';
+  const inputCls = 'bg-surface-2 text-slate-900 dark:text-white text-xs rounded px-2.5 py-1.5 border border-slate-300 dark:border-gray-700 w-full focus:outline-none focus:border-[#4F46E5]';
+
+  const visiblePlannerKeys: PlannerKey[] = extendedAlgorithms
+    ? ['astar', 'dijkstra', 'space_time_astar', 'bfs', 'weighted_astar', 'dstar_lite']
+    : ['astar', 'dijkstra', 'space_time_astar'];
 
   const plannerTableRows: Array<{ key: PlannerKey; name: string; res: PlannerResult | undefined }> = planResult
-    ? [
-        { key: 'astar', name: 'A* (Optimal Heuristic)', res: planResult.astar },
-        { key: 'dijkstra', name: 'Dijkstra (Uniform Cost)', res: planResult.dijkstra },
-      ].filter((r) => Boolean(r.res)) as Array<{ key: PlannerKey; name: string; res: PlannerResult | undefined }>
+    ? visiblePlannerKeys
+        .map((k) => ({ key: k, name: PLANNER_META[k].label, res: getPlannerResult(k) }))
+        .filter((r) => Boolean(r.res))
     : [];
 
   const chartData = modesResult
@@ -478,13 +488,13 @@ export default function ComparePage() {
         <option value="random">Random Obstacles</option>
       </optgroup>
       <optgroup label="Active Simulation Map">
-        <option value="current_simulator">⭐ Current Active Map (Simulator)</option>
+        <option value="current_simulator">Current Active Map (Simulator)</option>
       </optgroup>
       {customMaps.length > 0 && (
         <optgroup label="Custom Maps Library">
           {customMaps.map((cm) => (
             <option key={cm.id} value={`custom_${cm.id}`}>
-              🗺️ {cm.name} ({cm.width}×{cm.height})
+              {cm.name} ({cm.width}x{cm.height})
             </option>
           ))}
         </optgroup>
@@ -571,41 +581,43 @@ export default function ComparePage() {
               <button
                 type="button"
                 onClick={() => setClickTarget('start')}
-                className={clsx('px-2.5 py-1 rounded text-xs font-semibold', clickTarget === 'start' ? 'bg-emerald-600 text-white' : 'bg-surface-2 text-gray-400')}
+                className={clsx('px-2.5 py-1 rounded text-xs font-semibold', clickTarget === 'start' ? 'bg-emerald-600 text-white keep-white' : 'bg-surface-2 text-slate-600')}
               >
-                📍 Start ({form.sr}, {form.sc})
+                Start ({form.sr}, {form.sc})
               </button>
               <button
                 type="button"
                 onClick={() => setClickTarget('goal')}
-                className={clsx('px-2.5 py-1 rounded text-xs font-semibold', clickTarget === 'goal' ? 'bg-rose-600 text-white' : 'bg-surface-2 text-gray-400')}
+                className={clsx('px-2.5 py-1 rounded text-xs font-semibold', clickTarget === 'goal' ? 'bg-rose-600 text-white keep-white' : 'bg-surface-2 text-slate-600')}
               >
-                🏁 Goal ({form.gr}, {form.gc})
+                Goal ({form.gr}, {form.gc})
               </button>
               <select
                 value={leftPlanner}
                 onChange={(e) => setLeftPlanner(e.target.value as PlannerKey)}
-                className="bg-surface-2 text-white text-xs rounded px-2 py-1 border border-gray-700"
+                className="bg-surface-2 text-slate-800 text-xs rounded px-2 py-1 border border-slate-300"
               >
-                <option value="astar">Left: A*</option>
-                <option value="dijkstra">Left: Dijkstra</option>
+                {visiblePlannerKeys.map((k) => (
+                  <option key={k} value={k}>Left: {PLANNER_META[k].label.split(' ')[0]}</option>
+                ))}
               </select>
               <select
                 value={rightPlanner}
                 onChange={(e) => setRightPlanner(e.target.value as PlannerKey)}
-                className="bg-surface-2 text-white text-xs rounded px-2 py-1 border border-gray-700"
+                className="bg-surface-2 text-slate-800 text-xs rounded px-2 py-1 border border-slate-300"
               >
-                <option value="dijkstra">Right: Dijkstra</option>
-                <option value="astar">Right: A*</option>
+                {visiblePlannerKeys.map((k) => (
+                  <option key={k} value={k}>Right: {PLANNER_META[k].label.split(' ')[0]}</option>
+                ))}
               </select>
             </div>
 
             <button
               onClick={handleComparePlanners}
               disabled={comparingPlan}
-              className="px-5 py-2 bg-accent text-white text-xs font-semibold rounded-lg hover:bg-blue-500 disabled:opacity-50 transition-colors"
+              className="px-5 py-2 bg-[#4F46E5] text-white keep-white text-xs font-semibold rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition-colors"
             >
-              {comparingPlan ? 'Computing Paths...' : '⚡ Run Planner Benchmark'}
+              {comparingPlan ? 'Computing Paths...' : 'Run Planner Benchmark'}
             </button>
           </div>
         </div>
@@ -1150,18 +1162,25 @@ export default function ComparePage() {
             type="button"
             onClick={handleRunScaling}
             disabled={scalingRunning}
-            className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-lg disabled:opacity-50"
+            className="px-4 py-2 bg-[#4F46E5] hover:bg-indigo-700 text-white keep-white text-xs font-bold rounded-lg disabled:opacity-50"
           >
-            {scalingRunning ? 'Benchmarking 1–30 Robots...' : '▶ Run Scaling Benchmark'}
+            {scalingRunning ? 'Benchmarking 1–30 Robots...' : 'Run Scaling Benchmark'}
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 mb-5 text-xs">
-          <span className="text-gray-400 font-semibold">Planners:</span>
+          <span className="text-slate-500 font-semibold">Planners:</span>
           {[
             ['astar', 'A*'],
             ['dijkstra', 'Dijkstra'],
             ['space_time_astar', 'Space-Time A*'],
+            ...(extendedAlgorithms
+              ? [
+                  ['bfs', 'BFS'],
+                  ['weighted_astar', 'Weighted A*'],
+                  ['dstar_lite', 'D* Lite'],
+                ]
+              : []),
           ].map(([id, label]) => {
             const active = scalePlanners.includes(id);
             return (

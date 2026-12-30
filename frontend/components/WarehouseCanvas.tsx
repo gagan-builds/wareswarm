@@ -135,6 +135,10 @@ export default function WarehouseCanvas({
     }
 
     const t = getActiveCellTheme();
+    const isLight = t.floor.toUpperCase() === '#F1F5F9';
+    const dynamicObsSet = new Set(
+      (currentState.obstacles || []).map(([orow, ocol]) => `${orow},${ocol}`)
+    );
     const cellFill: Record<number, string> = {
       0: t.floor,
       1: t.shelf,
@@ -151,7 +155,7 @@ export default function WarehouseCanvas({
     };
 
     // 1. Clear background
-    ctx.fillStyle = t.floor;
+    ctx.fillStyle = isLight ? '#FFFFFF' : t.floor;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     // 2. Draw warehouse grid cells
@@ -161,41 +165,48 @@ export default function WarehouseCanvas({
         const x = offsetX + c * CELL;
         const y = offsetY + r * CELL;
 
-        ctx.fillStyle = cellFill[ct] ?? t.floor;
+        const isPerimeter =
+          r === 0 || r === grid.height - 1 || c === 0 || c === grid.width - 1;
+        const isDynObs = dynamicObsSet.has(`${r},${c}`);
+
+        let fill = cellFill[ct] ?? t.floor;
+        let stroke = cellEdge[ct] ?? t.gridLine;
+        if (ct === 1 && isDynObs) {
+          fill = '#F59E0B';
+          stroke = '#D97706';
+        } else if (ct === 1 && isPerimeter && isLight) {
+          fill = '#1E293B';
+          stroke = '#0F172A';
+        }
+
+        ctx.fillStyle = fill;
         ctx.fillRect(x, y, CELL, CELL);
 
-        ctx.strokeStyle = cellEdge[ct] ?? t.gridLine;
-        ctx.lineWidth = ct === 0 ? 0.5 : 1.0;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = ct === 0 ? 0.6 : 0.9;
         ctx.strokeRect(x + 0.5, y + 0.5, CELL - 1, CELL - 1);
 
-        // Labels for functional zones
-        // Functional zone markers (Pickup 'P', Dropoff 'D', Charging 'C')
+        // Labels for functional zones (Pickup 'P', Dropoff 'D', Charging 'C')
         if (ct > 1) {
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
 
           if (ct === 2) {
-            // Prominent, highly visible Pickup (P) marker
-            if (CELL >= 6) {
-              ctx.fillStyle = '#ffffff';
-              ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.48))}px sans-serif`;
+            if (CELL >= 10) {
+              ctx.fillStyle = '#FFFFFF';
+              ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.42))}px Inter, sans-serif`;
               ctx.fillText('P', x + CELL / 2, y + CELL / 2);
-            } else {
-              ctx.fillStyle = '#fef08a';
-              ctx.fillRect(x + CELL * 0.2, y + CELL * 0.2, CELL * 0.6, CELL * 0.6);
             }
           } else if (ct === 3) {
-            // Dropoff (D)
-            if (CELL >= 6) {
-              ctx.fillStyle = '#ffffff';
-              ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.48))}px sans-serif`;
+            if (CELL >= 10) {
+              ctx.fillStyle = '#FFFFFF';
+              ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.42))}px Inter, sans-serif`;
               ctx.fillText('D', x + CELL / 2, y + CELL / 2);
             }
           } else if (ct === 4) {
-            // Charging (C)
-            if (CELL >= 6) {
-              ctx.fillStyle = '#ffffff';
-              ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.48))}px sans-serif`;
+            if (CELL >= 10) {
+              ctx.fillStyle = '#FFFFFF';
+              ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.42))}px Inter, sans-serif`;
               ctx.fillText('C', x + CELL / 2, y + CELL / 2);
             }
           }
@@ -257,9 +268,18 @@ export default function WarehouseCanvas({
     if (showTrailRef.current || showDebuggerRef.current) {
       for (const robot of currentState.robots) {
         if (!robot.trail || robot.trail.length < 2) continue;
+        if (isLight) {
+          // Subtle travelled cell highlights matching reference theme
+          ctx.fillStyle = '#E0E7FF';
+          for (const [tr, tc] of robot.trail) {
+            if (grid.cells[tr]?.[tc] === 0) {
+              ctx.fillRect(offsetX + tc * CELL + 2, offsetY + tr * CELL + 2, Math.max(1, CELL - 4), Math.max(1, CELL - 4));
+            }
+          }
+        }
         ctx.beginPath();
-        ctx.strokeStyle = robot.color + '33';
-        ctx.lineWidth = Math.max(1.5, CELL * 0.1);
+        ctx.strokeStyle = isLight ? '#A5B4FC' : robot.color + '44';
+        ctx.lineWidth = Math.max(1.5, CELL * 0.12);
         ctx.moveTo(
           offsetX + robot.trail[0][1] * CELL + CELL / 2,
           offsetY + robot.trail[0][0] * CELL + CELL / 2
@@ -274,18 +294,52 @@ export default function WarehouseCanvas({
       }
     }
 
-    // 3. Draw planned paths (clean translucent dashed route lines — previous tracking style)
+    // 3. Draw previous replanned paths (dashed) and active planned paths
     for (const robot of currentState.robots) {
+      const isSelected = selectedRobotIdRef.current === robot.id;
+
+      // Dashed previous path when dynamically replanned
+      if (robot.previous_path && robot.previous_path.length > 1) {
+        ctx.beginPath();
+        ctx.strokeStyle = isLight ? 'rgba(245, 158, 11, 0.55)' : 'rgba(245, 158, 11, 0.45)';
+        ctx.lineWidth = Math.max(1.2, CELL * 0.1);
+        ctx.setLineDash([4, 4]);
+        ctx.moveTo(
+          offsetX + robot.previous_path[0][1] * CELL + CELL / 2,
+          offsetY + robot.previous_path[0][0] * CELL + CELL / 2
+        );
+        for (let i = 1; i < robot.previous_path.length; i++) {
+          ctx.lineTo(
+            offsetX + robot.previous_path[i][1] * CELL + CELL / 2,
+            offsetY + robot.previous_path[i][0] * CELL + CELL / 2
+          );
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
       if (!robot.path || robot.path.length < 1) continue;
+
+      if (isLight && isSelected) {
+        ctx.fillStyle = 'rgba(165, 180, 252, 0.55)';
+        for (const [pr, pc] of robot.path) {
+          if (grid.cells[pr]?.[pc] === 0) {
+            ctx.fillRect(offsetX + pc * CELL + 2, offsetY + pr * CELL + 2, Math.max(1, CELL - 4), Math.max(1, CELL - 4));
+          }
+        }
+      }
 
       const pos = renderPosRef.current.get(robot.id) || { x: robot.col, y: robot.row, angle: 0 };
 
       ctx.beginPath();
-      ctx.strokeStyle = robot.color + '44';
-      ctx.lineWidth = Math.max(1.5, CELL * 0.14);
-      ctx.setLineDash([CELL * 0.25, CELL * 0.2]);
+      ctx.strokeStyle = isLight
+        ? isSelected
+          ? '#4F46E5'
+          : '#A5B4FC'
+        : robot.color + (isSelected ? 'CC' : '55');
+      ctx.lineWidth = Math.max(isSelected ? 2.5 : 1.5, CELL * (isSelected ? 0.18 : 0.13));
+      ctx.setLineDash(isSelected ? [] : [CELL * 0.24, CELL * 0.18]);
 
-      // Start line at robot's current smooth interpolated center
       ctx.moveTo(
         offsetX + pos.x * CELL + CELL / 2,
         offsetY + pos.y * CELL + CELL / 2,
@@ -310,9 +364,9 @@ export default function WarehouseCanvas({
         ctx.lineTo(gx, gy + d);
         ctx.lineTo(gx - d, gy);
         ctx.closePath();
-        ctx.fillStyle = robot.color + 'bb';
+        ctx.fillStyle = isLight ? '#4F46E5' : robot.color + 'bb';
         ctx.fill();
-        ctx.strokeStyle = '#ffffff88';
+        ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1;
         ctx.stroke();
       }
@@ -360,7 +414,7 @@ export default function WarehouseCanvas({
       // Soft ground ambient shadow
       ctx.beginPath();
       ctx.arc(cx, cy + 1.5, r_radius + 1, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.16)' : 'rgba(0, 0, 0, 0.45)';
       ctx.fill();
 
       // State rings (carrying / waiting / blocked / replanning)
@@ -443,13 +497,18 @@ export default function WarehouseCanvas({
         ctx.setLineDash([]);
       }
 
-      // ID label (rendered upright with luminance-aware contrast)
+      // ID label (rendered upright with zero-padded code like 001 in light mode)
       if (CELL >= 13) {
         ctx.fillStyle = getContrastLabelColor(robot.color);
-        ctx.font = `bold ${Math.max(7, CELL * 0.28)}px sans-serif`;
+        ctx.font = `bold ${Math.max(7, CELL * 0.27)}px Inter, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(robot.failed ? `OFF` : `R${robot.id}`, cx, cy);
+        const codeLabel = robot.failed
+          ? 'OFF'
+          : isLight
+          ? String(robot.id).padStart(3, '0')
+          : `R${robot.id}`;
+        ctx.fillText(codeLabel, cx, cy);
       }
       if ((robot.flagged_blocked || robot.state === 'blocked') && !robot.failed && CELL >= 14) {
         ctx.fillStyle = '#ef4444';

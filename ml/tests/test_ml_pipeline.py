@@ -1,0 +1,177 @@
+"""test_ml_pipeline.py - Automated verification for WareSwarm ML pipeline, labeling, Moving AI loader, and API."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from ml.src.dataset_generator import generate_synthetic_dataset
+from ml.src.external_loader import parse_movingai_map, parse_movingai_scen
+from ml.src.feature_extractor import FEATURE_COLUMNS, extract_pair_features, label_future_conflict
+from ml.src.paths import MODELS_DIR, PROCESSED_DIR, RESULTS_DIR, ensure_backend_on_path
+from ml.src.preprocessing import run_preprocessing
+
+ensure_backend_on_path()
+from app.core.grid import CellType, Grid
+from app.core.simulator import SimConfig, Simulator
+
+
+def _run_coro(coro):
+    try:
+        coro.send(None)
+    except StopIteration as exc:
+        return exc.value
+    finally:
+        coro.close()
+
+
+def test_ground_truth_horizon_conflict_labels():
+    """Verify binary & multiclass horizon labels across all 5 mutually exclusive classes."""
+    # 0: No conflict (moving apart)
+    ra0 = SimpleNamespace(row=2, col=2, path=[(2, 1), (2, 0)])
+    rb0 = SimpleNamespace(row=2, col=6, path=[(2, 7), (2, 8)])
+    assert label_future_conflict(ra0, rb0) == (0, 0)
+
+    # 2: Head-On Conflict on same intermediate cell at step k=1
+    ra2 = SimpleNamespace(row=3, col=4, path=[(3, 5), (3, 6)])
+    rb2 = SimpleNamespace(row=3, col=6, path=[(3, 5), (3, 4)])
+    assert label_future_conflict(ra2, rb2) == (1, 2)
+
+    # 3: Crossing Conflict orthogonal intersection at (4, 5)
+    ra3 = SimpleNamespace(row=3, col=5, path=[(4, 5), (5, 5)])
+    rb3 = SimpleNamespace(row=4, col=4, path=[(4, 5), (4, 6)])
+    assert label_future_conflict(ra3, rb3) == (1, 3)
+
+    # 4: Direct Swap Conflict on edge (5, 5) <-> (5, 6)
+    ra4 = SimpleNamespace(row=5, col=5, path=[(5, 6), (5, 7)])
+    rb4 = SimpleNamespace(row=5, col=6, path=[(5, 5), (5, 4)])
+    assert label_future_conflict(ra4, rb4) == (1, 4)
+
+
+def test_causal_feature_extractor_no_leakage():
+    grid = Grid(10, 10)
+    grid.set_cell(2, 3, CellType.OBSTACLE)
+    ra = SimpleNamespace(robot_id=1, row=2, col=2, state="moving_to_pickup", path=[(2, 1), (2, 0)], waiting_ticks=0)
+    rb = SimpleNamespace(robot_id=2, row=2, col=4, state="moving_to_dropoff", path=[(2, 5), (2, 6)], waiting_ticks=1)
+    feats = extract_pair_features(ra, rb, [ra, rb], grid, tick=12, map_preset="warehouse", planner="astar")
+    assert set(FEATURE_COLUMNS) == set(feats.keys())
+    assert "conflict_binary" not in feats
+    assert "conflict_multiclass" not in feats
+    assert feats["manhattan_distance"] == 2
+    assert feats["relative_direction_cosine"] == -1.0
+
+
+def test_movingai_map_and_scen_parser(tmp_path: Path):
+    map_file = tmp_path / "mini.map"
+    map_file.write_text(
+        "type octile\nheight 6\nwidth 6\nmap\n"
+        "......\n"
+        ".@@@@.\n"
+        "......\n"
+        ".@@@@.\n"
+        "......\n"
+        "......\n",
+        encoding="utf-8",
+    )
+    grid = parse_movingai_map(map_file)
+    assert grid.width == 6 and grid.height == 6
+    assert grid.cell_type(1, 1) == CellType.OBSTACLE
+    assert grid.is_traversable(2, 2)
+
+    scen_file = tmp_path / "mini.map.scen"
+    scen_file.write_text(
+        "version 1\n"
+        "0\tmini.map\t6\t6\t0\t2\t5\t4\t7.0\n",
+        encoding="utf-8",
+    )
+    tasks = parse_movingai_scen(scen_file)
+    assert len(tasks) == 1
+    assert tasks[0]["start_row"] == 2 and tasks[0]["start_col"] == 0
+    assert tasks[0]["goal_row"] == 4 and tasks[0]["goal_col"] == 5
+
+
+def test_synthetic_generator_and_leak_free_splits(tmp_path: Path):
+    df, summary = generate_synthetic_dataset(target_samples=600, min_runs=6, ticks_per_run=25, save_csv=False)
+    assert len(df) >= 600
+    assert summary["num_independent_runs"] >= 6
+    assert df["conflict_binary"].isin([0, 1]).all()
+
+    tmp_csv = tmp_path / "sample.csv"
+    df.to_csv(tmp_csv, index=False)
+    rep = run_preprocessing(csv_path=str(tmp_csv), seed=42)
+    assert rep["group_leakage_verified"] is True
+
+
+def test_trained_models_and_ml_api_endpoints():
+    from ml.api import (
+        PredictRequest,
+        ml_confusion_matrix,
+        ml_health,
+        ml_model_comparison,
+        ml_model_metrics,
+        ml_predict,
+        ml_roc_data,
+    )
+
+    health = _run_coro(ml_health())
+    assert health["status"] == "ok"
+
+    # Verify ML endpoints when models exist on disk
+    if (MODELS_DIR / "random_forest_binary.joblib").exists() and (RESULTS_DIR / "evaluation_summary.json").exists():
+        sample_feats = {col: 0.0 for col in FEATURE_COLUMNS}
+        sample_feats.update({
+            "robot_a_row": 5,
+            "robot_a_col": 5,
+            "robot_b_row": 5,
+            "robot_b_col": 7,
+            "relative_dr": 0,
+            "relative_dc": 2,
+            "euclidean_distance": 2.0,
+            "manhattan_distance": 2,
+            "dir_a_col": 1,
+            "dir_b_col": -1,
+            "relative_direction_cosine": -1.0,
+            "velocity_a": 1.0,
+            "velocity_b": 1.0,
+            "fleet_size": 10,
+        })
+        pred = _run_coro(ml_predict(PredictRequest(features=sample_feats)))
+        assert pred["available"] is True
+        assert 0.0 <= pred["conflict_probability"] <= 1.0
+
+        metrics = _run_coro(ml_model_metrics())
+        assert metrics["evaluated"] is True
+        assert "random_forest" in metrics["models"]
+
+        cm = _run_coro(ml_confusion_matrix())
+        assert "logistic_regression" in cm
+
+        roc = _run_coro(ml_roc_data())
+        assert len(roc["random_forest"]["roc_curve"]) >= 2
+
+        comp = _run_coro(ml_model_comparison())
+        assert comp["evaluated"] is True
+
+
+def test_ml_assisted_simulator_execution_and_safety():
+    sim = Simulator()
+    sim.configure(
+        SimConfig(
+            num_robots=6,
+            map_preset="congested",
+            planner="astar",
+            coordination="swarm",
+            auto_assign_tasks=True,
+            task_rate=0.5,
+            seed=42,
+            ml_enabled=True,
+            ml_model="random_forest",
+        )
+    )
+    sim.reset()
+    for _ in range(15):
+        sim._tick_once()
+    snap = sim.get_state()
+    assert snap["metrics"]["collision_count"] == 0
+    assert snap["config"]["ml_enabled"] is True

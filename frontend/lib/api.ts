@@ -186,13 +186,27 @@ export const api = {
 
   /**
    * HTTP POST /api/sim/robots
-   * Spawns an additional robot at the designated floor coordinate.
+   * Spawns an additional robot at the designated floor coordinate (or auto-places when omitted).
    */
-  addRobot: (row: number, col: number) =>
+  addRobot: (row?: number, col?: number) =>
     request('/api/sim/robots', {
       method: 'POST',
-      body: JSON.stringify({ row, col }),
+      body: JSON.stringify(row !== undefined && col !== undefined ? { row, col } : {}),
     }),
+
+  /** HTTP PUT /api/sim/robots/{robotId} */
+  editRobot: (
+    robotId: number,
+    data: { name?: string; priority?: number; battery_pct?: number }
+  ) =>
+    request(`/api/sim/robots/${robotId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  /** HTTP DELETE /api/sim/robots/{robotId} */
+  removeRobot: (robotId: number) =>
+    request(`/api/sim/robots/${robotId}`, { method: 'DELETE' }),
 
   /**
    * HTTP POST /api/sim/obstacle
@@ -410,10 +424,29 @@ export const api = {
     goal_col: number;
     heuristic?: string;
     connectivity?: number;
+    weighted_astar_weight?: number;
     map_preset?: string;
     cells?: number[][];
   }) =>
     request('/api/planner/compare', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  /** HTTP POST /api/planner/calculate — executes a single explicit path planner */
+  calculatePath: (params: {
+    start_row: number;
+    start_col: number;
+    goal_row: number;
+    goal_col: number;
+    planner: string;
+    heuristic?: string;
+    connectivity?: number;
+    weighted_astar_weight?: number;
+    map_preset?: string;
+    cells?: number[][];
+  }) =>
+    request<any>('/api/planner/calculate', {
       method: 'POST',
       body: JSON.stringify(params),
     }),
@@ -950,6 +983,28 @@ export const api = {
       mode: string;
       evidence: any;
     }>('/api/lab/assistant', { method: 'POST', body: JSON.stringify({ question }) }),
+
+  // ---- Machine Learning Research Lab ----
+
+  getMlComparison: () => request<any>('/api/ml/model-comparison'),
+  getMlLivePredictions: (model_name?: string) => {
+    const q = model_name ? `?model_name=${encodeURIComponent(model_name)}` : '';
+    return request<{
+      available: boolean;
+      tick?: number;
+      ml_enabled?: boolean;
+      model_used?: string;
+      predictions: any[];
+    }>(`/api/ml/live-predictions${q}`);
+  },
+  generateMlDataset: (target_samples = 22000) =>
+    request<any>('/api/ml/dataset/generate', {
+      method: 'POST',
+      body: JSON.stringify({ target_samples }),
+    }),
+  trainMlModels: () => request<any>('/api/ml/train', { method: 'POST' }),
+  getMlGraphUrl: (category: string, filename: string) =>
+    `${getApiUrl()}/api/ml/graphs/${encodeURIComponent(category)}/${encodeURIComponent(filename)}`,
 };
 
 /** Authenticated user profile information returned by auth endpoints. */

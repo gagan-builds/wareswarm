@@ -41,6 +41,7 @@ from app.api import (
     routes_admin,
     routes_operations,
     routes_lab,
+    routes_ml,
     ws,
 )
 
@@ -91,6 +92,7 @@ app.include_router(routes_v1.router)
 app.include_router(routes_admin.router)
 app.include_router(routes_operations.router)
 app.include_router(routes_lab.router)
+app.include_router(routes_ml.router)
 app.include_router(ws.router)
 
 

@@ -69,6 +69,8 @@ class SimConfig:
         energy_drain_move_wh: float = 0.45,
         energy_drain_wait_wh: float = 0.05,
         battery_safety_margin_pct: float = 10.0,
+        ml_enabled: bool = False,
+        ml_model: str = "random_forest",
     ) -> None:
         self.num_robots = max(1, min(num_robots, settings.max_robots))
         self.planner = planner
@@ -93,6 +95,8 @@ class SimConfig:
         self.energy_drain_move_wh = max(0.05, min(5.0, float(energy_drain_move_wh)))
         self.energy_drain_wait_wh = max(0.0, min(1.0, float(energy_drain_wait_wh)))
         self.battery_safety_margin_pct = max(0.0, min(40.0, float(battery_safety_margin_pct)))
+        self.ml_enabled = bool(ml_enabled)
+        self.ml_model = str(ml_model or "random_forest")
 
 
 # ---------------------------------------------------------------------------
@@ -133,6 +137,8 @@ class Simulator:
         self.energy_heat: list[list[float]] = []
         self.charging_heat: list[list[float]] = []
         self.time_series: list[dict] = []
+        self.ml_predictions: list[dict] = []
+        self.ml_warnings_count: int = 0
         # Failure / Stress simulation tracking
         self.disabled_chargers: set[tuple[int, int]] = set()
         self.disabled_dropoffs: set[tuple[int, int]] = set()
@@ -388,6 +394,49 @@ class Simulator:
 
         tick_events: list[dict] = []
 
+        # Optional ML early conflict warning hook (retains deterministic safety underneath)
+        ml_events: list[dict] = []
+        if getattr(cfg, "ml_enabled", False) and len(self.robots) >= 2:
+            try:
+                import sys as _sys
+                from pathlib import Path as _Path
+                _root = _Path(__file__).resolve().parents[3]
+                if str(_root) not in _sys.path:
+                    _sys.path.insert(0, str(_root))
+                from ml.src.ml_service import predict_fleet_conflicts
+                preds = predict_fleet_conflicts(
+                    robots=self.robots,
+                    grid=self.grid,
+                    tick=self.tick,
+                    map_preset=cfg.map_preset,
+                    planner=cfg.planner,
+                    model_name=getattr(cfg, "ml_model", "random_forest"),
+                )
+                self.ml_predictions = preds
+                for pr in preds:
+                    if pr["conflict_probability"] >= 0.72:
+                        self.ml_warnings_count += 1
+                        loser_id = max(pr["robot_a_id"], pr["robot_b_id"])
+                        loser = next((x for x in self.robots if x.robot_id == loser_id), None)
+                        if loser and cfg.coordination == "swarm":
+                            loser.needs_replan = True
+                        ml_events.append({
+                            "type": "ml_conflict_warning",
+                            "tick": self.tick,
+                            "robot_id": loser_id,
+                            "details": (
+                                f"ML ({pr['model_used']}) warned {pr['conflict_type']} "
+                                f"between R{pr['robot_a_id']} & R{pr['robot_b_id']} "
+                                f"(p={pr['conflict_probability']:.2f})"
+                            ),
+                        })
+                        if len(ml_events) >= 2:
+                            break
+            except Exception:
+                self.ml_predictions = []
+        else:
+            self.ml_predictions = []
+
         if self.tick <= self.comms_blackout_until:
             # Communication interruption: freeze new allocations/replans briefly
             tick_events.append({"type": "comms_interrupted", "tick": self.tick})
@@ -418,6 +467,8 @@ class Simulator:
                 })
 
         # Accumulate heatmaps & notify completion hooks
+        if ml_events:
+            tick_events = [*ml_events, *tick_events]
         self._update_telemetry(tick_events)
 
         self.events_log.extend(tick_events)
@@ -882,14 +933,23 @@ class Simulator:
             self.dispatch_queue_active = False
         return removed
 
-    def add_robot(self, row: int, col: int) -> Robot | None:
-        """Add a new robot at position (row, col)."""
-        if not self.grid.is_traversable(row, col):
-            return None
-        # Check not occupied
-        for r in self.robots:
-            if r.row == row and r.col == col:
+    def add_robot(self, row: int | None = None, col: int | None = None) -> Robot | None:
+        """Add a new robot at position (row, col), or auto-place on a free cell when omitted."""
+        occupied = {(r.row, r.col) for r in self.robots}
+        if row is None or col is None:
+            candidates = (
+                self.grid.find_cells(CellType.CHARGING)
+                + self.grid.find_cells(CellType.FREE)
+            )
+            spot = next(
+                ((r, c) for (r, c) in candidates if (r, c) not in occupied and self.grid.is_traversable(r, c)),
+                None,
+            )
+            if not spot:
                 return None
+            row, col = spot
+        if not self.grid.is_traversable(row, col) or (row, col) in occupied:
+            return None
         rid = max((r.robot_id for r in self.robots), default=0) + 1
         robot = Robot(
             robot_id=rid, row=row, col=col,
@@ -900,9 +960,66 @@ class Simulator:
         if self.grid.cell_type(row, col) == CellType.FREE:
             self.grid.set_cell(row, col, CellType.CHARGING)
         if self.coordinator:
-            # Update coordinator's robot list reference
             self.coordinator.robots = self.robots
+        self.events_log.append({
+            "type": "robot_created",
+            "tick": self.tick,
+            "robot_id": robot.robot_id,
+            "details": f"{robot.name} created at ({row}, {col})",
+        })
         return robot
+
+    def edit_robot(
+        self,
+        robot_id: int,
+        name: str | None = None,
+        priority: int | None = None,
+        battery_pct: float | None = None,
+    ) -> dict:
+        """Update editable robot metadata (name, priority, battery percentage)."""
+        target = next((r for r in self.robots if r.robot_id == robot_id), None)
+        if not target:
+            return {"status": "error", "message": f"Robot R{robot_id} not found"}
+        if name is not None and name.strip():
+            target.name = name.strip()[:32]
+        if priority is not None:
+            target.priority = max(1, min(4, int(priority)))
+        if battery_pct is not None:
+            target.battery_pct = round(max(0.0, min(100.0, float(battery_pct))), 2)
+            target.battery_depleted = target.battery_pct <= 0.0
+        self.events_log.append({
+            "type": "robot_updated",
+            "tick": self.tick,
+            "robot_id": target.robot_id,
+            "details": f"{target.name} updated (prio={target.priority}, bat={target.battery_pct:.0f}%)",
+        })
+        return {"status": "ok", "robot": target.to_dict()}
+
+    def remove_robot(self, robot_id: int) -> dict:
+        """Remove a robot from the active fleet and return any unfinished task to pending."""
+        target = next((r for r in self.robots if r.robot_id == robot_id), None)
+        if not target:
+            return {"status": "error", "message": f"Robot R{robot_id} not found"}
+        if target.task_id:
+            task = self.task_queue.get_by_id(target.task_id)
+            if task and task.status in (TaskStatus.ASSIGNED, TaskStatus.IN_FLIGHT):
+                if target.carrying_task:
+                    task.pickup_row = target.row
+                    task.pickup_col = target.col
+                task.assigned_robot_id = None
+                task.status = TaskStatus.PENDING
+                task.held = False
+        self.robots = [r for r in self.robots if r.robot_id != robot_id]
+        if self.coordinator:
+            self.coordinator.robots = self.robots
+            self.coordinator.reservation.release_robot(robot_id)
+        self.events_log.append({
+            "type": "robot_removed",
+            "tick": self.tick,
+            "robot_id": robot_id,
+            "details": f"{target.name} removed from fleet",
+        })
+        return {"status": "removed", "robot_id": robot_id}
 
     def disable_robot(self, robot_id: int, disabled: bool = True) -> dict:
         """Disable/fail or re-enable a robot; disabled robots act as static obstacles and hand off tasks."""
@@ -1212,7 +1329,11 @@ class Simulator:
                 "energy_drain_move_wh": getattr(self.config, "energy_drain_move_wh", 0.45),
                 "energy_drain_wait_wh": getattr(self.config, "energy_drain_wait_wh", 0.05),
                 "battery_safety_margin_pct": getattr(self.config, "battery_safety_margin_pct", 10.0),
+                "ml_enabled": getattr(self.config, "ml_enabled", False),
+                "ml_model": getattr(self.config, "ml_model", "random_forest"),
             },
+            "ml_predictions": self.ml_predictions[:12],
+            "ml_warnings_count": self.ml_warnings_count,
             "robots": [r.to_dict() for r in self.robots],
             "tasks": [t.to_dict() for t in self.task_queue.get_all()[-100:]],
             "obstacles": [

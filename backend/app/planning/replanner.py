@@ -74,7 +74,7 @@ def replan(
             if working_grid.in_bounds(r, c) and (r, c) != start and (r, c) != goal:
                 working_grid.set_cell(r, c, CellType.OBSTACLE)
 
-    if planner == "space_time_astar":
+    if planner in ("space_time_astar", "cbs"):
         return space_time_astar(
             working_grid, start, goal,
             vertex_reservations=vertex_reservations,
@@ -85,5 +85,14 @@ def replan(
     elif planner == "dijkstra":
         from app.planning.dijkstra import dijkstra
         return dijkstra(working_grid, start, goal, connectivity=connectivity)
+    elif planner == "bfs":
+        from app.planning.bfs import bfs
+        return bfs(working_grid, start, goal, connectivity=connectivity)
+    elif planner == "weighted_astar":
+        from app.planning.weighted_astar import weighted_astar
+        return weighted_astar(working_grid, start, goal, heuristic=heuristic, connectivity=connectivity, weight=1.5)
+    elif planner == "dstar_lite":
+        from app.planning.advanced_planners import dstar_lite
+        return dstar_lite(working_grid, start, goal, connectivity=connectivity)
     else:
         return astar(working_grid, start, goal, heuristic=heuristic, connectivity=connectivity)

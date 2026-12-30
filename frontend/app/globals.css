@@ -69,9 +69,9 @@ html:not(.dark) .border-gray-800,
 html:not(.dark) .border-slate-700,
 html:not(.dark) .border-slate-800 { border-color: var(--border-subtle); }
 
-html:not(.dark) .bg-gray-800:not(.keep-dark),
-html:not(.dark) .bg-gray-900:not(.keep-dark),
-html:not(.dark) .bg-slate-900:not(.keep-dark) { background-color: var(--surface-2); }
+html:not(.dark) .bg-gray-800:not(.keep-dark):not(button),
+html:not(.dark) .bg-gray-900:not(.keep-dark):not(button),
+html:not(.dark) .bg-slate-900:not(.keep-dark):not(button) { background-color: var(--surface-2); }
 
 html:not(.dark) [class*="bg-[#0a0e1a]"] { background-color: var(--background); }
 html:not(.dark) [class*="bg-blue-950"] { background-color: rgba(37, 99, 235, 0.08); }

@@ -2,7 +2,7 @@
   "source_url": "https://movingai.com/benchmarks/mapf/index.html",
   "attribution": "Moving AI Lab Multi-Agent Pathfinding (MAPF) Benchmark Suite \u2014 Nathan R. Sturtevant & Roni Stern et al. (https://movingai.com/benchmarks/mapf/index.html). Original benchmark `.map` and `-even.scen` / `-random.scen` files preserved unmodified.",
   "target_dir": "C:\\Users\\user\\Downloads\\Ware AI\\wareswarm\\ml\\datasets\\external\\movingai",
-  "downloaded_at": "2026-12-30T13:33:46.831241+00:00",
+  "downloaded_at": "2026-12-30T14:01:22.034975+00:00",
   "index_fetch_error": null,
   "environments": {
     "warehouse-10-20-10-2-1": {
@@ -61,13 +61,9 @@
         "warehouse-10-20-10-2-1-random-8.scen",
         "warehouse-10-20-10-2-1-random-9.scen"
       ],
-      "urls_tried": [
-        "https://movingai.com/benchmarks/mapf/warehouse-10-20-10-2-1.map.zip",
-        "https://movingai.com/benchmarks/mapf/warehouse-10-20-10-2-1.map-scen-even.zip",
-        "https://movingai.com/benchmarks/mapf/warehouse-10-20-10-2-1.map-scen-random.zip"
-      ],
+      "urls_tried": [],
       "errors": [],
-      "extracted_count": 51
+      "cached": true
     },
     "warehouse-10-20-10-2-2": {
       "map_file": "warehouse-10-20-10-2-2.map",
@@ -125,13 +121,9 @@
         "warehouse-10-20-10-2-2-random-8.scen",
         "warehouse-10-20-10-2-2-random-9.scen"
       ],
-      "urls_tried": [
-        "https://movingai.com/benchmarks/mapf/warehouse-10-20-10-2-2.map.zip",
-        "https://movingai.com/benchmarks/mapf/warehouse-10-20-10-2-2.map-scen-even.zip",
-        "https://movingai.com/benchmarks/mapf/warehouse-10-20-10-2-2.map-scen-random.zip"
-      ],
+      "urls_tried": [],
       "errors": [],
-      "extracted_count": 51
+      "cached": true
     },
     "warehouse-20-40-10-2-1": {
       "map_file": "warehouse-20-40-10-2-1.map",
@@ -189,13 +181,9 @@
         "warehouse-20-40-10-2-1-random-8.scen",
         "warehouse-20-40-10-2-1-random-9.scen"
       ],
-      "urls_tried": [
-        "https://movingai.com/benchmarks/mapf/warehouse-20-40-10-2-1.map.zip",
-        "https://movingai.com/benchmarks/mapf/warehouse-20-40-10-2-1.map-scen-even.zip",
-        "https://movingai.com/benchmarks/mapf/warehouse-20-40-10-2-1.map-scen-random.zip"
-      ],
+      "urls_tried": [],
       "errors": [],
-      "extracted_count": 51
+      "cached": true
     },
     "warehouse-20-40-10-2-2": {
       "map_file": "warehouse-20-40-10-2-2.map",
@@ -253,13 +241,9 @@
         "warehouse-20-40-10-2-2-random-8.scen",
         "warehouse-20-40-10-2-2-random-9.scen"
       ],
-      "urls_tried": [
-        "https://movingai.com/benchmarks/mapf/warehouse-20-40-10-2-2.map.zip",
-        "https://movingai.com/benchmarks/mapf/warehouse-20-40-10-2-2.map-scen-even.zip",
-        "https://movingai.com/benchmarks/mapf/warehouse-20-40-10-2-2.map-scen-random.zip"
-      ],
+      "urls_tried": [],
       "errors": [],
-      "extracted_count": 51
+      "cached": true
     }
   },
   "all_available": true

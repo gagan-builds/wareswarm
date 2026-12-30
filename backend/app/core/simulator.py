@@ -112,7 +112,14 @@ class Simulator:
     """
 
     def __init__(self) -> None:
-        self.config = SimConfig()
+        self.config = SimConfig(
+            num_robots=4,
+            planner="astar",
+            coordination="swarm",
+            auto_assign_tasks=True,
+            task_rate=0.45,
+            map_preset="warehouse",
+        )
         self.grid: Grid = Grid(20, 30)
         self._custom_grid: Grid | None = None
         self.custom_map_name: str | None = None
@@ -692,8 +699,12 @@ class Simulator:
         return self.task_queue.create_task(pr, pc, dr, dc, self.tick)
 
     def add_task(self, pickup_row: int, pickup_col: int, dropoff_row: int, dropoff_col: int) -> Task:
-        """Manually create a task (called from REST API)."""
-        return self.task_queue.create_task(pickup_row, pickup_col, dropoff_row, dropoff_col, self.tick)
+        """Manually create a task (called from REST API) and dispatch to an idle robot if available."""
+        task = self.task_queue.create_task(pickup_row, pickup_col, dropoff_row, dropoff_col, self.tick)
+        if self.coordinator and self.config.coordination == "swarm":
+            self.coordinator._allocate_tasks(self.tick)
+            self.coordinator._plan_paths(self.tick)
+        return task
 
     def assign_robot_manual(
         self,

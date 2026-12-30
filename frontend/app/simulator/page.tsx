@@ -164,7 +164,14 @@ export default function SimulatorPage() {
   const [selectedScenarioId, setSelectedScenarioId] = useState('small_warehouse_demo');
   const [notice, setNotice] = useState<string | null>(null);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
-  const [taskForm, setTaskForm] = useState({ robot_id: '', pickup: '', dropoff: '', priority: 2 });
+  const [taskForm, setTaskForm] = useState({
+    robot_id: '',
+    pickup_row: '1',
+    pickup_col: '1',
+    dest_row: '18',
+    dest_col: '1',
+    priority: 2,
+  });
 
   // Bulk Order Queue inside Advanced Drawer
   const [bulkCount, setBulkCount] = useState(5);
@@ -406,27 +413,33 @@ export default function SimulatorPage() {
   const handleQuickAssignModal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeState) return;
-    const robotsList = activeState.robots;
-    const rid = Number(taskForm.robot_id) || robotsList[0]?.id;
-    const pickups: [number, number][] = [];
-    const dropoffs: [number, number][] = [];
-    for (let r = 0; r < activeState.grid.height; r++) {
-      for (let c = 0; c < activeState.grid.width; c++) {
-        if (activeState.grid.cells[r][c] === 2) pickups.push([r, c]);
-        if (activeState.grid.cells[r][c] === 3) dropoffs.push([r, c]);
-      }
+    const pr = Number(taskForm.pickup_row);
+    const pc = Number(taskForm.pickup_col);
+    const dr = Number(taskForm.dest_row);
+    const dc = Number(taskForm.dest_col);
+
+    if (
+      !Number.isInteger(pr) ||
+      !Number.isInteger(pc) ||
+      !Number.isInteger(dr) ||
+      !Number.isInteger(dc) ||
+      pr < 0 ||
+      pr >= activeState.grid.height ||
+      pc < 0 ||
+      pc >= activeState.grid.width ||
+      dr < 0 ||
+      dr >= activeState.grid.height ||
+      dc < 0 ||
+      dc >= activeState.grid.width
+    ) {
+      showToast('Pickup or Destination coordinates are out of grid bounds');
+      return;
     }
-    const [pr, pc] = taskForm.pickup
-      ? taskForm.pickup.split(',').map(Number)
-      : pickups[0] || [1, 1];
-    const [dr, dc] = taskForm.dropoff
-      ? taskForm.dropoff.split(',').map(Number)
-      : dropoffs[0] || [activeState.grid.height - 2, activeState.grid.width - 2];
 
     try {
-      if (rid) {
+      if (taskForm.robot_id) {
         await api.assignRobotRoute({
-          robot_id: rid,
+          robot_id: Number(taskForm.robot_id),
           pickup_row: pr,
           pickup_col: pc,
           dest_row: dr,
@@ -438,7 +451,7 @@ export default function SimulatorPage() {
       }
       setAssignModalOpen(false);
       await refresh();
-      showToast('Task dispatched');
+      showToast(`Assigned task: (${pr},${pc}) -> (${dr},${dc})`);
     } catch (err: any) {
       showToast(err?.message || 'Task assignment failed');
     }
@@ -553,10 +566,14 @@ export default function SimulatorPage() {
       <div className="ws-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {/* Start / Pause */}
-          {activeState?.running ? (
+          {activeState?.running && !activeState?.paused ? (
             <button
               type="button"
-              onClick={() => api.pause().then(refresh)}
+              onClick={() =>
+                api.pause()
+                  .then(refresh)
+                  .catch((e: any) => showToast(e?.message || 'Unable to pause simulation (check backend connection)'))
+              }
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white keep-white text-xs font-semibold shadow-sm transition-colors"
             >
               <Pause className="w-3.5 h-3.5" />
@@ -567,7 +584,9 @@ export default function SimulatorPage() {
               type="button"
               onClick={() => {
                 setReplayIndex(null);
-                (activeState?.paused ? api.resume() : api.start()).then(refresh);
+                (activeState?.paused ? api.resume() : api.start())
+                  .then(refresh)
+                  .catch((e: any) => showToast(e?.message || 'Unable to start simulation (backend server offline or unreachable)'));
               }}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white keep-white text-xs font-semibold shadow-sm transition-colors"
             >
@@ -581,7 +600,9 @@ export default function SimulatorPage() {
             type="button"
             onClick={() => {
               setReplayIndex(null);
-              api.step().then(refresh);
+              api.step()
+                .then(refresh)
+                .catch((e: any) => showToast(e?.message || 'Unable to step simulation (backend unreachable)'));
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
           >
@@ -594,7 +615,9 @@ export default function SimulatorPage() {
             onClick={() => {
               setReplayIndex(null);
               setReplayFrames([]);
-              api.reset().then(refresh);
+              api.reset()
+                .then(refresh)
+                .catch((e: any) => showToast(e?.message || 'Unable to reset simulation (backend unreachable)'));
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
           >
@@ -667,10 +690,53 @@ export default function SimulatorPage() {
             )}
           </select>
 
+          {/* Auto vs Manual Task Input Toggle */}
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+            <span className="text-[11px] font-medium text-slate-500 px-1.5">Tasks</span>
+            <button
+              type="button"
+              onClick={() => handleConfigure({ auto_assign_tasks: true, task_rate: 0.45 })}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                (activeState?.config?.auto_assign_tasks ?? true)
+                  ? 'bg-[#4F46E5] text-white keep-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              title="Automatically generate and assign warehouse orders"
+            >
+              Auto
+            </button>
+            <button
+              type="button"
+              onClick={() => handleConfigure({ auto_assign_tasks: false, task_rate: 0.0 })}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                !(activeState?.config?.auto_assign_tasks ?? true)
+                  ? 'bg-[#4F46E5] text-white keep-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              title="Manual user input only — robots wait for your Pickup and Destination"
+            >
+              Manual
+            </button>
+          </div>
+
           {/* Dark Assign Task Button */}
           <button
             type="button"
-            onClick={() => setAssignModalOpen(true)}
+            onClick={() => {
+              const p0 = stationOptions.pickups[0] || [1, 1];
+              const d0 = stationOptions.dropoffs[0] || [
+                (activeState?.grid.height ?? 20) - 2,
+                1,
+              ];
+              setTaskForm((prev) => ({
+                ...prev,
+                pickup_row: String(p0[0]),
+                pickup_col: String(p0[1]),
+                dest_row: String(d0[0]),
+                dest_col: String(d0[1]),
+              }));
+              setAssignModalOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white keep-white text-xs font-semibold transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -842,6 +908,27 @@ export default function SimulatorPage() {
                 </button>
               </div>
             </div>
+
+            {/* Interactive 2-Click Pick Guide */}
+            {clickMode === 'assign_robot' && (
+              <div className="mb-3 px-3.5 py-2 rounded-xl bg-[#EEF2FF] border border-indigo-200 flex items-center justify-between text-xs text-[#4F46E5] font-medium">
+                <span>
+                  {manualDraft.step === 'pickup'
+                    ? 'Step 1: Click any traversable Pickup cell on the grid.'
+                    : `Step 2: Pickup set at (${manualDraft.pickup?.[0]}, ${manualDraft.pickup?.[1]}). Now click the Destination cell on the grid.`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClickMode('none');
+                    setManualDraft({ pickup: null, dest: null, step: 'pickup' });
+                  }}
+                  className="text-slate-600 hover:text-slate-900 underline"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
 
             {/* Canvas Container */}
             <div className="relative w-full h-[500px] sm:h-[540px] rounded-xl overflow-hidden bg-slate-50">
@@ -1246,34 +1333,93 @@ export default function SimulatorPage() {
                 </select>
               </label>
               <div className="grid grid-cols-2 gap-3">
-                <label className="block text-slate-600">
-                  Pickup Station
-                  <select
-                    value={taskForm.pickup}
-                    onChange={(e) => setTaskForm({ ...taskForm, pickup: e.target.value })}
-                    className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono"
-                  >
-                    {stationOptions.pickups.map(([r, c]) => (
-                      <option key={`p-${r}-${c}`} value={`${r},${c}`}>
-                        ({r}, {c})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-slate-600">
-                  Delivery Station
-                  <select
-                    value={taskForm.dropoff}
-                    onChange={(e) => setTaskForm({ ...taskForm, dropoff: e.target.value })}
-                    className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono"
-                  >
-                    {stationOptions.dropoffs.map(([r, c]) => (
-                      <option key={`d-${r}-${c}`} value={`${r},${c}`}>
-                        ({r}, {c})
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="space-y-1.5">
+                  <label className="block text-slate-600 font-medium">
+                    Pickup Station Preset
+                    <select
+                      value={`${taskForm.pickup_row},${taskForm.pickup_col}`}
+                      onChange={(e) => {
+                        const [r, c] = e.target.value.split(',');
+                        setTaskForm({ ...taskForm, pickup_row: r, pickup_col: c });
+                      }}
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-mono"
+                    >
+                      {stationOptions.pickups.map(([r, c]) => (
+                        <option key={`p-${r}-${c}`} value={`${r},${c}`}>
+                          Storage ({r}, {c})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label className="text-[11px] text-slate-500">
+                      Pickup Row
+                      <input
+                        type="number"
+                        min={0}
+                        max={(activeState?.grid.height ?? 20) - 1}
+                        value={taskForm.pickup_row}
+                        onChange={(e) => setTaskForm({ ...taskForm, pickup_row: e.target.value })}
+                        className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
+                      />
+                    </label>
+                    <label className="text-[11px] text-slate-500">
+                      Pickup Col
+                      <input
+                        type="number"
+                        min={0}
+                        max={(activeState?.grid.width ?? 30) - 1}
+                        value={taskForm.pickup_col}
+                        onChange={(e) => setTaskForm({ ...taskForm, pickup_col: e.target.value })}
+                        className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-slate-600 font-medium">
+                    Destination Preset
+                    <select
+                      value={`${taskForm.dest_row},${taskForm.dest_col}`}
+                      onChange={(e) => {
+                        const [r, c] = e.target.value.split(',');
+                        setTaskForm({ ...taskForm, dest_row: r, dest_col: c });
+                      }}
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-mono"
+                    >
+                      {stationOptions.dropoffs.map(([r, c]) => (
+                        <option key={`d-${r}-${c}`} value={`${r},${c}`}>
+                          Dropoff ({r}, {c})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label className="text-[11px] text-slate-500">
+                      Dest Row
+                      <input
+                        type="number"
+                        min={0}
+                        max={(activeState?.grid.height ?? 20) - 1}
+                        value={taskForm.dest_row}
+                        onChange={(e) => setTaskForm({ ...taskForm, dest_row: e.target.value })}
+                        className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
+                      />
+                    </label>
+                    <label className="text-[11px] text-slate-500">
+                      Dest Col
+                      <input
+                        type="number"
+                        min={0}
+                        max={(activeState?.grid.width ?? 30) - 1}
+                        value={taskForm.dest_col}
+                        onChange={(e) => setTaskForm({ ...taskForm, dest_col: e.target.value })}
+                        className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
               <label className="block text-slate-600">
                 Priority

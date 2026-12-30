@@ -90,6 +90,7 @@ class SimConfigRequest(BaseModel):
         "priority",
         "battery_aware",
         "congestion_aware",
+        "workload_balanced",
         "cost_optimized",
     ] = "nearest"
 
@@ -103,9 +104,9 @@ class SimConfigRequest(BaseModel):
 
     map_preset: str = "warehouse"
 
-    grid_width: int = Field(default=30, ge=5, le=60)
+    grid_width: int = Field(default=30, ge=5, le=400)
 
-    grid_height: int = Field(default=20, ge=5, le=40)
+    grid_height: int = Field(default=20, ge=5, le=200)
 
     battery_enabled: Optional[bool] = True
 
@@ -378,23 +379,57 @@ async def update_config(
     org: Organization = Depends(get_current_org),
     db: Session = Depends(get_db),
 ):
-    validate_sim_config(cfg.model_dump(), org, db)
+    """Merge partial or full simulation configuration without wiping untouched settings."""
+    cur = simulator.config
+    patch = cfg.model_dump(exclude_unset=True)
+    preserve_grid = bool(patch.pop("preserve_grid", False))
+    cells = patch.pop("cells", None)
 
-    """Update simulation configuration (reset is required to apply)."""
+    merged = {
+        "num_robots": patch.get("num_robots", cur.num_robots),
+        "planner": patch.get("planner", cur.planner),
+        "heuristic": patch.get("heuristic", cur.heuristic),
+        "connectivity": patch.get("connectivity", cur.connectivity),
+        "coordination": patch.get("coordination", cur.coordination),
+        "allocation": patch.get("allocation", cur.allocation),
+        "task_rate": patch.get("task_rate", cur.task_rate),
+        "auto_assign_tasks": patch.get("auto_assign_tasks", getattr(cur, "auto_assign_tasks", False)),
+        "seed": patch.get("seed", cur.seed),
+        "speed": patch.get("speed", cur.speed),
+        "map_preset": patch.get("map_preset", cur.map_preset),
+        "grid_width": patch.get("grid_width", cur.grid_width),
+        "grid_height": patch.get("grid_height", cur.grid_height),
+        "battery_enabled": patch.get("battery_enabled", getattr(cur, "battery_enabled", True)),
+        "battery_capacity_wh": patch.get("battery_capacity_wh", getattr(cur, "battery_capacity_wh", 100.0)),
+        "low_battery_threshold": patch.get("low_battery_threshold", getattr(cur, "low_battery_threshold", 20.0)),
+        "charging_speed_pct": patch.get("charging_speed_pct", getattr(cur, "charging_speed_pct", 8.0)),
+        "energy_drain_move_wh": patch.get("energy_drain_move_wh", getattr(cur, "energy_drain_move_wh", 0.45)),
+        "energy_drain_wait_wh": patch.get("energy_drain_wait_wh", getattr(cur, "energy_drain_wait_wh", 0.05)),
+        "battery_safety_margin_pct": patch.get("battery_safety_margin_pct", getattr(cur, "battery_safety_margin_pct", 10.0)),
+        "ml_enabled": patch.get("ml_enabled", getattr(cur, "ml_enabled", False)),
+        "ml_model": patch.get("ml_model", getattr(cur, "ml_model", "random_forest")),
+    }
+    if "auto_assign_tasks" in patch and patch["auto_assign_tasks"] and "task_rate" not in patch and merged["task_rate"] == 0.0:
+        merged["task_rate"] = 0.45
 
-    dump = cfg.model_dump()
-
-    preserve_grid = dump.pop("preserve_grid", False)
-
-    cells = dump.pop("cells", None)
-
-    new_cfg = SimConfig(**dump)
-
-    preset_changed = (new_cfg.map_preset != simulator.config.map_preset)
+    validate_sim_config(merged, org, db)
+    new_cfg = SimConfig(**merged)
+    preset_changed = (new_cfg.map_preset != cur.map_preset)
+    needs_world_reset = any(
+        k in patch for k in ("num_robots", "map_preset", "grid_width", "grid_height", "seed")
+    ) or preserve_grid or (cells is not None)
 
     simulator.configure(new_cfg)
-
-
+    if simulator.coordinator:
+        simulator.coordinator.planner = new_cfg.planner
+        simulator.coordinator.heuristic = new_cfg.heuristic
+        simulator.coordinator.connectivity = new_cfg.connectivity
+        simulator.coordinator.allocation = new_cfg.allocation
+        simulator.coordinator.auto_assign_tasks = new_cfg.auto_assign_tasks
+        simulator.coordinator.battery_enabled = new_cfg.battery_enabled
+        simulator.coordinator.low_battery_threshold = new_cfg.low_battery_threshold
+        simulator.coordinator.charging_speed_pct = new_cfg.charging_speed_pct
+        simulator.coordinator.battery_safety_margin_pct = new_cfg.battery_safety_margin_pct
 
     if cells is not None:
         from app.core.grid import Grid
@@ -405,20 +440,11 @@ async def update_config(
         simulator.config.grid_height = len(cells)
         simulator.config.grid_width = len(cells[0])
         simulator.reset(preserve_grid=True)
-
-    elif preserve_grid and not preset_changed:
-
-        simulator.reset(preserve_grid=True)
-
-    else:
-
-        simulator.reset(preserve_grid=False)
-
-
+    elif needs_world_reset:
+        simulator.reset(preserve_grid=preserve_grid and not preset_changed)
 
     await _notify()
-
-    return {"status": "configured", "config": cfg.model_dump()}
+    return {"status": "configured", "config": merged}
 
 
 

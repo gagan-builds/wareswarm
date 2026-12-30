@@ -15,14 +15,10 @@ import {
   GitCompare,
   FlaskConical,
   FolderKanban,
-  ShieldAlert,
-  Sliders,
   FileText,
   BookOpen,
   Info,
   Wrench,
-  Activity,
-  MessageSquare,
   ChevronDown,
   ChevronRight,
   Menu,
@@ -61,12 +57,8 @@ const RESEARCH_NAV: NavItem[] = [
   { href: '/compare', label: 'Algorithm Comparison', icon: GitCompare },
   { href: '/ml-lab', label: 'ML Research Lab', icon: FlaskConical },
   { href: '/datasets', label: 'Dataset Management', icon: FolderKanban },
-  { href: '/stress-lab', label: 'Benchmark & Stress Lab', icon: ShieldAlert },
-  { href: '/optimizer', label: 'Fleet & Layout Optimizer', icon: Sliders },
   { href: '/builder', label: 'Warehouse Map Builder', icon: Wrench },
-  { href: '/operations', label: 'Orders & Battery Ops', icon: Activity },
   { href: '/reports', label: 'Research Reports', icon: FileText },
-  { href: '/assistant', label: 'Warehouse Assistant', icon: MessageSquare },
 ];
 
 const INFO_NAV: NavItem[] = [
@@ -86,12 +78,8 @@ const ROUTE_META: Array<{ match: (p: string) => boolean; title: string; subtitle
   { match: (p) => p.startsWith('/compare'), title: 'Algorithm Comparison', subtitle: 'Side-by-side single-agent, multi-agent MAPF, and scaling experiments' },
   { match: (p) => p.startsWith('/ml-lab'), title: 'ML Research Lab', subtitle: 'Empirical conflict prediction telemetry and model integration status' },
   { match: (p) => p.startsWith('/datasets'), title: 'Dataset Management', subtitle: 'Synthetic warehouse traces and standard MAPF benchmark integration' },
-  { match: (p) => p.startsWith('/stress-lab'), title: 'Benchmark Testing & Stress Lab', subtitle: 'Disruption fault injection, resilience analysis, and stress scenarios' },
-  { match: (p) => p.startsWith('/optimizer'), title: 'Fleet & Layout Optimizer', subtitle: 'Pareto fleet sizing and genetic warehouse topology optimization' },
   { match: (p) => p.startsWith('/builder'), title: 'Warehouse Map Builder', subtitle: 'Interactive CAD grid editor with connectivity and constraint validation' },
-  { match: (p) => p.startsWith('/operations'), title: 'Fleet Operations', subtitle: 'Inventory SKUs, bulk order queues, battery health, and allocators' },
   { match: (p) => p.startsWith('/reports'), title: 'Research Reports', subtitle: 'Reproducible experimental tables and academic export artifacts' },
-  { match: (p) => p.startsWith('/assistant'), title: 'Warehouse Assistant', subtitle: 'Simulation-grounded operational Q&A and bottleneck diagnostics' },
   { match: (p) => p.startsWith('/docs'), title: 'Algorithms Used', subtitle: 'Mathematical foundations, complexity, and WareSwarm data flow architecture' },
   { match: (p) => p.startsWith('/about'), title: 'About Project', subtitle: 'System overview, objectives, methodology, and engineering architecture' },
   { match: (p) => p.startsWith('/login'), title: 'Account Access', subtitle: 'Sign in to persist custom warehouse maps and experimental runs' },
@@ -155,8 +143,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const simStatus = (() => {
     if (!state) return { label: 'Stopped', cls: 'bg-slate-100 text-slate-600 border-slate-200', dot: 'bg-slate-400' };
-    if (state.running) return { label: 'Running', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' };
     if (state.paused) return { label: 'Paused', cls: 'bg-slate-100 text-slate-700 border-slate-200', dot: 'bg-slate-500' };
+    if (state.running) return { label: 'Running', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' };
     const allDone =
       robots.length > 0 &&
       (state.tasks?.length ?? 0) > 0 &&

@@ -119,7 +119,9 @@ def _edge_cost(
     if grid is not None and goal is not None and (r2, c2) != goal:
         from app.core.grid import CellType
         ct = grid.cell_type(r2, c2)
-        if ct in (CellType.STORAGE, CellType.DROPOFF, CellType.CHARGING):
+        if ct == CellType.STORAGE and getattr(grid, "penalize_storage", True):
+            cost += 3.0
+        elif ct in (CellType.DROPOFF, CellType.CHARGING):
             cost += 3.0
         elif (r2 == 0 or r2 == grid.height - 1) and ct == CellType.FREE:
             if grid.height > 3 and any(grid.cell_type(r2, c) in (CellType.DROPOFF, CellType.CHARGING) for c in range(grid.width)):

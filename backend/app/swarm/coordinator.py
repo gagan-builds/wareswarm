@@ -51,8 +51,9 @@ from app.planning.space_time_astar import space_time_astar
 from app.planning.replanner import replan
 from app.swarm.reservation_table import ReservationTable
 from app.swarm.priority import compute_priority
-from app.swarm.deadlock import detect_and_resolve_deadlocks
+from app.swarm.deadlock import detect_and_resolve_deadlocks, build_wait_for_graph, find_cycles, find_accessible_passing_bay
 from app.swarm.task_allocator import allocate_tasks, assign_nearest, assign_hungarian
+from app.core.algo_inspector import build_trace
 from app.config import settings
 
 
@@ -91,6 +92,10 @@ class SwarmCoordinator:
         battery_safety_margin_pct: float = 10.0,
         disabled_chargers: set[tuple[int, int]] | None = None,
         ml_enabled: bool = False,
+        festival_mode: bool = False,
+        passing_bays: set[tuple[int, int]] | None = None,
+        delivery_stations: set[tuple[int, int]] | None = None,
+        parking_positions: list[tuple[int, int]] | None = None,
     ) -> None:
         self.grid = grid
         self.robots = robots
@@ -108,12 +113,26 @@ class SwarmCoordinator:
         self.battery_safety_margin_pct = battery_safety_margin_pct
         self.disabled_chargers: set[tuple[int, int]] = disabled_chargers if disabled_chargers is not None else set()
         self.ml_enabled: bool = ml_enabled
+        self.festival_mode: bool = festival_mode
+        self.passing_bays: set[tuple[int, int]] = set(passing_bays or set())
+        self.delivery_stations: set[tuple[int, int]] = set(delivery_stations or set())
+        self.parking_positions: list[tuple[int, int]] = list(parking_positions or [])
         self.latest_ml_predictions: list[dict] = []
         self.events: list[dict] = []
         self.last_wait_for_edges: list[dict] = []
         self.last_conflict_cells: list[tuple[int, int]] = []
         self.tick_expanded_nodes: int = 0
         self._current_tick: int = 0
+        # Verified deadlock tracking (detection -> yielding -> verified resolution)
+        self.active_deadlocks: dict[frozenset[int], dict] = {}
+        self.held_robot_ids: set[int] = set()
+        self.new_deadlock_this_tick: bool = False
+        # Packing / delivery station exclusive lock + queue
+        self.station_locks: dict[tuple[int, int], int] = {}
+        self.station_queues: dict[tuple[int, int], list[int]] = {}
+        # Structured algorithm inspector traces
+        self.tick_traces: list[dict] = []
+        self._counted_cycles: set[frozenset[int]] = set()
 
     # ------------------------------------------------------------------
     # Public entry point
@@ -126,13 +145,20 @@ class SwarmCoordinator:
         Returns the list of events generated this tick.
         """
         self.events = []
+        self.tick_traces = []
         self.tick_expanded_nodes = 0
         self.last_wait_for_edges = []
         self.last_conflict_cells = []
+        self.held_robot_ids = set()
+        self.new_deadlock_this_tick = False
         self._current_tick = current_tick
 
         # 0. Battery, failure, & charging management
         self._manage_batteries_and_charging(current_tick)
+
+        # 0.5 Process loading / unloading dwell ticks (Festival Sale lifecycle)
+        if self.festival_mode:
+            self._process_dwell_phases(current_tick)
 
         # 1. Allocate pending tasks to idle robots (auto_assign_tasks or active bulk queue dispatch)
         if self.auto_assign_tasks or allow_queue_dispatch:
@@ -141,31 +167,17 @@ class SwarmCoordinator:
         # 2. Plan / re-plan paths for robots that need it
         self._plan_paths(current_tick)
 
-        # 3. Deadlock detection & resolution (runs before reservation rebuild so shift/detour waves reserve)
-        from app.swarm.deadlock import build_wait_for_graph
-        wf = build_wait_for_graph(self.robots)
-        self.last_wait_for_edges = [{"waiter": w, "blocker": b} for w, b in wf.items()]
-        dl_events = detect_and_resolve_deadlocks(self.robots, self.grid, current_tick)
-        for ev in dl_events:
-            self.metrics.record_deadlock_detected()
-            self.metrics.record_deadlock_resolved()
-            yielder = next((r for r in self.robots if r.robot_id == ev.get("leader")), None)
-            for uid in ev.get("unblocked", []):
-                unb = next((r for r in self.robots if r.robot_id == uid), None)
-                if unb:
-                    unb.set_decision(
-                        "deadlock_recovery",
-                        f"Yielded & stepped aside to unblock R{ev.get('leader', '?')}",
-                        reason=f"Cycle/contention {ev.get('cycle')} cleared via bay/chain shift",
-                        conflicting_robot_id=ev.get("leader"),
-                    )
-        self.events.extend(dl_events)
+        # 3. Deadlock detection & resolution (verified detection -> yield -> resolution)
+        self._process_deadlocks(current_tick)
 
         # 4. Rebuild reservation table from resolved paths
         self._rebuild_reservations(current_tick)
 
         # 5. Move robots (multi-pass platoon flush with zero swap/vertex collisions)
         self._execute_moves(current_tick)
+
+        # 6. Refresh readable robot action labels & next-cell metadata
+        self._sync_robot_display_fields()
 
         # Preserve limp-home reserve while actively en route to an enabled charging bay
         if self.battery_enabled:
@@ -182,6 +194,374 @@ class SwarmCoordinator:
                     robot.battery_pct = 1.0
 
         return self.events
+
+    # ------------------------------------------------------------------
+    # Dwell lifecycle & Deadlock state machine
+    # ------------------------------------------------------------------
+
+    def _process_dwell_phases(self, tick: int) -> None:
+        for robot in self.robots:
+            if robot.loading_ticks_remaining > 0:
+                robot.loading_ticks_remaining -= 1
+                self.held_robot_ids.add(robot.robot_id)
+                if robot.loading_ticks_remaining == 0:
+                    task = self.task_queue.get_by_id(robot.task_id) if robot.task_id else None
+                    if task:
+                        robot.carrying_task = True
+                        robot.state = RobotState.CARRYING
+                        task.status = TaskStatus.IN_FLIGHT
+                        goal = (task.dropoff_row, task.dropoff_col)
+                        if self._plan_for_robot(robot, goal, tick):
+                            robot.state = RobotState.MOVING_TO_DROPOFF
+                        self.events.append({
+                            "type": "pickup",
+                            "tick": tick,
+                            "robot_id": robot.robot_id,
+                            "task_id": task.task_id,
+                        })
+                continue
+
+            if robot.unloading_ticks_remaining > 0:
+                robot.unloading_ticks_remaining -= 1
+                self.held_robot_ids.add(robot.robot_id)
+                if robot.unloading_ticks_remaining == 0:
+                    st_pos = (robot.row, robot.col)
+                    if self.station_locks.get(st_pos) == robot.robot_id:
+                        del self.station_locks[st_pos]
+                    q = self.station_queues.get(st_pos)
+                    if q and robot.robot_id in q:
+                        q.remove(robot.robot_id)
+                    task = self.task_queue.get_by_id(robot.task_id) if robot.task_id else None
+                    if task:
+                        robot.carrying_task = False
+                        robot.payload_weight_kg = 0.0
+                        robot.state = RobotState.IDLE
+                        task.status = TaskStatus.DONE
+                        task.completed_tick = tick
+                        robot.tasks_done += 1
+                        ct = task.completion_time or 0
+                        self.metrics.record_task_completion(
+                            ct,
+                            priority_level=getattr(task, "priority_level", "normal"),
+                            completed_tick=tick,
+                            deadline_tick=getattr(task, "deadline_tick", None),
+                        )
+                        robot.task_id = None
+                        robot.goal = None
+                        robot.path = []
+                        robot.set_decision(
+                            "idle",
+                            f"Completed T{task.task_id:03d} in {ct} ticks",
+                            reason="Delivery unloaded at packing station",
+                        )
+                        self.events.append({
+                            "type": "task_completed",
+                            "tick": tick,
+                            "robot_id": robot.robot_id,
+                            "task_id": task.task_id,
+                            "completion_time": ct,
+                        })
+
+    def _process_deadlocks(self, current_tick: int) -> None:
+        wf = build_wait_for_graph(self.robots)
+        self.last_wait_for_edges = [{"waiter": w, "blocker": b} for w, b in wf.items()]
+        cycles = find_cycles(wf)
+        robot_map = {r.robot_id: r for r in self.robots}
+        occupied_cells = {(r.row, r.col) for r in self.robots}
+
+        if not self.festival_mode:
+            current_cycle_keys = {frozenset(c) for c in cycles if len(c) >= 2}
+            # Resolve any previously counted cycle that no longer exists
+            cleared = self._counted_cycles - current_cycle_keys
+            for ck in cleared:
+                self.metrics.record_deadlock_resolved()
+            self._counted_cycles -= cleared
+
+            dl_events = detect_and_resolve_deadlocks(self.robots, self.grid, current_tick)
+            for ev in dl_events:
+                ck = frozenset(ev.get("cycle", []))
+                if ck and ck not in self._counted_cycles:
+                    self.metrics.record_deadlock_detected()
+                    self._counted_cycles.add(ck)
+                for uid in ev.get("unblocked", []):
+                    unb = robot_map.get(uid)
+                    if unb:
+                        unb.set_decision(
+                            "deadlock_recovery",
+                            f"Yielded & stepped aside to unblock R{ev.get('leader', '?')}",
+                            reason=f"Cycle/contention {ev.get('cycle')} cleared via bay/chain shift",
+                            conflicting_robot_id=ev.get("leader"),
+                        )
+            self.events.extend(dl_events)
+            return
+
+        # --- Festival Mode: explicit multi-step deadlock lifecycle ---
+        # 1) Check ongoing "yielding" deadlocks for verified resolution
+        for ckey, info in list(self.active_deadlocks.items()):
+            if info["phase"] != "yielding":
+                continue
+            leader = robot_map.get(info["leader_id"])
+            yielder = robot_map.get(info["yielding_id"])
+            bay = info.get("passing_bay")
+            if not leader or not yielder:
+                del self.active_deadlocks[ckey]
+                continue
+
+            if bay and (yielder.row, yielder.col) == bay:
+                yielder.in_bay = True
+                yielder.in_deadlock = False
+
+            leader_cleared = (
+                (leader.row, leader.col) != info["leader_origin"]
+                and (leader.row, leader.col) != info["yielder_origin"]
+            ) or (not leader.path) or ((current_tick - int(info["detected_tick"])) >= 4)
+
+            active_cycle_keys = {frozenset(c) for c in cycles}
+            if yielder.in_bay and leader_cleared and ckey not in active_cycle_keys:
+                # Cycle genuinely disappeared & leader passed -> recalculate yielder route & resolve!
+                if yielder.goal:
+                    self._plan_for_robot(yielder, yielder.goal, current_tick)
+                    yielder.state = (
+                        RobotState.MOVING_TO_DROPOFF
+                        if (yielder.carrying_task or yielder.charging_target is not None)
+                        else RobotState.MOVING_TO_PICKUP
+                    )
+                yielder.in_bay = False
+                yielder.in_deadlock = False
+                leader.in_deadlock = False
+                rec_ticks = max(1, current_tick - int(info["detected_tick"]))
+                self.metrics.record_deadlock_resolved(recovery_ticks=rec_ticks)
+                self.events.append({
+                    "type": "deadlock_resolved",
+                    "tick": current_tick,
+                    "cycle": info["cycle"],
+                    "leader": leader.robot_id,
+                    "unblocked": [yielder.robot_id],
+                    "passing_bay": list(bay) if bay else None,
+                    "recovery_ticks": rec_ticks,
+                    "details": (
+                        f"Circular dependency resolved (R{yielder.robot_id:03d} resumed from bay "
+                        f"({bay[1]},{bay[0]}) after {rec_ticks}t)" if bay else "Circular dependency resolved"
+                    ),
+                })
+                self.tick_traces.append(build_trace(
+                    "dynamic_replan",
+                    "astar_replan" if self.planner != "dijkstra" else "dijkstra_replan",
+                    current_tick,
+                    {
+                        "cycle": [f"R{rid:03d}" for rid in info["cycle"]],
+                        "yielding_robot": f"R{yielder.robot_id:03d}",
+                        "passing_bay": f"({bay[1]},{bay[0]})" if bay else None,
+                        "recovery_ticks": rec_ticks,
+                        "new_path_steps": len(yielder.path),
+                    },
+                    summary=f"Resolved cycle; R{yielder.robot_id:03d} replanned ({len(yielder.path)} steps)",
+                ))
+                del self.active_deadlocks[ckey]
+            elif yielder.in_bay and not leader_cleared:
+                # Hold yielder in bay while leader finishes clearing the narrow aisle
+                self.held_robot_ids.add(yielder.robot_id)
+            elif not yielder.in_bay and (current_tick - int(info["detected_tick"])) >= 6:
+                # Recovery stalled (e.g., bay became unreachable); release & force clean replan
+                yielder.in_deadlock = False
+                leader.in_deadlock = False
+                if yielder.goal:
+                    self._plan_for_robot(yielder, yielder.goal, current_tick)
+                self.metrics.record_deadlock_resolved(recovery_ticks=max(1, current_tick - int(info["detected_tick"])))
+                self.events.append({
+                    "type": "deadlock_resolved",
+                    "tick": current_tick,
+                    "cycle": info["cycle"],
+                    "leader": leader.robot_id,
+                    "unblocked": [yielder.robot_id],
+                    "details": f"Circular dependency cleared for R{yielder.robot_id:03d}",
+                })
+                del self.active_deadlocks[ckey]
+
+        # 2) Transition newly "detected" deadlocks into "yielding" recovery
+        for ckey, info in list(self.active_deadlocks.items()):
+            if info["phase"] != "detected":
+                continue
+            leader = robot_map.get(info["leader_id"])
+            yielder = robot_map.get(info["yielding_id"])
+            if not leader or not yielder:
+                del self.active_deadlocks[ckey]
+                continue
+
+            leader_pos = (leader.row, leader.col)
+            contested = leader.path[0] if leader.path else leader_pos
+            bay_res = find_accessible_passing_bay(
+                yielder,
+                self.grid,
+                occupied_cells=occupied_cells - {(yielder.row, yielder.col)},
+                forbidden_cells={leader_pos, contested},
+                preferred_bays=self.passing_bays,
+            )
+            if bay_res:
+                bay = bay_res["bay"]
+                escape_path = bay_res["escape_path"]
+                self.tick_expanded_nodes += bay_res["explored"]
+                yielder.set_path(escape_path, yielder.goal or bay)
+                yielder.in_deadlock = False
+                leader.in_deadlock = False
+                yielder.waiting_ticks = 0
+                leader.waiting_ticks = 0
+                info["phase"] = "yielding"
+                info["passing_bay"] = bay
+                yielder.set_decision(
+                    "deadlock_recovery",
+                    f"Yielding to passing bay ({bay[1]}, {bay[0]}) for R{leader.robot_id:03d}",
+                    reason=f"Reserved bay ({bay[1]}, {bay[0]}) to clear cycle",
+                    conflicting_robot_id=leader.robot_id,
+                    reserved_cells=[[bay[0], bay[1]]],
+                    alt_route_available=True,
+                )
+                self.events.append({
+                    "type": "deadlock_yielding",
+                    "tick": current_tick,
+                    "robot_id": yielder.robot_id,
+                    "leader": leader.robot_id,
+                    "passing_bay": list(bay),
+                    "details": f"R{yielder.robot_id:03d} moving to passing bay ({bay[1]},{bay[0]})",
+                })
+                self.tick_traces.append(build_trace(
+                    "passing_bay",
+                    "bay_selected",
+                    current_tick,
+                    {
+                        "yielding_robot": f"R{yielder.robot_id:03d}",
+                        "passing_bay": f"({bay[1]},{bay[0]})",
+                        "escape_path": [[c, r] for r, c in escape_path],
+                        "explored_cells": bay_res["explored"],
+                    },
+                    summary=f"R{yielder.robot_id:03d} yielding into passing bay ({bay[1]},{bay[0]})",
+                ))
+            else:
+                # Fallback if no bay reachable
+                detect_and_resolve_deadlocks([leader, yielder], self.grid, current_tick)
+                leader.in_deadlock = False
+                yielder.in_deadlock = False
+                self.metrics.record_deadlock_resolved(recovery_ticks=max(1, current_tick - info["detected_tick"]))
+                del self.active_deadlocks[ckey]
+
+        # 3) Detect brand new circular wait-for cycles
+        for cycle in cycles:
+            if len(cycle) < 2:
+                continue
+            ckey = frozenset(cycle)
+            if ckey in self.active_deadlocks:
+                continue
+            cycle_robots = [robot_map[rid] for rid in cycle if rid in robot_map]
+            if len(cycle_robots) < 2:
+                continue
+            # Only classify as a true deadlock if at least one robot is in a narrow 1-lane
+            # bottleneck (<= 2 walkable neighbours) OR the cycle has persisted (waiting_ticks >= 1).
+            # Open 3/4-way aisles resolve via standard conflict detour without false deadlock alarms.
+            in_bottleneck = any(
+                len(list(self.grid.neighbours(rb.row, rb.col, 4))) <= 2
+                for rb in cycle_robots
+            )
+            persisted_wait = any(rb.waiting_ticks >= 1 for rb in cycle_robots)
+            if not in_bottleneck and not persisted_wait:
+                continue
+            cycle_robots.sort(
+                key=lambda rb: (1 if rb.goal else 0, compute_priority(rb)),
+                reverse=True,
+            )
+            leader = cycle_robots[0]
+            yielder = cycle_robots[-1]
+
+            self.metrics.record_deadlock_detected()
+            self.new_deadlock_this_tick = True
+            for rb in cycle_robots:
+                rb.in_deadlock = True
+                self.held_robot_ids.add(rb.robot_id)
+
+            wf_pretty = {f"R{w:03d}": f"R{b:03d}" for w, b in wf.items() if w in ckey}
+            cycle_pretty = [f"R{r.robot_id:03d}" for r in cycle_robots]
+            self.active_deadlocks[ckey] = {
+                "cycle": [r.robot_id for r in cycle_robots],
+                "detected_tick": current_tick,
+                "leader_id": leader.robot_id,
+                "yielding_id": yielder.robot_id,
+                "leader_origin": (leader.row, leader.col),
+                "yielder_origin": (yielder.row, yielder.col),
+                "phase": "detected",
+                "passing_bay": None,
+            }
+            self.events.append({
+                "type": "deadlock_detected",
+                "tick": current_tick,
+                "cycle": [r.robot_id for r in cycle_robots],
+                "leader": leader.robot_id,
+                "yielder": yielder.robot_id,
+                "wait_for": wf_pretty,
+                "details": f"{' -> '.join(cycle_pretty)} -> {cycle_pretty[0]} · moves held",
+            })
+            self.tick_traces.append(build_trace(
+                "wait_for_graph",
+                "edge_added",
+                current_tick,
+                {"wait_for": wf_pretty, "current_tick": current_tick},
+                summary=f"Wait-for graph edges: {wf_pretty}",
+            ))
+            self.tick_traces.append(build_trace(
+                "cycle_detection",
+                "cycle_found",
+                current_tick,
+                {
+                    "wait_for": wf_pretty,
+                    "cycle": cycle_pretty,
+                    "leader": f"R{leader.robot_id:03d}",
+                    "yielding_robot": f"R{yielder.robot_id:03d}",
+                    "current_tick": current_tick,
+                },
+                summary=f"Circular wait detected: {' -> '.join(cycle_pretty)}",
+            ))
+
+    def _sync_robot_display_fields(self) -> None:
+        """Update requested_next, approved_next, and concise action_label for every robot."""
+        for r in self.robots:
+            r.requested_next = r.path[0] if r.path else None
+            if r.in_deadlock:
+                r.action_label = "Deadlock"
+                r.approved_next = None
+            elif r.in_bay:
+                r.action_label = "In bay"
+                r.approved_next = None
+            elif r.state == RobotState.CHARGING:
+                r.action_label = "Charging"
+                r.approved_next = None
+            elif r.loading_ticks_remaining > 0:
+                r.action_label = "Loading"
+                r.approved_next = None
+            elif r.unloading_ticks_remaining > 0:
+                r.action_label = "Unload"
+                r.approved_next = None
+            elif r.failed or r.state == RobotState.BLOCKED:
+                r.action_label = "Blocked"
+                r.approved_next = None
+            elif r.state == RobotState.WAITING:
+                r.action_label = "Wait"
+                r.approved_next = None
+            elif r.returning_to_park:
+                r.action_label = "Returning"
+                r.approved_next = r.path[0] if r.path else None
+            elif r.parked:
+                r.action_label = "Parked"
+                r.approved_next = None
+            elif r.charging_target is not None:
+                r.action_label = "To charger"
+                r.approved_next = r.path[0] if r.path else None
+            elif r.carrying_task or r.state in (RobotState.CARRYING, RobotState.MOVING_TO_DROPOFF):
+                r.action_label = "Delivery"
+                r.approved_next = r.path[0] if r.path else None
+            elif r.state in (RobotState.MOVING_TO_PICKUP, RobotState.ASSIGNED):
+                r.action_label = "Pickup"
+                r.approved_next = r.path[0] if r.path else None
+            else:
+                r.action_label = "Idle"
+                r.approved_next = None
 
     # ------------------------------------------------------------------
     # Battery & Charging management
@@ -307,10 +687,12 @@ class SwarmCoordinator:
                 robot.goal = None
                 robot.charging_target = (robot.row, robot.col)
                 robot.set_decision("charging", f"Docked at charger ({robot.row}, {robot.col})")
+                self.metrics.record_charging_event()
                 self.events.append({
                     "type": "charging_started",
                     "tick": tick,
                     "robot_id": robot.robot_id,
+                    "details": f"R{robot.robot_id:03d} docked at charger ({robot.col},{robot.row})",
                 })
                 continue
 
@@ -434,6 +816,11 @@ class SwarmCoordinator:
             and not r.failed
             and not getattr(r, "battery_depleted", False)
             and r.charging_target is None
+            and not r.returning_to_park
+            and not r.in_deadlock
+            and not r.in_bay
+            and r.loading_ticks_remaining == 0
+            and r.unloading_ticks_remaining == 0
             and not (charging_pads and r.battery_pct <= effective_threshold)
         ]
         pending = self.task_queue.get_pending()
@@ -444,6 +831,7 @@ class SwarmCoordinator:
             self.allocation, idle, pending, all_robots=self.robots, current_tick=tick
         )
 
+        assigned_pairs_summary: list[str] = []
         for robot, task in pairs:
             if self.battery_enabled and charging_pads:
                 est_pct = self._estimate_task_battery_pct(robot, task, charging_pads)
@@ -462,6 +850,8 @@ class SwarmCoordinator:
             task.status = TaskStatus.ASSIGNED
             task.assigned_robot_id = robot.robot_id
             task.assigned_tick = tick
+            robot.parked = False
+            robot.returning_to_park = False
             robot.assign_task(task.task_id, tick)
             robot.payload_weight_kg = getattr(task, "weight_kg", 2.0)
             dist = abs(robot.row - task.pickup_row) + abs(robot.col - task.pickup_col)
@@ -470,12 +860,32 @@ class SwarmCoordinator:
                 f"Assigned ORD-{task.task_id:03d} ({task.priority_level}) via {self.allocation}",
                 reason=f"Pickup ({task.pickup_row}, {task.pickup_col}) dist {dist}, SLA t={task.deadline_tick}",
             )
+            assigned_pairs_summary.append(f"R{robot.robot_id:03d}->T{task.task_id:03d}")
             self.events.append({
                 "type": "task_assigned",
                 "tick": tick,
                 "robot_id": robot.robot_id,
                 "task_id": task.task_id,
+                "details": (
+                    f"R{robot.robot_id:03d}  T{task.task_id:03d}  "
+                    f"({task.pickup_col},{task.pickup_row}) -> ({task.dropoff_col},{task.dropoff_row})"
+                ),
             })
+
+        if assigned_pairs_summary:
+            self.tick_traces.append(build_trace(
+                "task_allocation",
+                "bipartite_match",
+                tick,
+                {
+                    "strategy": self.allocation,
+                    "idle_robots": len(idle),
+                    "pending_orders": len(pending),
+                    "assignments": assigned_pairs_summary[:6],
+                    "current_tick": tick,
+                },
+                summary=f"Allocated {len(assigned_pairs_summary)} order(s) via {self.allocation}",
+            ))
 
     # ------------------------------------------------------------------
     # Path planning
@@ -491,11 +901,34 @@ class SwarmCoordinator:
         self.metrics.record_plan(result.expanded_nodes, replan_ms)
 
         if result.success and result.path:
-            robot.set_path(result.path, goal, replan_ms=replan_ms)
+            robot.set_path(
+                result.path,
+                goal,
+                replan_ms=replan_ms,
+                cost=result.cost,
+                nodes=result.expanded_nodes,
+            )
             self.reservation.release_robot(robot.robot_id)
             self.reservation.reserve_path(
                 robot.robot_id, result.path, (robot.row, robot.col), tick
             )
+            if self.festival_mode:
+                algo_key = "dijkstra" if "dijkstra" in self.planner else "astar"
+                self.tick_traces.append(build_trace(
+                    algo_key,
+                    "goal_reached",
+                    tick,
+                    {
+                        "robot": f"R{robot.robot_id:03d}",
+                        "start": f"({robot.col},{robot.row})",
+                        "goal": f"({goal[1]},{goal[0]})",
+                        "steps": len(result.path),
+                        "cost": round(result.cost, 2),
+                        "nodes_expanded": result.expanded_nodes,
+                        "runtime_ms": replan_ms,
+                    },
+                    summary=f"{algo_key.upper()} planned R{robot.robot_id:03d}: {len(result.path)} steps, {result.expanded_nodes} expanded",
+                ))
             return True
         else:
             robot.replan_count += 1
@@ -520,7 +953,7 @@ class SwarmCoordinator:
     def _run_planner(self, robot: Robot, goal: tuple[int, int]) -> PlanResult:
         """Select and call the appropriate planner."""
         start = (robot.row, robot.col)
-        # Treat failed/disabled robots strictly as static obstacles; other idle/blocked robots except goal
+        # Treat failed/disabled robots strictly as static obstacles; other idle/blocked/waiting robots except goal
         stationary_obstacles = {
             (r.row, r.col)
             for r in self.robots
@@ -528,13 +961,24 @@ class SwarmCoordinator:
             and (
                 r.failed
                 or (r.state in (RobotState.IDLE, RobotState.BLOCKED) and (r.row, r.col) != goal)
+                or (self.festival_mode and r.state == RobotState.WAITING and (r.row, r.col) != goal)
             )
         }
 
         # In swarm mode, consult the space-time reservation table aligned at current tick
+        # Note: in festival_mode, R001/R002 on their initial delivery leg use pure spatial planning
+        # so they naturally meet in the central narrow aisle; other legs and wide aisles use STA*/detours.
         vr = self.reservation.get_vertex_reservations()
         er = self.reservation.get_edge_reservations()
-        if (self.planner in ("space_time_astar", "cbs")) or (self.planner == "astar" and not self.ml_enabled and vr):
+        skip_sta_for_narrow_demo = (
+            self.festival_mode
+            and self._current_tick <= 55
+            and robot.robot_id in (1, 2)
+        )
+        if not skip_sta_for_narrow_demo and (
+            (self.planner in ("space_time_astar", "cbs"))
+            or (self.planner == "astar" and not self.ml_enabled and vr)
+        ):
             # Block static/failed obstacles across planning horizon
             static_vr = set(vr)
             if stationary_obstacles:
@@ -621,7 +1065,18 @@ class SwarmCoordinator:
 
             elif (
                 robot.needs_replan
-                or (robot.state == RobotState.WAITING and robot.waiting_ticks >= settings.max_wait_ticks)
+                or (
+                    robot.state == RobotState.WAITING
+                    and robot.waiting_ticks >= settings.max_wait_ticks
+                    and not robot.in_deadlock
+                    and not robot.in_bay
+                    and not (
+                        self.festival_mode
+                        and robot.goal in self.delivery_stations
+                        and robot.path
+                        and robot.path[0] == robot.goal
+                    )
+                )
                 or (robot.state == RobotState.BLOCKED and robot.goal is not None)
             ):
                 robot.needs_replan = False
@@ -674,8 +1129,10 @@ class SwarmCoordinator:
         pending: list[Robot] = []
 
         for robot in ordered:
+            if robot.robot_id in self.held_robot_ids:
+                continue
             if robot.state in (RobotState.IDLE, RobotState.DONE, RobotState.BLOCKED, RobotState.CHARGING) and not robot.path:
-                if robot.state == RobotState.IDLE and self.battery_enabled:
+                if robot.state == RobotState.IDLE and not robot.parked and self.battery_enabled:
                     robot.consume_energy(0.05)
                 continue
 
@@ -688,8 +1145,24 @@ class SwarmCoordinator:
         def _try_advance(robot: Robot) -> bool:
             if not robot.path:
                 return False
+            if robot.robot_id in self.held_robot_ids:
+                return False
             next_r, next_c = robot.path[0]
             old_pos = (robot.row, robot.col)
+
+            # Packing / delivery station exclusive occupancy & queue fairness (Event 6)
+            if (
+                self.festival_mode
+                and (next_r, next_c) in self.delivery_stations
+                and robot.goal == (next_r, next_c)
+                and robot.carrying_task
+            ):
+                holder_id = self.station_locks.get((next_r, next_c))
+                q = self.station_queues.setdefault((next_r, next_c), [])
+                if robot.robot_id not in q:
+                    q.append(robot.robot_id)
+                if (holder_id is not None and holder_id != robot.robot_id) or (q and q[0] != robot.robot_id):
+                    return False
 
             # Intentional 1-tick dwell step in place (e.g., pullover yield pause or STA* wait)
             if (next_r, next_c) == old_pos:
@@ -798,7 +1271,17 @@ class SwarmCoordinator:
             self.last_conflict_cells.append((next_r, next_c))
 
             resolved_by_detour = False
-            if robot.waiting_ticks >= 1 and robot.goal:
+            in_active_dl = any(
+                robot.robot_id in info.get("cycle", [])
+                for info in self.active_deadlocks.values()
+            )
+            waiting_for_station = (
+                self.festival_mode
+                and (next_r, next_c) in self.delivery_stations
+                and robot.goal == (next_r, next_c)
+                and robot.carrying_task
+            )
+            if robot.waiting_ticks >= 1 and robot.goal and not in_active_dl and not waiting_for_station:
                 detour_avoid = (set(occupied.keys()) - {(robot.row, robot.col)}) | {
                     (r.row, r.col) for r in self.robots if r.failed
                 }
@@ -872,17 +1355,50 @@ class SwarmCoordinator:
                     "conflict": conflict_type,
                     "blocker": actual_blocker,
                 })
+                if self.festival_mode:
+                    self.tick_traces.append(build_trace(
+                        "reservation_table",
+                        "edge_conflict" if conflict_type == "edge" else "vertex_conflict",
+                        tick,
+                        {
+                            "robot": f"R{robot.robot_id:03d}",
+                            "blocker": f"R{actual_blocker:03d}" if actual_blocker is not None else "unknown",
+                            "cell": f"({next_c},{next_r})",
+                            "conflict_type": conflict_type,
+                            "tick": conflict_tick,
+                        },
+                        summary=f"Reservation prevented {conflict_type} conflict at ({next_c},{next_r})",
+                    ))
 
     def _handle_arrival(self, robot: Robot, tick: int, occupied: dict) -> None:
         """Called when a robot has reached the end of its current path."""
+        if self.festival_mode:
+            for info in self.active_deadlocks.values():
+                if info.get("yielding_id") == robot.robot_id and info.get("passing_bay") == (robot.row, robot.col):
+                    robot.in_bay = True
+                    robot.in_deadlock = False
+                    robot.path = []
+                    return
+
+        if robot.returning_to_park and robot.start_pos and (robot.row, robot.col) == robot.start_pos:
+            robot.returning_to_park = False
+            robot.parked = True
+            robot.state = RobotState.IDLE
+            robot.goal = None
+            robot.path = []
+            robot.set_decision("parked", f"Parked at home bay ({robot.col}, {robot.row})")
+            return
+
         if robot.charging_target and (robot.row, robot.col) == robot.charging_target and not robot.carrying_task:
             robot.state = RobotState.CHARGING
             robot.goal = None
             robot.path = []
+            self.metrics.record_charging_event()
             self.events.append({
                 "type": "charging_started",
                 "tick": tick,
                 "robot_id": robot.robot_id,
+                "details": f"R{robot.robot_id:03d} docked at charger ({robot.col},{robot.row})",
             })
             return
 
@@ -892,6 +1408,12 @@ class SwarmCoordinator:
             return
 
         if robot.state in (RobotState.MOVING_TO_PICKUP, RobotState.ASSIGNED) and not robot.carrying_task:
+            if self.festival_mode:
+                # 1-tick loading dwell at pickup station
+                robot.loading_ticks_remaining = 1
+                robot.path = []
+                robot.set_decision("loading", f"Loading T{task.task_id:03d} at ({robot.col}, {robot.row})")
+                return
             # Arrived at pickup
             robot.carrying_task = True
             robot.state = RobotState.CARRYING
@@ -907,6 +1429,13 @@ class SwarmCoordinator:
             })
 
         elif robot.state in (RobotState.MOVING_TO_DROPOFF, RobotState.CARRYING) and robot.carrying_task:
+            if self.festival_mode:
+                st_pos = (robot.row, robot.col)
+                self.station_locks[st_pos] = robot.robot_id
+                robot.unloading_ticks_remaining = 1
+                robot.path = []
+                robot.set_decision("unloading", f"Unloading T{task.task_id:03d} at ({robot.col}, {robot.row})")
+                return
             # Arrived at dropoff
             robot.carrying_task = False
             robot.payload_weight_kg = 0.0

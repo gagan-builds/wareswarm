@@ -689,3 +689,96 @@ async def run_scaling_benchmark(req: ScalingBenchmarkRequest):
         "timeout_ms": req.timeout_ms,
         "rows": rows,
     }
+
+
+class FestivalCompareRequest(BaseModel):
+    planners: list[Literal["astar", "dijkstra", "ai_astar", "ai_dijkstra", "space_time_astar"]] = [
+        "astar",
+        "dijkstra",
+        "ai_astar",
+        "ai_dijkstra",
+    ]
+    seed: int = Field(default=2027, ge=0)
+    fallen_package_enabled: bool = True
+    compare_fallen_package: bool = False
+    max_ticks: int = Field(default=250, ge=50, le=500)
+
+
+@router.post("/api/compare/festival-sale")
+async def compare_festival_sale_algorithms(req: FestivalCompareRequest):
+    """
+    Run the deterministic Autonomous Festival Sale Warehouse scenario across multiple
+    algorithms with identical initial positions, 30 orders, and fault rules.
+    Optionally compares with and without the fallen package obstacle.
+    """
+    variants = [True, False] if req.compare_fallen_package else [req.fallen_package_enabled]
+    results: list[dict] = []
+
+    for fallen_flag in variants:
+        for planner in req.planners:
+            sim = Simulator()
+            cfg = SimConfig(
+                num_robots=10,
+                planner=planner,
+                heuristic="manhattan",
+                connectivity=4,
+                coordination="swarm",
+                allocation="cost_optimized",
+                auto_assign_tasks=True,
+                task_rate=0.0,
+                seed=req.seed,
+                map_preset="festival_sale",
+                grid_width=30,
+                grid_height=20,
+                battery_enabled=True,
+                battery_capacity_wh=100.0,
+                low_battery_threshold=22.0,
+                charging_speed_pct=12.0,
+                ml_enabled=planner in ("ai_astar", "ai_dijkstra"),
+                scenario_id="autonomous_festival_sale",
+                break_on_deadlock=False,
+                fallen_package_enabled=fallen_flag,
+            )
+            sim.configure(cfg)
+            sim.reset()
+            t0 = time.perf_counter()
+            for _ in range(req.max_ticks):
+                sim._tick_once()
+                if sim.festival_state.get("completed_stopped"):
+                    break
+                if time.perf_counter() - t0 > 45.0:
+                    break
+            snap = sim.get_state()
+            m = snap["metrics"]
+            results.append({
+                "planner": planner,
+                "fallen_package_enabled": fallen_flag,
+                "seed": req.seed,
+                "total_ticks": snap["tick"],
+                "completed": bool(snap["festival_state"].get("completed_stopped")),
+                "tasks_completed": m["tasks_completed"],
+                "total_distance": m["total_distance"],
+                "total_wait_ticks": m["total_wait_ticks"],
+                "total_nodes_expanded": m["total_nodes_expanded"],
+                "total_planning_time_ms": sim.metrics.total_planning_time_ms(),
+                "avg_planning_time_ms": m["avg_planning_time_ms"],
+                "replan_count": m["replan_count"],
+                "deadlocks_detected": m["deadlocks_detected"],
+                "deadlocks_resolved": m["deadlocks_resolved"],
+                "avg_deadlock_recovery_ticks": m["avg_deadlock_recovery_ticks"],
+                "collision_count": m["collision_count"],
+                "collisions_prevented": m["collisions_prevented"],
+                "total_energy_wh": m["total_energy_wh"],
+                "charging_events": m["charging_events"],
+                "deadline_violations": m["deadline_violations"],
+                "throughput": m["throughput"],
+                "ml_warnings_count": snap.get("ml_warnings_count", 0),
+                "urgent_eval": snap["festival_state"].get("urgent_eval"),
+            })
+
+    return {
+        "scenario_id": "autonomous_festival_sale",
+        "seed": req.seed,
+        "max_ticks": req.max_ticks,
+        "results": results,
+    }

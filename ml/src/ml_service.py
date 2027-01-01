@@ -272,6 +272,80 @@ def predict_fleet_conflicts(
     return out
 
 
+@lru_cache(maxsize=6)
+def load_moroop_sla_pipeline(model_name: str):
+    target = MODELS_DIR / f"moroop_{model_name}_sla.joblib"
+    if not target.exists():
+        return None
+    return joblib.load(target)
+
+
+def predict_job_delay_moroop(
+    robot: Any,
+    task: Any,
+    all_robots: list[Any],
+    tick: int,
+    model_name: str = "random_forest",
+) -> dict[str, Any]:
+    """
+    Run genuine MoRoOp-trained job SLA delay prediction using TELEMETRY_FEATURE_COLUMNS
+    for an urgent/assigned order without inventing scores.
+    """
+    from .moroop_loader import TELEMETRY_FEATURE_COLUMNS
+
+    chosen = model_name if model_name in ("logistic_regression", "knn", "random_forest") else "random_forest"
+    pipe = load_moroop_sla_pipeline(chosen)
+    if pipe is None:
+        return {
+            "available": False,
+            "model_used": f"moroop_{chosen}_sla",
+            "status": "MoRoOp SLA model unavailable — continuing with deterministic ETA",
+        }
+
+    bat = float(getattr(robot, "battery_pct", 100.0))
+    moving = 1.0 if getattr(robot, "path", None) else 0.0
+    is_idle = 1.0 if str(getattr(robot, "state", "")).endswith("idle") else 0.0
+    is_charging = 1.0 if str(getattr(robot, "state", "")).endswith("charging") else 0.0
+    waiting = float(getattr(robot, "waiting_ticks", 0))
+    concurrent = sum(1 for r in all_robots if getattr(r, "task_id", None) is not None)
+    deadline_tick = getattr(task, "deadline_tick", None)
+    slack_ticks = float((deadline_tick - tick) if deadline_tick is not None else 40)
+    # Map simulation ticks (~1 tick ≈ 5s operational horizon) into MoRoOp telemetry feature schema
+    feat_map = {
+        "pos_x": float(getattr(robot, "col", 0)),
+        "pos_y": float(getattr(robot, "row", 0)),
+        "pos_theta": 0.0,
+        "speed_mag": moving,
+        "velocity_omega": 0.0,
+        "is_idle": is_idle,
+        "is_charging": is_charging,
+        "soc_mean": bat,
+        "soc_min": max(0.0, bat - 2.0),
+        "soc_std": 1.0,
+        "robot_uptime_hr": round(tick / 720.0, 4),
+        "recent_stuck_events_5m": waiting,
+        "concurrent_jobs": float(concurrent),
+        "due_budget_sec": max(10.0, slack_ticks * 5.0),
+        "num_ops": 2.0,
+        "has_charging_goal": 1.0 if getattr(robot, "charging_target", None) is not None else 0.0,
+        "is_evening": 1.0,
+    }
+    X = np.array([[float(feat_map[c]) for c in TELEMETRY_FEATURE_COLUMNS]], dtype=np.float64)
+    t0 = time.perf_counter()
+    prob_late = float(pipe.predict_proba(X)[0][1])
+    pred_late = int(pipe.predict(X)[0])
+    latency_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+
+    return {
+        "available": True,
+        "model_used": f"moroop_{chosen}_sla",
+        "delay_predicted": bool(pred_late),
+        "delay_probability": round(prob_late, 4),
+        "latency_ms": latency_ms,
+        "feature_schema": TELEMETRY_FEATURE_COLUMNS,
+    }
+
+
 def get_full_research_payload() -> dict[str, Any]:
     """Assemble verified dataset metadata, evaluation results, external benchmarks, and graph manifests."""
     eval_sum = _read_json_if_exists(RESULTS_DIR / "evaluation_summary.json")

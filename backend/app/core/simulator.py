@@ -33,9 +33,19 @@ from app.core.grid import Grid, CellType
 from app.core.robot import Robot, RobotState, ROBOT_COLORS
 from app.core.task import Task, TaskStatus, TaskQueue
 from app.core.metrics import MetricsCollector, MetricsSnapshot
-from app.core.map_generator import get_preset, generate_random
+from app.core.map_generator import (
+    get_preset,
+    generate_random,
+    FESTIVAL_CHARGERS,
+    FESTIVAL_DELIVERIES,
+    FESTIVAL_PARKING,
+    FESTIVAL_PASSING_BAY,
+    get_festival_sale_metadata,
+)
+from app.core.algo_inspector import build_trace
 from app.planning.astar import astar
 from app.planning.dijkstra import dijkstra
+from app.planning.replanner import replan
 from app.swarm.coordinator import SwarmCoordinator
 from app.config import settings
 
@@ -71,6 +81,9 @@ class SimConfig:
         battery_safety_margin_pct: float = 10.0,
         ml_enabled: bool = False,
         ml_model: str = "random_forest",
+        scenario_id: str | None = None,
+        break_on_deadlock: bool = False,
+        fallen_package_enabled: bool = True,
     ) -> None:
         self.num_robots = max(1, min(num_robots, settings.max_robots))
         self.planner = planner
@@ -97,6 +110,9 @@ class SimConfig:
         self.battery_safety_margin_pct = max(0.0, min(40.0, float(battery_safety_margin_pct)))
         self.ml_enabled = bool(ml_enabled)
         self.ml_model = str(ml_model or "random_forest")
+        self.scenario_id = scenario_id
+        self.break_on_deadlock = bool(break_on_deadlock)
+        self.fallen_package_enabled = bool(fallen_package_enabled)
 
 
 # ---------------------------------------------------------------------------
@@ -157,10 +173,15 @@ class Simulator:
         self.disabled_chargers: set[tuple[int, int]] = set()
         self.disabled_dropoffs: set[tuple[int, int]] = set()
         self.temp_obstacles: dict[tuple[int, int], int] = {}  # (r,c) -> expiry_tick
+        self.dynamic_obstacles: set[tuple[int, int]] = set()
         self.comms_blackout_until: int = 0
         self.dispatch_queue_active: bool = False
         self.wait_for_robots_free: bool = False
         self.on_task_completed_cb: Callable[[Task], None] | None = None
+        # Algorithm Inspector & Autonomous Festival Sale telemetry
+        self.algo_traces_by_key: dict[str, dict] = {}
+        self.latest_algo_trace: dict | None = None
+        self.festival_state: dict[str, Any] = {}
         self._build_world()
 
     def set_broadcast(self, fn: Callable[[dict], Any]) -> None:
@@ -202,7 +223,98 @@ class Simulator:
         self.ml_conflict_cells = []
         self._last_ai_replan_tick = {}
         self._recent_ai_pairs = {}
+        self.algo_traces_by_key = {}
+        self.latest_algo_trace = None
+        self.dynamic_obstacles.clear()
+        self.festival_state = {}
         self._build_world(preserve_grid=preserve_grid)
+
+    def _is_festival_sale(self) -> bool:
+        return (
+            getattr(self.config, "scenario_id", None) == "autonomous_festival_sale"
+            or self.config.map_preset == "festival_sale"
+        )
+
+    def _seed_festival_sale_orders(self) -> None:
+        """
+        Seed the 29 initial customer orders + 1 reserved urgent order (T030)
+        using valid Festival Sale pickup ('P') and delivery ('D1..D4') stations.
+        """
+        d1, d2, d3, d4 = (18, 2), (18, 10), (18, 19), (18, 27)
+        # First 10 orders align naturally with R001..R010 starting at FESTIVAL_PARKING
+        orders: list[tuple[tuple[int, int], tuple[int, int], str]] = [
+            ((6, 9), d3, "normal"),    # T001 -> R001 (9,0)->(6,9)->(18,19) via (14,9)->(15,9)
+            ((6, 20), d2, "normal"),   # T002 -> R002 (20,0)->(6,20)->(18,10) via (15,9)->(14,9)
+            ((11, 4), d1, "normal"),   # T003 -> R003 (4,0)->(11,4)->(18,2)
+            ((5, 4), d1, "normal"),    # T004 -> R004 (0,0)->(5,4)->(18,2)
+            ((14, 24), d4, "normal"),  # T005 -> R005 (24,0)->(14,24)->(18,27)
+            ((12, 24), d4, "normal"),  # T006 -> R006 (21,0)->(12,24)->(18,27)
+            ((14, 25), d4, "normal"),  # T007 -> R007 (25,0)->(14,25)->(18,27)
+            ((11, 25), d4, "high"),    # T008 -> R008 (26,0)->(11,25)->(18,27) (D4 congestion!)
+            ((5, 25), d4, "normal"),   # T009 -> R009 (29,0)->(5,25)->(18,27) (low battery R009)
+            ((12, 10), d2, "normal"),  # T010 -> R010 (10,0)->(12,10)->(18,10)
+            # Wave 2 & 3 (T011..T029) across all 12 racks and 4 delivery stations
+            ((6, 9), d3, "low"),    # T011: from D2 -> (6,9) -> D3 via (14,9)->(15,9)
+            ((6, 9), d2, "low"),    # T012: from D3 -> (6,9) -> D2 via (15,9)->(14,9)
+            ((13, 25), d4, "low"),  # T013
+            ((5, 4), d1, "low"),    # T014
+            ((6, 24), d3, "low"),   # T015
+            ((11, 5), d2, "low"),   # T016
+            ((14, 5), d1, "low"),   # T017
+            ((12, 20), d3, "low"),  # T018
+            ((6, 5), d1, "low"),    # T019
+            ((12, 25), d3, "low"),  # T020
+            ((13, 9), d3, "low"),   # T021
+            ((14, 9), d2, "low"),   # T022
+            ((14, 10), d1, "low"),  # T023
+            ((13, 20), d2, "low"),  # T024
+            ((6, 25), d4, "low"),   # T025
+            ((12, 25), d3, "low"),  # T026
+            ((13, 24), d4, "low"),  # T027
+            ((6, 4), d1, "low"),    # T028
+            ((14, 24), d2, "low"),  # T029
+        ]
+        for idx, ((pr, pc), (dr, dc), prio) in enumerate(orders, start=1):
+            self.task_queue.create_task(
+                pickup_row=pr,
+                pickup_col=pc,
+                dropoff_row=dr,
+                dropoff_col=dc,
+                created_tick=0,
+                priority=(prio == "high"),
+                priority_level=prio,
+                order_code=f"T{idx:03d}",
+                deadline_tick=120,
+            )
+
+        # T030: Urgent customer order held until tick 40
+        t30 = self.task_queue.create_task(
+            pickup_row=6,
+            pickup_col=9,
+            dropoff_row=d3[0],
+            dropoff_col=d3[1],
+            created_tick=0,
+            priority=False,
+            priority_level="urgent",
+            order_code="T030",
+            held=True,
+            deadline_tick=75,
+        )
+        self.festival_state = {
+            "active": True,
+            "urgent_order_id": t30.task_id,
+            "urgent_release_tick": 40,
+            "urgent_released": False,
+            "urgent_eval": None,
+            "fallen_package_enabled": bool(getattr(self.config, "fallen_package_enabled", True)),
+            "fallen_package_triggered": False,
+            "fallen_package_cell": None,
+            "fallen_package_robot_id": None,
+            "fallen_package_replan": None,
+            "deadlock_breakpoint_hit": False,
+            "completed_stopped": False,
+            "r009_low_battery_logged": False,
+        }
 
     def _build_world(self, preserve_grid: bool = False) -> None:
         """(Re-)initialise grid, robots, task queue, and coordinator."""
@@ -228,41 +340,46 @@ class Simulator:
         else:
             self.grid = get_preset(cfg.map_preset, cfg.grid_width, cfg.grid_height)
 
-        # Configure CHARGING ('C') start bays equal to num_robots and spawn robots there
-        existing_charging = self.grid.find_cells(CellType.CHARGING)
-        charging_positions: list[tuple[int, int]] = []
-        if (cfg.map_preset == "custom" or preserve_grid) and existing_charging:
-            num = min(cfg.num_robots, len(existing_charging))
-            charging_positions = list(existing_charging[:num])
-            if not preserve_grid:
-                for r, c in existing_charging[num:]:
-                    self.grid.set_cell(r, c, CellType.FREE)
+        is_festival = self._is_festival_sale()
+        if is_festival and not preserve_grid:
+            self.grid = get_preset("festival_sale", 30, 20)
+            charging_positions = list(FESTIVAL_PARKING[:cfg.num_robots])
+        else:
+            # Configure CHARGING ('C') start bays equal to num_robots and spawn robots there
+            existing_charging = self.grid.find_cells(CellType.CHARGING)
+            charging_positions = []
+            if (cfg.map_preset == "custom" or preserve_grid) and existing_charging:
+                num = min(cfg.num_robots, len(existing_charging))
+                charging_positions = list(existing_charging[:num])
+                if not preserve_grid:
+                    for r, c in existing_charging[num:]:
+                        self.grid.set_cell(r, c, CellType.FREE)
 
-        # Ensure all requested robots have a charging spot
-        if len(charging_positions) < cfg.num_robots:
-            needed = cfg.num_robots - len(charging_positions)
-            already_set = set(charging_positions)
-            row_0_free = [
-                (0, c) for c in range(1, self.grid.width - 1)
-                if self.grid.cell_type(0, c) == CellType.FREE and (0, c) not in already_set
-            ]
-            row_1_free = [
-                (1, c) for c in range(1, self.grid.width - 1)
-                if self.grid.cell_type(1, c) == CellType.FREE and (1, c) not in already_set
-            ]
-            all_free = [
-                (r, c)
-                for r in range(2, self.grid.height)
-                for c in range(self.grid.width)
-                if self.grid.cell_type(r, c) == CellType.FREE and (r, c) not in already_set
-            ]
-            candidates = row_0_free + row_1_free + all_free
-            charging_positions.extend(candidates[:needed])
+            # Ensure all requested robots have a charging spot
+            if len(charging_positions) < cfg.num_robots:
+                needed = cfg.num_robots - len(charging_positions)
+                already_set = set(charging_positions)
+                row_0_free = [
+                    (0, c) for c in range(1, self.grid.width - 1)
+                    if self.grid.cell_type(0, c) == CellType.FREE and (0, c) not in already_set
+                ]
+                row_1_free = [
+                    (1, c) for c in range(1, self.grid.width - 1)
+                    if self.grid.cell_type(1, c) == CellType.FREE and (1, c) not in already_set
+                ]
+                all_free = [
+                    (r, c)
+                    for r in range(2, self.grid.height)
+                    for c in range(self.grid.width)
+                    if self.grid.cell_type(r, c) == CellType.FREE and (r, c) not in already_set
+                ]
+                candidates = row_0_free + row_1_free + all_free
+                charging_positions.extend(candidates[:needed])
 
-        for r, c in charging_positions:
-            self.grid.set_cell(r, c, CellType.CHARGING)
+            for r, c in charging_positions:
+                self.grid.set_cell(r, c, CellType.CHARGING)
 
-        # Spawn all robots on their respective CHARGING ('C') start bays
+        # Spawn all robots on their respective start/parking bays
         self.robots = []
         for i, (r, c) in enumerate(charging_positions):
             robot = Robot(
@@ -274,6 +391,10 @@ class Simulator:
                 energy_drain_move_wh=getattr(cfg, "energy_drain_move_wh", 0.45),
                 energy_drain_wait_wh=getattr(cfg, "energy_drain_wait_wh", 0.05),
             )
+            if is_festival and robot.robot_id == 9:
+                # Event 7: configure R009 with lower initial battery level
+                robot.battery_pct = 40.0
+                robot.energy_consumed_wh = 60.0
             self.robots.append(robot)
 
         # Reset heatmaps & stress state
@@ -288,16 +409,27 @@ class Simulator:
         self.disabled_chargers.clear()
         self.disabled_dropoffs.clear()
         self.temp_obstacles.clear()
+        self.dynamic_obstacles.clear()
         self.comms_blackout_until = 0
         self.dispatch_queue_active = False
         self.wait_for_robots_free = False
+        self.algo_traces_by_key = {}
+        self.latest_algo_trace = None
+        self.festival_state = {}
 
         # Tasks
         self.task_queue = TaskQueue()
         self.metrics = MetricsCollector()
 
-        # Seed initial tasks only if auto_assign_tasks is True and task_rate > 0
-        if getattr(cfg, "auto_assign_tasks", False) and cfg.task_rate > 0:
+        if is_festival:
+            self._seed_festival_sale_orders()
+            self.dispatch_queue_active = True
+            self.events_log.append({
+                "type": "scenario_init",
+                "tick": 0,
+                "details": "29 orders released · T030 urgent order queued for t=40",
+            })
+        elif getattr(cfg, "auto_assign_tasks", False) and cfg.task_rate > 0:
             storage_cells = self.grid.find_cells(CellType.STORAGE)
             dropoff_cells = self.grid.find_cells(CellType.DROPOFF)
             if storage_cells and dropoff_cells:
@@ -330,7 +462,21 @@ class Simulator:
             battery_safety_margin_pct=getattr(cfg, "battery_safety_margin_pct", 10.0),
             disabled_chargers=self.disabled_chargers,
             ml_enabled=getattr(cfg, "ml_enabled", False) or cfg.planner in ("ai_astar", "ai_dijkstra"),
+            festival_mode=is_festival,
+            passing_bays={FESTIVAL_PASSING_BAY} if is_festival else None,
+            delivery_stations={(d["row"], d["col"]) for d in FESTIVAL_DELIVERIES} if is_festival else None,
+            parking_positions=FESTIVAL_PARKING if is_festival else None,
         )
+        if is_festival:
+            # Immediately assign initial wave (T001..T010) at t=0 so grid shows initial state before Start
+            self.coordinator._allocate_tasks(0)
+            self.coordinator._plan_paths(0)
+            self.coordinator._rebuild_reservations(0)
+            self.coordinator._sync_robot_display_fields()
+            for tr in self.coordinator.tick_traces:
+                self.algo_traces_by_key[tr["algorithm_key"]] = tr
+                self.latest_algo_trace = tr
+            self.events_log.extend(self.coordinator.events)
 
     def start(self) -> None:
         """Start the simulation loop."""
@@ -354,6 +500,36 @@ class Simulator:
     async def step(self) -> dict:
         """Advance exactly one tick and return the state snapshot."""
         self._tick_once()
+        return self._state_snapshot()
+
+    async def step_to_next_event(self, max_ticks: int = 200) -> dict:
+        """Advance tick-by-tick until the next meaningful simulation event occurs."""
+        meaningful = {
+            "deadlock_detected",
+            "deadlock_yielding",
+            "deadlock_resolved",
+            "dynamic_obstacle",
+            "replan",
+            "urgent_order_released",
+            "charging_started",
+            "charging_completed",
+            "ml_conflict_warning",
+            "task_completed",
+            "simulation_completed",
+        }
+        start_len = len(self.events_log)
+        for _ in range(max_ticks):
+            if self._is_festival_sale() and self.festival_state.get("completed_stopped"):
+                break
+            self._tick_once()
+            new_events = self.events_log[start_len:]
+            start_len = len(self.events_log)
+            if any(ev.get("type") in meaningful for ev in new_events):
+                break
+            if self._is_festival_sale() and self.festival_state.get("completed_stopped"):
+                break
+        if self.running:
+            self.paused = True
         return self._state_snapshot()
 
     # ------------------------------------------------------------------
@@ -386,8 +562,17 @@ class Simulator:
 
     def _tick_once(self) -> None:
         """Advance the simulation by exactly one tick."""
+        if self._is_festival_sale() and self.festival_state.get("completed_stopped"):
+            self.running = False
+            self.paused = False
+            return
+
         self.tick += 1
         cfg = self.config
+        pre_events: list[dict] = []
+
+        if self._is_festival_sale():
+            pre_events.extend(self._run_festival_pre_tick_events())
 
         # Expire temporary obstacles from stress testing
         expired = [pos for pos, exp in self.temp_obstacles.items() if self.tick >= exp]
@@ -580,12 +765,336 @@ class Simulator:
         # Accumulate heatmaps & notify completion hooks
         if ml_events:
             tick_events = [*ml_events, *tick_events]
+        if pre_events:
+            tick_events = [*pre_events, *tick_events]
+
+        if self._is_festival_sale():
+            post_events = self._run_festival_post_tick_events(tick_events)
+            if post_events:
+                tick_events.extend(post_events)
+        elif ml_events:
+            for tr_ev in ml_events:
+                self._record_trace(build_trace(
+                    "ml_conflict",
+                    "ml_intervention",
+                    self.tick,
+                    {"details": tr_ev.get("details"), "model": self._last_ml_model_used},
+                    summary=str(tr_ev.get("details", "")),
+                ))
+
         self._update_telemetry(tick_events)
 
         self.events_log.extend(tick_events)
         # Keep last 500 events
         if len(self.events_log) > 500:
             self.events_log = self.events_log[-500:]
+
+    def _record_trace(self, trace: dict) -> None:
+        self.algo_traces_by_key[trace["algorithm_key"]] = trace
+        self.latest_algo_trace = trace
+
+    def _run_festival_pre_tick_events(self) -> list[dict]:
+        """Execute Festival Sale timed releases and dynamic obstacle checks cleanly."""
+        events: list[dict] = []
+        fs = self.festival_state
+
+        # Event 5: Urgent order T030 release at tick 40
+        if not fs.get("urgent_released") and self.tick >= int(fs.get("urgent_release_tick", 40)):
+            t30 = self.task_queue.get_by_id(int(fs.get("urgent_order_id", 30)))
+            if t30:
+                t30.held = False
+                t30.created_tick = self.tick
+                fs["urgent_released"] = True
+                events.append({
+                    "type": "urgent_order_released",
+                    "tick": self.tick,
+                    "task_id": t30.task_id,
+                    "deadline_tick": t30.deadline_tick,
+                    "details": f"T{t30.task_id:03d} urgent order released (deadline t={t30.deadline_tick})",
+                })
+
+        # Event 4: Fallen package dynamic obstacle on R005's (or eligible robot's) remaining path
+        if (
+            getattr(self.config, "fallen_package_enabled", True)
+            and not fs.get("fallen_package_triggered")
+            and self.tick >= 28
+        ):
+            occupied = {(r.row, r.col) for r in self.robots}
+            protected = (
+                {FESTIVAL_PASSING_BAY}
+                | set(FESTIVAL_PARKING)
+                | set(FESTIVAL_CHARGERS)
+                | {(d["row"], d["col"]) for d in FESTIVAL_DELIVERIES}
+            )
+            all_goals = {r.goal for r in self.robots if r.goal is not None}
+
+            # Prioritize R005 first, then any active robot with >= 4 steps left
+            candidates = sorted(
+                [r for r in self.robots if not r.failed and len(r.path) >= 4 and r.goal is not None],
+                key=lambda r: (0 if r.robot_id == 5 else 1, r.robot_id),
+            )
+            for target_r in candidates:
+                # Prefer an unobstructed cell 1-3 steps ahead (e.g. bottom aisle row >= 14)
+                path_indices = sorted(
+                    range(1, len(target_r.path) - 1),
+                    key=lambda idx: (0 if target_r.path[idx][0] >= 14 else 1, abs(idx - 2)),
+                )
+                chosen_cell: tuple[int, int] | None = None
+                alt_res = None
+                for idx in path_indices:
+                    cell = target_r.path[idx]
+                    if cell in occupied or cell in protected or cell in all_goals:
+                        continue
+                    if self.grid.cell_type(cell[0], cell[1]) != CellType.FREE:
+                        continue
+                    # Verify an alternative path exists around this obstacle
+                    test_res = replan(
+                        self.grid,
+                        (target_r.row, target_r.col),
+                        target_r.goal,
+                        planner=self.config.planner,
+                        heuristic=self.config.heuristic,
+                        connectivity=self.config.connectivity,
+                        penalised_cells={cell},
+                    )
+                    if test_res.success and test_res.path and cell not in test_res.path:
+                        chosen_cell = cell
+                        alt_res = test_res
+                        break
+
+                if chosen_cell is not None and alt_res is not None:
+                    prev_path = list(target_r.path)
+                    prev_cost = target_r.last_plan_cost or float(len(prev_path))
+                    self.grid.set_cell(chosen_cell[0], chosen_cell[1], CellType.OBSTACLE)
+                    self.dynamic_obstacles.add(chosen_cell)
+                    if self.coordinator:
+                        self.coordinator.reservation.release_robot(target_r.robot_id)
+                    target_r.set_path(
+                        alt_res.path,
+                        target_r.goal,
+                        replan_ms=alt_res.runtime_ms,
+                        cost=alt_res.cost,
+                        nodes=alt_res.expanded_nodes,
+                    )
+                    target_r.previous_path = prev_path
+                    target_r.replan_count += 1
+                    self.metrics.record_replan()
+                    self.metrics.record_plan(alt_res.expanded_nodes, alt_res.runtime_ms)
+                    if self.coordinator:
+                        self.coordinator.reservation.reserve_path(
+                            target_r.robot_id, alt_res.path, (target_r.row, target_r.col), self.tick
+                        )
+                    target_r.set_decision(
+                        "detour_replan",
+                        f"Fallen package at ({chosen_cell[1]},{chosen_cell[0]}) — replanned {len(prev_path)}->{len(alt_res.path)} steps",
+                        reason=f"{self.config.planner.upper()} expanded {alt_res.expanded_nodes} nodes ({alt_res.runtime_ms:.2f} ms)",
+                        reserved_cells=[[chosen_cell[0], chosen_cell[1]]],
+                        alt_route_available=True,
+                    )
+                    fs["fallen_package_triggered"] = True
+                    fs["fallen_package_cell"] = [chosen_cell[0], chosen_cell[1]]
+                    fs["fallen_package_robot_id"] = target_r.robot_id
+                    fs["fallen_package_replan"] = {
+                        "robot": f"R{target_r.robot_id:03d}",
+                        "obstacle": [chosen_cell[0], chosen_cell[1]],
+                        "previous_cost": round(prev_cost, 2),
+                        "new_cost": round(alt_res.cost, 2),
+                        "previous_steps": len(prev_path),
+                        "new_steps": len(alt_res.path),
+                        "nodes_expanded": alt_res.expanded_nodes,
+                        "runtime_ms": round(alt_res.runtime_ms, 3),
+                        "planner": self.config.planner,
+                    }
+                    events.append({
+                        "type": "dynamic_obstacle",
+                        "tick": self.tick,
+                        "robot_id": target_r.robot_id,
+                        "cell": [chosen_cell[0], chosen_cell[1]],
+                        "details": f"Carton at ({chosen_cell[1]},{chosen_cell[0]}) · aisle closed",
+                    })
+                    events.append({
+                        "type": "replan",
+                        "tick": self.tick,
+                        "robot_id": target_r.robot_id,
+                        "replan_ms": round(alt_res.runtime_ms, 3),
+                        "nodes_expanded": alt_res.expanded_nodes,
+                        "details": (
+                            f"R{target_r.robot_id:03d} {self.config.planner.upper()} · "
+                            f"{len(prev_path)} -> {len(alt_res.path)} steps · {alt_res.expanded_nodes} expanded"
+                        ),
+                    })
+                    self._record_trace(build_trace(
+                        "dynamic_replan",
+                        "dijkstra_replan" if "dijkstra" in self.config.planner else "astar_replan",
+                        self.tick,
+                        {
+                            "obstacle": f"({chosen_cell[1]},{chosen_cell[0]})",
+                            "robot": f"R{target_r.robot_id:03d}",
+                            "previous_cost": round(prev_cost, 2),
+                            "new_cost": round(alt_res.cost, 2),
+                            "nodes_expanded": alt_res.expanded_nodes,
+                            "replan_ms": round(alt_res.runtime_ms, 3),
+                        },
+                        summary=f"Obstacle ({chosen_cell[1]},{chosen_cell[0]}) · {self.config.planner} recalculated R{target_r.robot_id:03d}",
+                    ))
+                    break
+
+        return events
+
+    def _run_festival_post_tick_events(self, tick_events: list[dict]) -> list[dict]:
+        """Handle traces, MoRoOp SLA eval for T030, Break on Deadlock, and automatic completion."""
+        events: list[dict] = []
+        fs = self.festival_state
+
+        # Record traces from coordinator & ML predictions (prioritizing critical events)
+        if self.coordinator and self.coordinator.tick_traces:
+            prio_order = {
+                "cycle_detection": 5,
+                "passing_bay": 5,
+                "dynamic_replan": 4,
+                "reservation_table": 3,
+                "task_allocation": 2,
+                "wait_for_graph": 1,
+                "astar": 0,
+                "dijkstra": 0,
+            }
+            sorted_traces = sorted(
+                self.coordinator.tick_traces,
+                key=lambda tr: prio_order.get(tr["algorithm_key"], 0),
+            )
+            for tr in sorted_traces:
+                self._record_trace(tr)
+
+        if self.ml_predictions:
+            top_p = self.ml_predictions[0]
+            ml_trace = build_trace(
+                "ml_conflict",
+                "ml_intervention" if top_p.get("intervention_recommended") else "ml_score",
+                self.tick,
+                {
+                    "model_used": top_p.get("model_used"),
+                    "pair": f"R{top_p['robot_a_id']:03d} & R{top_p['robot_b_id']:03d}",
+                    "conflict_probability": top_p.get("conflict_probability"),
+                    "conflict_cell": top_p.get("estimated_conflict_cell"),
+                    "conflict_type": top_p.get("conflict_type"),
+                },
+                summary=f"ML {top_p.get('model_used')}: p={top_p.get('conflict_probability', 0)*100:.0f}%",
+            )
+            self.algo_traces_by_key["ml_conflict"] = ml_trace
+            if any(ev.get("type") == "ml_conflict_warning" for ev in tick_events):
+                self.latest_algo_trace = ml_trace
+
+        # Log R009 low-battery trigger once
+        r009 = next((r for r in self.robots if r.robot_id == 9), None)
+        if r009 and not fs.get("r009_low_battery_logged") and r009.charging_target is not None:
+            fs["r009_low_battery_logged"] = True
+            events.append({
+                "type": "battery_low_reroute",
+                "tick": self.tick,
+                "robot_id": 9,
+                "details": f"R009 battery {r009.battery_pct:.0f}% -> routing to charger ({r009.charging_target[1]},{r009.charging_target[0]})",
+            })
+
+        # Event 5: MoRoOp SLA evaluation once T030 is assigned and completed
+        t30 = self.task_queue.get_by_id(int(fs.get("urgent_order_id", 30)))
+        if t30 and fs.get("urgent_released"):
+            if t30.assigned_robot_id is not None and fs.get("urgent_eval") is None:
+                assigned_r = next((r for r in self.robots if r.robot_id == t30.assigned_robot_id), None)
+                moroop_res: dict[str, Any] = {"available": False, "status": "Unavailable"}
+                if assigned_r:
+                    try:
+                        import sys as _sys
+                        from pathlib import Path as _Path
+                        _root = _Path(__file__).resolve().parents[3]
+                        if str(_root) not in _sys.path:
+                            _sys.path.insert(0, str(_root))
+                        from ml.src.ml_service import predict_job_delay_moroop
+                        moroop_res = predict_job_delay_moroop(
+                            assigned_r, t30, self.robots, self.tick,
+                            model_name=getattr(self.config, "ml_model", "random_forest"),
+                        )
+                    except Exception:
+                        moroop_res = {"available": False, "status": "MoRoOp SLA model unavailable"}
+                fs["urgent_eval"] = {
+                    "order_code": t30.order_code,
+                    "assigned_robot": f"R{t30.assigned_robot_id:03d}",
+                    "assigned_tick": t30.assigned_tick,
+                    "deadline_tick": t30.deadline_tick,
+                    "completed_tick": t30.completed_tick,
+                    "delay_ticks": t30.delay_ticks,
+                    "on_time": t30.on_time,
+                    "moroop_prediction": moroop_res,
+                }
+            elif fs.get("urgent_eval") is not None and t30.status in (TaskStatus.DONE, TaskStatus.FAILED):
+                fs["urgent_eval"]["completed_tick"] = t30.completed_tick
+                fs["urgent_eval"]["delay_ticks"] = t30.delay_ticks
+                fs["urgent_eval"]["on_time"] = t30.on_time
+
+        # Break on Deadlock (Section 10)
+        if self.coordinator and self.coordinator.new_deadlock_this_tick:
+            if getattr(self.config, "break_on_deadlock", False):
+                self.paused = True
+                fs["deadlock_breakpoint_hit"] = True
+        elif self.coordinator and not self.coordinator.active_deadlocks:
+            fs["deadlock_breakpoint_hit"] = False
+
+        # Event 8 & Dock Clearance: once no pending orders remain, idle robots vacate delivery
+        # stations / return to parking immediately so remaining in-flight deliveries can dock.
+        pending_now = self.task_queue.get_pending(include_held=True)
+        if not pending_now and self.coordinator:
+            for r in self.robots:
+                if r.failed or getattr(r, "battery_depleted", False):
+                    continue
+                if r.state == RobotState.IDLE and not r.returning_to_park and not r.parked and r.charging_target is None:
+                    if r.start_pos and (r.row, r.col) != r.start_pos:
+                        r.returning_to_park = True
+                        r.goal = r.start_pos
+                        if self.coordinator._plan_for_robot(r, r.start_pos, self.tick):
+                            r.state = RobotState.MOVING_TO_PICKUP
+                            r.action_label = "Returning"
+                    elif r.start_pos and (r.row, r.col) == r.start_pos:
+                        r.parked = True
+                        r.action_label = "Parked"
+
+        # Event 8: All 30 orders completed -> return all robots to parking -> stop simulation
+        all_tasks = self.task_queue.get_all()
+        if (
+            fs.get("urgent_released")
+            and all_tasks
+            and all(t.status in (TaskStatus.DONE, TaskStatus.FAILED) for t in all_tasks)
+        ):
+            self.dispatch_queue_active = False
+            all_parked = True
+            for r in self.robots:
+                if r.failed or getattr(r, "battery_depleted", False):
+                    continue
+                if r.state == RobotState.CHARGING or r.charging_target is not None:
+                    all_parked = False
+                    continue
+                if r.start_pos and (r.row, r.col) == r.start_pos:
+                    r.parked = True
+                    r.returning_to_park = False
+                    r.action_label = "Parked"
+                    continue
+                all_parked = False
+                if r.state == RobotState.IDLE and not r.returning_to_park and r.start_pos and self.coordinator:
+                    r.returning_to_park = True
+                    r.goal = r.start_pos
+                    if self.coordinator._plan_for_robot(r, r.start_pos, self.tick):
+                        r.state = RobotState.MOVING_TO_PICKUP
+                        r.action_label = "Returning"
+
+            if all_parked and not fs.get("completed_stopped"):
+                fs["completed_stopped"] = True
+                self.running = False
+                self.paused = False
+                events.append({
+                    "type": "simulation_completed",
+                    "tick": self.tick,
+                    "details": f"All {len(all_tasks)} orders processed · all robots parked",
+                })
+
+        return events
 
     def _update_telemetry(self, tick_events: list[dict]) -> None:
         """Record per-cell heatmaps, time-series analytics, and order completion hooks."""
@@ -1477,6 +1986,23 @@ class Simulator:
                 "battery_safety_margin_pct": getattr(self.config, "battery_safety_margin_pct", 10.0),
                 "ml_enabled": getattr(self.config, "ml_enabled", False),
                 "ml_model": getattr(self.config, "ml_model", "random_forest"),
+                "scenario_id": getattr(self.config, "scenario_id", None),
+                "break_on_deadlock": getattr(self.config, "break_on_deadlock", False),
+                "fallen_package_enabled": getattr(self.config, "fallen_package_enabled", True),
+            },
+            "dynamic_obstacles": [[r, c] for r, c in sorted(self.dynamic_obstacles)],
+            "layout_meta": get_festival_sale_metadata() if self._is_festival_sale() else None,
+            "festival_state": self.festival_state if self._is_festival_sale() else None,
+            "algo_inspector": {
+                "latest_trace": self.latest_algo_trace,
+                "traces_by_key": self.algo_traces_by_key,
+            },
+            "station_status": {
+                f"{r},{c}": {
+                    "holder": self.coordinator.station_locks.get((r, c)) if self.coordinator else None,
+                    "queue": list(self.coordinator.station_queues.get((r, c), [])) if self.coordinator else [],
+                }
+                for r, c in (self.coordinator.delivery_stations if self.coordinator else [])
             },
             "ml_predictions": self.ml_predictions[:12],
             "ml_warnings_count": self.ml_warnings_count,
@@ -1500,8 +2026,11 @@ class Simulator:
                 for c in range(self.grid.width)
                 if self.grid.cell_type(r, c).value == 1
             ],
-            "events": self.events_log[-30:],
+            "events": self.events_log[-100:],
             "metrics": metrics.to_dict(),
+            "performance_details": {
+                "total_planning_time_ms": self.metrics.total_planning_time_ms(),
+            },
             "heatmaps": {
                 "congestion": self.congestion_heat,
                 "conflicts": self.conflict_heat,

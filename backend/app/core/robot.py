@@ -112,7 +112,20 @@ class Robot:
     # Dynamic replan & path telemetry
     previous_path: list[tuple[int, int]] = field(default_factory=list)
     last_replan_ms: float = 0.0
+    last_plan_cost: float = 0.0
+    previous_plan_cost: float = 0.0
+    last_plan_nodes: int = 0
     blocked_reason: str | None = None
+    # Lifecycle & coordination display fields (used by Festival Sale / Inspector)
+    loading_ticks_remaining: int = 0
+    unloading_ticks_remaining: int = 0
+    in_deadlock: bool = False
+    in_bay: bool = False
+    returning_to_park: bool = False
+    parked: bool = False
+    requested_next: tuple[int, int] | None = None
+    approved_next: tuple[int, int] | None = None
+    action_label: str = "Idle"
     # Completed trail & Explainable Decision (Phase 9)
     trail: list[tuple[int, int]] = field(default_factory=list)
     decision: dict = field(default_factory=lambda: {
@@ -150,17 +163,32 @@ class Robot:
         self.start_task_tick = tick
         self.previous_path = []
 
-    def set_path(self, path: list[tuple[int, int]], goal: tuple[int, int], replan_ms: float | None = None) -> None:
+    def set_path(
+        self,
+        path: list[tuple[int, int]],
+        goal: tuple[int, int],
+        replan_ms: float | None = None,
+        cost: float | None = None,
+        nodes: int | None = None,
+    ) -> None:
         """Update the robot's planned path and goal."""
         if self.path and goal == self.goal:
             self.previous_path = list(self.path)
+            self.previous_plan_cost = self.last_plan_cost
         else:
             self.previous_path = []
+            self.previous_plan_cost = 0.0
         self.path = list(path)
         self.goal = goal
         self.blocked_reason = None
         if replan_ms is not None:
             self.last_replan_ms = round(replan_ms, 3)
+        if cost is not None:
+            self.last_plan_cost = round(float(cost), 2)
+        else:
+            self.last_plan_cost = float(len(path))
+        if nodes is not None:
+            self.last_plan_nodes = int(nodes)
 
     def set_decision(
         self,
@@ -224,8 +252,20 @@ class Robot:
             "path": [[r, c] for r, c in self.path],
             "previous_path": [[r, c] for r, c in self.previous_path],
             "last_replan_ms": round(self.last_replan_ms, 3),
+            "last_plan_cost": round(self.last_plan_cost, 2),
+            "previous_plan_cost": round(self.previous_plan_cost, 2),
+            "last_plan_nodes": self.last_plan_nodes,
             "blocked_reason": self.blocked_reason,
             "flagged_blocked": self.state == RobotState.BLOCKED,
+            "in_deadlock": self.in_deadlock,
+            "in_bay": self.in_bay,
+            "returning_to_park": self.returning_to_park,
+            "parked": self.parked,
+            "loading": self.loading_ticks_remaining > 0,
+            "unloading": self.unloading_ticks_remaining > 0,
+            "requested_next": list(self.requested_next) if self.requested_next else None,
+            "approved_next": list(self.approved_next) if self.approved_next else None,
+            "action_label": self.action_label,
             "goal": list(self.goal) if self.goal else None,
             "carrying": self.carrying_task,
             "task_id": self.task_id,

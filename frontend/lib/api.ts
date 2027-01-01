@@ -140,6 +140,20 @@ export const api = {
   step: () => request('/api/sim/step', { method: 'POST' }),
 
   /**
+   * HTTP POST /api/sim/next-event
+   * Advances simulation tick-by-tick until the next meaningful event occurs.
+   */
+  nextEvent: (max_ticks = 200) =>
+    request(`/api/sim/next-event?max_ticks=${max_ticks}`, { method: 'POST' }),
+
+  /**
+   * HTTP GET /api/sim/inspector/catalog
+   * Fetches the reviewed allowlist of backend algorithm source excerpts.
+   */
+  getInspectorCatalog: () =>
+    request<{ algorithms: Record<string, any> }>('/api/sim/inspector/catalog'),
+
+  /**
    * HTTP POST /api/sim/reset
    * Resets simulation clock to tick 0, clears tasks and reservations, and respawns fleet.
    */
@@ -522,6 +536,24 @@ export const api = {
     timeout_ms?: number;
   }) =>
     request('/api/compare/scaling', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  /** HTTP POST /api/compare/festival-sale — benchmark Festival Sale across algorithms */
+  compareFestivalSale: (params: {
+    planners?: string[];
+    seed?: number;
+    fallen_package_enabled?: boolean;
+    compare_fallen_package?: boolean;
+    max_ticks?: number;
+  }) =>
+    request<{
+      scenario_id: string;
+      seed: number;
+      max_ticks: number;
+      results: any[];
+    }>('/api/compare/festival-sale', {
       method: 'POST',
       body: JSON.stringify(params),
     }),

@@ -31,7 +31,9 @@ import {
 import { useSimContext } from '../../lib/SimContext';
 import { api } from '../../lib/api';
 import WarehouseCanvas from '../../components/WarehouseCanvas';
-import type { ManualPickDraft, ScenarioMeta, SimEvent, SimState } from '../../lib/types';
+import RobotStateTable from '../../components/RobotStateTable';
+import AlgorithmInspector from '../../components/AlgorithmInspector';
+import type { AlgoCatalogEntry, ManualPickDraft, ScenarioMeta, SimEvent, SimState } from '../../lib/types';
 
 const Warehouse3D = dynamic(() => import('../../components/Warehouse3D'), {
   ssr: false,
@@ -86,38 +88,54 @@ function validateSharedScenarioPayload(raw: any): Record<string, unknown> | null
   };
 }
 
-function formatEventLine(ev: SimEvent): { badgeColor: string; text: string } {
+function formatEventLine(ev: SimEvent): { badgeColor: string; tag: string; text: string } {
   const rCode = ev.robot_id !== undefined ? `R${String(ev.robot_id).padStart(3, '0')}` : '';
   const tCode = ev.task_id !== undefined ? `T${String(ev.task_id).padStart(3, '0')}` : '';
-  const tickStr = `T+${String(ev.tick).padStart(3, '0')}`;
+  const tickStr = `t=${String(ev.tick).padStart(3, '0')}`;
 
   switch (ev.type) {
+    case 'scenario_init':
+      return { badgeColor: 'text-sky-400', tag: 'INIT', text: `${tickStr}  INIT      ${ev.details || 'Scenario initialized'}` };
     case 'robot_created':
-      return { badgeColor: 'text-slate-400', text: `${tickStr} — ${ev.details || `${rCode} initialized`}` };
+      return { badgeColor: 'text-slate-400', tag: 'INIT', text: `${tickStr}  INIT      ${ev.details || `${rCode} initialized`}` };
     case 'task_assigned':
-      return { badgeColor: 'text-indigo-400', text: `${tickStr} — ${tCode} assigned to ${rCode}` };
+      return { badgeColor: 'text-sky-400', tag: 'ASSIGN', text: `${tickStr}  ASSIGN    ${ev.details || `${rCode} ${tCode}`}` };
+    case 'pickup':
+      return { badgeColor: 'text-emerald-400', tag: 'PICKUP', text: `${tickStr}  PICKUP    ${rCode} loaded ${tCode}` };
     case 'task_completed':
-      return { badgeColor: 'text-emerald-400', text: `${tickStr} — ${tCode} delivered by ${rCode}` };
+      return { badgeColor: 'text-emerald-400', tag: 'DONE', text: `${tickStr}  DONE      ${rCode} delivered ${tCode}` };
     case 'collision':
-      return { badgeColor: 'text-rose-400', text: `${tickStr} — COLLISION (${ev.collision || rCode})` };
+      return { badgeColor: 'text-rose-400', tag: 'COLLIDE', text: `${tickStr}  COLLIDE   ${ev.collision || rCode}` };
     case 'conflict_resolved':
-      return { badgeColor: 'text-amber-300', text: `${tickStr} — ${rCode} conflict prevented (yield/replan)` };
+      return { badgeColor: 'text-amber-300', tag: 'WAIT', text: `${tickStr}  WAIT      ${rCode} conflict prevented` };
+    case 'dynamic_obstacle':
+      return { badgeColor: 'text-rose-400', tag: 'BLOCK', text: `${tickStr}  BLOCK     ${ev.details || 'Dynamic obstacle detected'}` };
     case 'replan':
-      return { badgeColor: 'text-sky-400', text: `${tickStr} — ${rCode} path replanned` };
+      return { badgeColor: 'text-sky-300', tag: 'REPLAN', text: `${tickStr}  REPLAN    ${ev.details || `${rCode} alternative route`}` };
+    case 'deadlock_detected':
+      return { badgeColor: 'text-rose-400', tag: 'CYCLE', text: `${tickStr}  CYCLE     ${ev.details || `Deadlock ${rCode}`}` };
+    case 'deadlock_yielding':
+      return { badgeColor: 'text-emerald-400', tag: 'YIELD', text: `${tickStr}  YIELD     ${ev.details || `${rCode} moving to passing bay`}` };
     case 'deadlock_resolved':
-      return {
-        badgeColor: 'text-amber-400',
-        text: `${tickStr} — Deadlock broken (${ev.cycle ? `cycle ${ev.cycle.join('->')}` : rCode})`,
-      };
-    case 'obstacle_added':
-      return { badgeColor: 'text-orange-400', text: `${tickStr} — Dynamic obstacle injected` };
+      return { badgeColor: 'text-emerald-300', tag: 'CLEAR', text: `${tickStr}  CLEAR     ${ev.details || 'Circular dependency resolved'}` };
+    case 'urgent_order_released':
+      return { badgeColor: 'text-amber-300', tag: 'URGENT', text: `${tickStr}  URGENT    ${ev.details || `${tCode} released`}` };
+    case 'battery_low_reroute':
+    case 'charging_started':
+    case 'charging_completed':
+      return { badgeColor: 'text-emerald-300', tag: 'POWER', text: `${tickStr}  POWER     ${ev.details || `${rCode} ${ev.type.replace(/_/g, ' ')}`}` };
+    case 'ml_conflict_warning':
+      return { badgeColor: 'text-indigo-300', tag: 'ML-RISK', text: `${tickStr}  ML-RISK   ${ev.details || `${rCode} conflict warning`}` };
+    case 'simulation_completed':
+      return { badgeColor: 'text-emerald-400', tag: 'STOP', text: `${tickStr}  STOP      ${ev.details || 'All orders processed'}` };
     case 'robot_disabled':
     case 'cargo_handoff':
-      return { badgeColor: 'text-rose-300', text: `${tickStr} — ${ev.details || `${rCode} event (${ev.type})`}` };
+      return { badgeColor: 'text-rose-300', tag: 'FAULT', text: `${tickStr}  FAULT     ${ev.details || `${rCode} ${ev.type}`}` };
     default:
       return {
         badgeColor: 'text-slate-300',
-        text: `${tickStr} — ${ev.details || `${ev.type}${rCode ? ` (${rCode})` : ''}`}`,
+        tag: ev.type.toUpperCase().slice(0, 8),
+        text: `${tickStr}  ${ev.type.toUpperCase().slice(0, 8).padEnd(8)}  ${ev.details || rCode}`,
       };
   }
 }
@@ -151,7 +169,12 @@ export default function SimulatorPage() {
   } | null>(null);
   const [showDebugger, setShowDebugger] = useState(false);
   const [showTrail, setShowTrail] = useState(true);
+  const [showPaths, setShowPaths] = useState(true);
   const [showAiLog, setShowAiLog] = useState(false);
+  const [showAiCard, setShowAiCard] = useState(false);
+  const [algoCatalog, setAlgoCatalog] = useState<Record<string, AlgoCatalogEntry>>({});
+  const [inspectorAlgoKey, setInspectorAlgoKey] = useState<string>('auto');
+  const [logFilter, setLogFilter] = useState<'all' | 'alerts' | 'tasks' | 'replan'>('all');
 
   // Zoom, Pan, Fullscreen
   const [zoom, setZoom] = useState(1);
@@ -188,10 +211,14 @@ export default function SimulatorPage() {
   const [replayFrames, setReplayFrames] = useState<SimState[]>([]);
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
 
-  // Load scenarios & shared link parameters once
+  // Load scenarios, inspector catalog & shared link parameters once
   useEffect(() => {
     api.getScenarios()
       .then((res) => setScenarios(res.scenarios || []))
+      .catch(() => {});
+
+    api.getInspectorCatalog()
+      .then((res) => setAlgoCatalog(res.algorithms || {}))
       .catch(() => {});
 
     if (typeof window !== 'undefined') {
@@ -235,6 +262,40 @@ export default function SimulatorPage() {
   }, [state, replayIndex]);
 
   const activeState = replayIndex !== null && replayFrames[replayIndex] ? replayFrames[replayIndex] : state;
+
+  // Keep scenario dropdown synced with backend state
+  useEffect(() => {
+    if (activeState?.config?.scenario_id) {
+      setSelectedScenarioId(activeState.config.scenario_id);
+    }
+  }, [activeState?.config?.scenario_id]);
+
+  // Keyboard shortcuts: Space = Start/Pause/Resume, Right Arrow = Single Step
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setReplayIndex(null);
+        if (activeState?.running && !activeState?.paused) {
+          api.pause().then(refresh).catch(() => {});
+        } else if (activeState?.paused) {
+          api.resume().then(refresh).catch(() => {});
+        } else {
+          api.start().then(refresh).catch(() => {});
+        }
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        setReplayIndex(null);
+        api.step().then(refresh).catch(() => {});
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeState?.running, activeState?.paused, refresh]);
 
   // Guided 60s demo timer
   useEffect(() => {
@@ -404,12 +465,56 @@ export default function SimulatorPage() {
   const handleToggleFullscreen = () => {
     const el = canvasBoxRef.current;
     if (!el) return;
-    if (!document.fullscreenElement) {
-      el.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
+    if (!document.fullscreenElement && !isFullscreen) {
+      if (el.requestFullscreen) {
+        el.requestFullscreen()
+          .then(() => {
+            setIsFullscreen(true);
+            setPan({ x: 0, y: 0 });
+          })
+          .catch(() => {
+            setIsFullscreen(true);
+            setPan({ x: 0, y: 0 });
+          });
+      } else {
+        setIsFullscreen(true);
+        setPan({ x: 0, y: 0 });
+      }
+    } else if (document.fullscreenElement) {
+      document.exitFullscreen?.()
+        .then(() => {
+          setIsFullscreen(false);
+          setPan({ x: 0, y: 0 });
+        })
+        .catch(() => {
+          setIsFullscreen(false);
+        });
     } else {
-      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+      setIsFullscreen(false);
+      setPan({ x: 0, y: 0 });
     }
   };
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreen(active);
+      setPan({ x: 0, y: 0 });
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, []);
 
   const handleQuickAssignModal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -478,35 +583,76 @@ export default function SimulatorPage() {
     return { pickups, dropoffs };
   }, [activeState?.grid]);
 
-  // Combined initial + live log lines for dark navy log panel matching Screenshot 3
-  const logEntries = useMemo(() => {
+  // Combined initial + live log lines + severity filtering
+  const ALERT_EVENT_TYPES = useMemo(
+    () => new Set(['collision', 'deadlock_detected', 'deadlock_yielding', 'deadlock_resolved', 'dynamic_obstacle', 'conflict_resolved', 'robot_disabled', 'battery_low_reroute', 'ml_conflict_warning']),
+    []
+  );
+  const TASK_EVENT_TYPES = useMemo(
+    () => new Set(['scenario_init', 'task_assigned', 'pickup', 'task_completed', 'urgent_order_released', 'simulation_completed']),
+    []
+  );
+
+  const filteredRawEvents = useMemo(() => {
     const evs = activeState?.events ?? [];
-    const formatted = evs.slice().reverse().map((ev, i) => ({
+    if (logFilter === 'all') return evs;
+    if (logFilter === 'alerts') return evs.filter((e) => ALERT_EVENT_TYPES.has(e.type));
+    if (logFilter === 'tasks') return evs.filter((e) => TASK_EVENT_TYPES.has(e.type));
+    return evs.filter((e) => e.type === 'replan');
+  }, [activeState?.events, logFilter, ALERT_EVENT_TYPES, TASK_EVENT_TYPES]);
+
+  const logEntries = useMemo(() => {
+    const formatted = filteredRawEvents.slice().reverse().map((ev, i) => ({
       id: `${ev.tick}-${ev.type}-${i}`,
       ...formatEventLine(ev),
     }));
-    if (formatted.length === 0 && activeState) {
-      const boot: Array<{ id: string; badgeColor: string; text: string }> = [
+    if (formatted.length === 0 && activeState && logFilter === 'all') {
+      return [
         {
           id: 'boot-init',
           badgeColor: 'text-slate-300',
-          text: `Warehouse initialized. Loaded ${robots.length} robots (${activeState.grid.width}x${activeState.grid.height}).`,
+          tag: 'INIT',
+          text: `t=000  INIT      Warehouse initialized · ${robots.length} robots (${activeState.grid.width}x${activeState.grid.height})`,
         },
-        ...(activeState.tasks || []).slice(-6).reverse().map((t, idx) => ({
+        ...(activeState.tasks || []).slice(0, 4).map((t, idx) => ({
           id: `boot-t-${idx}`,
-          badgeColor: 'text-indigo-400',
-          text: `T${String(t.task_id).padStart(3, '0')} queued -> (${t.dropoff[0]},${t.dropoff[1]})`,
-        })),
-        ...robots.slice(0, 6).map((r) => ({
-          id: `boot-r-${r.id}`,
-          badgeColor: 'text-slate-400',
-          text: `R${String(r.id).padStart(3, '0')} ready at (${r.row},${r.col})`,
+          badgeColor: 'text-sky-400',
+          tag: 'QUEUE',
+          text: `t=000  QUEUE     T${String(t.task_id).padStart(3, '0')} (${t.pickup[1]},${t.pickup[0]}) -> (${t.dropoff[1]},${t.dropoff[0]})`,
         })),
       ];
-      return boot;
     }
     return formatted;
-  }, [activeState, robots]);
+  }, [filteredRawEvents, activeState, robots.length, logFilter]);
+
+  const handleExportCsv = () => {
+    const evs = activeState?.events ?? [];
+    const header = 'tick,event_type,robot_id,task_id,details\n';
+    const rows = evs
+      .map((ev) => {
+        const det = String(ev.details ?? '').replace(/"/g, '""');
+        return `${ev.tick},${ev.type},${ev.robot_id ?? ''},${ev.task_id ?? ''},"${det}"`;
+      })
+      .join('\n');
+    const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `wareswarm-events-tick-${activeState?.tick ?? 0}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const breakOnDeadlock = Boolean(activeState?.config?.break_on_deadlock);
+  const isDeadlockBreakpoint = Boolean(activeState?.festival_state?.deadlock_breakpoint_hit && activeState?.paused);
+  const totalOrdersCount = Math.max(activeState?.tasks?.length ?? 0, (activeState?.metrics?.tasks_completed ?? 0) + (activeState?.metrics?.tasks_pending ?? 0) + (activeState?.metrics?.tasks_in_flight ?? 0));
+  const statusBadge = isDeadlockBreakpoint
+    ? { label: 'Deadlock breakpoint', dot: 'bg-rose-500', text: 'text-rose-600' }
+    : activeState?.festival_state?.completed_stopped
+    ? { label: 'Completed', dot: 'bg-emerald-500', text: 'text-emerald-700' }
+    : activeState?.running && !activeState?.paused
+    ? { label: 'Running', dot: 'bg-emerald-500', text: 'text-emerald-700' }
+    : { label: 'Paused', dot: 'bg-indigo-500', text: 'text-slate-600' };
 
   return (
     <div className="space-y-4">
@@ -592,11 +738,13 @@ export default function SimulatorPage() {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white keep-white text-xs font-semibold shadow-sm transition-colors"
             >
               <Play className="w-3.5 h-3.5" />
-              <span>Start</span>
+            <span>
+              {activeState?.paused ? 'Resume' : 'Start'}
+            </span>
             </button>
           )}
 
-          {/* Step & Reset */}
+          {/* Step, Next Event & Reset */}
           <button
             type="button"
             onClick={() => {
@@ -605,7 +753,7 @@ export default function SimulatorPage() {
                 .then(refresh)
                 .catch((e: any) => showToast(e?.message || 'Unable to step simulation (backend unreachable)'));
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
           >
             <StepForward className="w-3.5 h-3.5" />
             <span>Step</span>
@@ -620,20 +768,20 @@ export default function SimulatorPage() {
                 .then(refresh)
                 .catch((e: any) => showToast(e?.message || 'Unable to reset simulation (backend unreachable)'));
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset</span>
           </button>
 
           {/* Divider + Speed */}
-          <div className="h-6 w-px bg-slate-200 mx-1 hidden sm:block" />
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-            <span className="text-[11px] font-medium text-slate-500 px-2">Speed</span>
+          <div className="h-5 w-px bg-slate-200 mx-0.5 hidden sm:block" />
+          <div className="flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg">
             {[
               { label: 'Slow', val: 0.5 },
-              { label: 'Normal', val: 1.0 },
-              { label: 'Fast', val: 2.5 },
+              { label: '1x', val: 1.0 },
+              { label: '2x', val: 2.0 },
+              { label: '4x', val: 4.0 },
             ].map((sp) => {
               const active = Math.abs(activeSpeed - sp.val) < 0.35;
               return (
@@ -641,7 +789,7 @@ export default function SimulatorPage() {
                   key={sp.label}
                   type="button"
                   onClick={() => handleSpeedPreset(sp.val)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
                     active
                       ? 'bg-[#4F46E5] text-white keep-white shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
@@ -653,18 +801,16 @@ export default function SimulatorPage() {
             })}
           </div>
 
-          <div className="h-6 w-px bg-slate-200 mx-1 hidden sm:block" />
-
           {/* Algorithm Selector */}
           <select
             value={currentPlanner}
             onChange={(e) => handleConfigure({ planner: e.target.value })}
             aria-label="Pathfinding Algorithm"
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/30"
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/30"
           >
             {plannerOptions.map((p) => (
               <option key={p.id} value={p.id}>
-                Algo: {p.label}
+                {p.label}
               </option>
             ))}
           </select>
@@ -674,7 +820,7 @@ export default function SimulatorPage() {
             value={selectedScenarioId}
             onChange={(e) => handleLoadScenario(e.target.value)}
             aria-label="Scenario Selector"
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 max-w-[180px] focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/30"
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 max-w-[210px] focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/30"
           >
             {scenarios.length > 0 ? (
               scenarios.map((sc) => (
@@ -684,41 +830,72 @@ export default function SimulatorPage() {
               ))
             ) : (
               <>
-                <option value="small_warehouse_demo">Normal Operations</option>
-                <option value="high_traffic_warehouse">High Traffic</option>
-                <option value="deadlock_recovery_challenge">Deadlock Challenge</option>
+                <option value="small_warehouse_demo">1. Small Warehouse Demo</option>
+                <option value="autonomous_festival_sale">16. Autonomous Festival Sale Warehouse</option>
               </>
             )}
           </select>
 
           {/* Auto vs Manual Task Input Toggle */}
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+          <div className="flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg">
             <span className="text-[11px] font-medium text-slate-500 px-1.5">Tasks</span>
             <button
               type="button"
-              onClick={() => handleConfigure({ auto_assign_tasks: true, task_rate: 0.45 })}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+              onClick={() => handleConfigure({ auto_assign_tasks: true, task_rate: selectedScenarioId === 'autonomous_festival_sale' ? 0.0 : 0.45 })}
+              className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
                 (activeState?.config?.auto_assign_tasks ?? true)
                   ? 'bg-[#4F46E5] text-white keep-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
-              title="Automatically generate and assign warehouse orders"
             >
               Auto
             </button>
             <button
               type="button"
               onClick={() => handleConfigure({ auto_assign_tasks: false, task_rate: 0.0 })}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+              className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
                 !(activeState?.config?.auto_assign_tasks ?? true)
                   ? 'bg-[#4F46E5] text-white keep-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
-              title="Manual user input only — robots wait for your Pickup and Destination"
             >
               Manual
             </button>
           </div>
+
+          {/* Break on deadlock & Paths checkboxes */}
+          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer select-none px-1">
+            <input
+              type="checkbox"
+              checked={breakOnDeadlock}
+              onChange={(e) => handleConfigure({ break_on_deadlock: e.target.checked })}
+              className="accent-[#4F46E5] rounded"
+            />
+            <span>Break on deadlock</span>
+          </label>
+
+          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer select-none px-1">
+            <input
+              type="checkbox"
+              checked={showPaths}
+              onChange={(e) => setShowPaths(e.target.checked)}
+              className="accent-[#4F46E5] rounded"
+            />
+            <span>Paths</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => {
+              setReplayIndex(null);
+              api.nextEvent()
+                .then(refresh)
+                .catch((e: any) => showToast(e?.message || 'Unable to advance to next event'));
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+          >
+            <span>Next event →</span>
+          </button>
 
           {/* Dark Assign Task Button */}
           <button
@@ -738,7 +915,7 @@ export default function SimulatorPage() {
               }));
               setAssignModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white keep-white text-xs font-semibold transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white keep-white text-xs font-semibold transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Assign Task</span>
@@ -748,36 +925,36 @@ export default function SimulatorPage() {
           <button
             type="button"
             onClick={() => setClickMode((m) => (m === 'obstacle' ? 'none' : 'obstacle'))}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
               clickMode === 'obstacle'
                 ? 'bg-amber-50 border-amber-400 text-amber-800'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
-            <Pencil className="w-3.5 h-3.5" />
-            <span>Add Obstacle</span>
+            <Pencil className="w-3 h-3" />
+            <span>Obstacle</span>
           </button>
           <button
             type="button"
             onClick={() => setClickMode((m) => (m === 'erase_obstacle' ? 'none' : 'erase_obstacle'))}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
               clickMode === 'erase_obstacle'
                 ? 'bg-rose-50 border-rose-400 text-rose-800'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
-            <Eraser className="w-3.5 h-3.5" />
+            <Eraser className="w-3 h-3" />
             <span>Remove</span>
           </button>
         </div>
 
-        {/* Right Utilities & Counters */}
-        <div className="flex items-center gap-2.5 ml-auto">
+        {/* Right Utilities & Status / Tick Counter */}
+        <div className="flex items-center gap-2 ml-auto">
           <div className="flex bg-slate-100 p-0.5 rounded-lg text-xs font-medium">
             <button
               type="button"
               onClick={() => setViewMode('2d')}
-              className={`px-2.5 py-1 rounded-md ${
+              className={`px-2 py-1 rounded-md ${
                 viewMode === '2d' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
               }`}
             >
@@ -786,7 +963,7 @@ export default function SimulatorPage() {
             <button
               type="button"
               onClick={() => setViewMode('3d')}
-              className={`px-2.5 py-1 rounded-md ${
+              className={`px-2 py-1 rounded-md ${
                 viewMode === '3d' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
               }`}
             >
@@ -811,115 +988,120 @@ export default function SimulatorPage() {
             type="button"
             onClick={handleShare}
             title="Copy shareable scenario URL"
-            className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
           >
             <Share2 className="w-3.5 h-3.5" />
           </button>
 
-          <div className="flex items-center gap-3 pl-2 text-xs text-slate-500 font-medium">
-            <span>
-              Tick: <strong className="font-mono text-slate-900">{activeState?.tick ?? 0}</strong>
+          <div className="flex items-center gap-2.5 pl-2 border-l border-slate-200 text-xs font-medium">
+            <span className={`inline-flex items-center gap-1.5 ${statusBadge.text}`}>
+              <span className={`w-2 h-2 rounded-full ${statusBadge.dot}`} />
+              <span>{statusBadge.label}</span>
             </span>
-            <span>
-              Robots: <strong className="font-mono text-slate-900">{robots.length}</strong>
+            <span className="font-mono font-bold text-slate-900">
+              Tick {String(activeState?.tick ?? 0).padStart(3, '0')}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Main 65% / 35% Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* LEFT SECTION: Warehouse Grid + Legend */}
-        <div className="lg:col-span-8 space-y-2.5">
-          <div ref={canvasBoxRef} className="ws-card p-4 relative bg-white dark:bg-[#11141C]">
-            {/* Legend Strip matching Screenshot 3 */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-2 border-b border-slate-100">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-slate-600">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-[#F1F5F9] border border-slate-300" /> Empty
+      {/* Main 65% / 35% Two-Column Engineering Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* LEFT COLUMN (~65%): Warehouse Grid + Legend + Live Event Log */}
+        <div className="lg:col-span-8 space-y-3">
+          <div
+            ref={canvasBoxRef}
+            className={
+              isFullscreen
+                ? 'fixed inset-0 z-50 bg-white dark:bg-[#11141C] w-screen h-screen box-border p-4 flex flex-col overflow-hidden'
+                : 'bg-white dark:bg-[#11141C] border border-slate-200 dark:border-slate-800 rounded-md p-3 flex flex-col relative'
+            }
+          >
+            {/* Grid Header Strip */}
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200/80 dark:border-slate-800">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Warehouse grid
                 </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-[#1E293B]" /> Wall
+                <span className="text-[11px] font-mono text-slate-400">
+                  {activeState?.grid.width ?? 30} &times; {activeState?.grid.height ?? 20}
                 </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-[#F59E0B]" /> Obstacle
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-[#CBD5E1]" /> Storage
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-[#34D399]" /> Pickup
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-[#38BDF8]" /> Delivery
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-[#A5B4FC]" /> Path
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-[#8B5CF6]" /> Robot
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-rose-500/30 border border-rose-500" /> Risk Zone
-                </span>
+                {selectedRobotId !== null && (
+                  <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                    Selected: R{String(selectedRobotId).padStart(3, '0')}
+                  </span>
+                )}
               </div>
 
-              {/* Compact Canvas Controls */}
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.min(2.5, z + 0.2))}
-                  className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"
-                  title="Zoom In"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.max(0.6, z - 0.2))}
-                  className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"
-                  title="Zoom Out"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPanMode((p) => !p)}
-                  className={`p-1.5 rounded-lg border text-xs ${
-                    panMode ? 'bg-[#EEF2FF] border-indigo-300 text-[#4F46E5]' : 'border-slate-200 text-slate-500'
-                  }`}
-                  title="Pan Canvas"
-                >
-                  <Hand className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setZoom(1);
-                    setPan({ x: 0, y: 0 });
-                  }}
-                  className="px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-mono text-slate-600 hover:bg-slate-50"
-                >
-                  1:1
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleFullscreen}
-                  className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"
-                  title="Toggle Fullscreen"
-                >
-                  {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-                </button>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-slate-400">
+                  {selectedRobotId !== null ? `R${String(selectedRobotId).padStart(3, '0')}` : 'All robots'}
+                </span>
+                {selectedRobotId !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRobotId(null)}
+                    className="text-[11px] font-medium text-[#4F46E5] hover:underline"
+                  >
+                    Show all
+                  </button>
+                )}
+                <div className="flex items-center gap-1 ml-1">
+                  <button
+                    type="button"
+                    onClick={() => setZoom((z) => Math.min(2.5, z + 0.2))}
+                    className="p-1 rounded border border-slate-200 text-slate-500 hover:bg-slate-50"
+                    title="Zoom In"
+                  >
+                    <ZoomIn className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoom((z) => Math.max(0.6, z - 0.2))}
+                    className="p-1 rounded border border-slate-200 text-slate-500 hover:bg-slate-50"
+                    title="Zoom Out"
+                  >
+                    <ZoomOut className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPanMode((p) => !p)}
+                    className={`p-1 rounded border text-xs ${
+                      panMode ? 'bg-[#EEF2FF] border-indigo-300 text-[#4F46E5]' : 'border-slate-200 text-slate-500'
+                    }`}
+                    title="Pan Canvas"
+                  >
+                    <Hand className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setZoom(1);
+                      setPan({ x: 0, y: 0 });
+                    }}
+                    className="px-1.5 py-0.5 rounded border border-slate-200 text-[10px] font-mono text-slate-600 hover:bg-slate-50"
+                  >
+                    1:1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleFullscreen}
+                    className="p-1 rounded border border-slate-200 text-slate-500 hover:bg-slate-50"
+                    title="Toggle Fullscreen"
+                  >
+                    {isFullscreen ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                  </button>
+                </div>
               </div>
             </div>
 
             {/* Interactive 2-Click Pick Guide */}
             {clickMode === 'assign_robot' && (
-              <div className="mb-3 px-3.5 py-2 rounded-xl bg-[#EEF2FF] border border-indigo-200 flex items-center justify-between text-xs text-[#4F46E5] font-medium">
+              <div className="mb-2 px-3 py-1.5 rounded bg-[#EEF2FF] border border-indigo-200 flex items-center justify-between text-xs text-[#4F46E5] font-medium">
                 <span>
                   {manualDraft.step === 'pickup'
                     ? 'Step 1: Click any traversable Pickup cell on the grid.'
-                    : `Step 2: Pickup set at (${manualDraft.pickup?.[0]}, ${manualDraft.pickup?.[1]}). Now click the Destination cell on the grid.`}
+                    : `Step 2: Pickup set at (${manualDraft.pickup?.[1]}, ${manualDraft.pickup?.[0]}). Now click the Destination cell on the grid.`}
                 </span>
                 <button
                   type="button"
@@ -935,7 +1117,13 @@ export default function SimulatorPage() {
             )}
 
             {/* Canvas Container */}
-            <div className="relative w-full h-[500px] sm:h-[540px] rounded-xl overflow-hidden bg-slate-50">
+            <div
+              className={
+                isFullscreen
+                  ? 'relative w-full flex-1 min-h-0 rounded overflow-hidden bg-white dark:bg-[#0B0E14]'
+                  : 'relative w-full h-[460px] sm:h-[490px] rounded overflow-hidden bg-white dark:bg-[#0B0E14]'
+              }
+            >
               {viewMode === '2d' ? (
                 <WarehouseCanvas
                   state={activeState}
@@ -953,6 +1141,7 @@ export default function SimulatorPage() {
                   heatmapOpacity={heatmapOpacity}
                   showDebugger={showDebugger}
                   showTrail={showTrail}
+                  showPaths={showPaths}
                   onHoverCell={setHoverCellInfo}
                 />
               ) : (
@@ -967,18 +1156,102 @@ export default function SimulatorPage() {
 
               {/* Hover coordinate / heatmap tooltip */}
               {hoverCellInfo && (
-                <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-lg bg-slate-900/90 text-white keep-white text-[11px] font-mono">
-                  Cell ({hoverCellInfo.row}, {hoverCellInfo.col})
+                <div className="pointer-events-none absolute bottom-2 left-2 px-2 py-1 rounded bg-slate-900/90 text-white keep-white text-[11px] font-mono">
+                  Cell ({hoverCellInfo.col}, {hoverCellInfo.row})
                   {heatmapMode !== 'none' &&
                     ` · heat=${hoverCellInfo.heatValue.toFixed(1)} · waits=${hoverCellInfo.waitTicks}`}
                 </div>
               )}
             </div>
+
+            {/* Grid Legend */}
+            <div className="shrink-0 pt-2.5 mt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#4F46E5]" /> Robot
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#F59E0B]" /> Rack
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#059669]" /> Pickup
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#0284C7]" /> Delivery
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#475569]" /> Charger
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#0D9488]" /> Passing bay
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#DC2626]" /> Blocked
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 border-t-2 border-dashed border-[#6366F1]" /> Path
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500">
+          {/* Live Simulation Event Log (Dark Terminal) */}
+          <div className="rounded-md bg-[#0F172A] border border-slate-800 p-3 text-slate-200 dark-terminal keep-dark">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-800">
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-semibold text-white keep-white">
+                  Event log
+                </span>
+                <span className="text-[11px] font-mono text-slate-400">
+                  {logEntries.length} records
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1">
+                  {([
+                    { id: 'all', label: 'All' },
+                    { id: 'alerts', label: 'Alerts' },
+                    { id: 'tasks', label: 'Tasks' },
+                    { id: 'replan', label: 'Replan' },
+                  ] as const).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setLogFilter(f.id)}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors ${
+                        logFilter === f.id
+                          ? 'bg-[#4F46E5] text-white keep-white'
+                          : 'bg-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="text-[11px] font-mono text-slate-300 hover:text-white px-2 py-0.5 rounded border border-slate-700 hover:border-slate-500"
+                >
+                  Export CSV ↓
+                </button>
+              </div>
+            </div>
+            <div className="h-[175px] overflow-y-auto space-y-1 font-mono text-[11px] leading-relaxed pr-1">
+              {logEntries.length === 0 ? (
+                <div className="text-slate-500">No matching events recorded.</div>
+              ) : (
+                logEntries.map((item) => (
+                  <div key={item.id} className={item.badgeColor}>
+                    {item.text}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Keyboard shortcut hint & replay scrubber */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px] text-slate-500">
             <span>
-              Click any robot to view its details and path. Use Add/Remove Obstacle to edit the map live; affected paths re-plan automatically.
+              Space to run or pause &middot; Right arrow to step &middot; Select a robot or fleet row to inspect its path &middot; Changing the planner resets the run.
             </span>
             {replayFrames.length > 1 && (
               <div className="flex items-center gap-2">
@@ -992,7 +1265,7 @@ export default function SimulatorPage() {
                     const idx = Number(e.target.value);
                     setReplayIndex(idx === replayFrames.length - 1 ? null : idx);
                   }}
-                  className="w-28 accent-[#4F46E5]"
+                  className="w-24 accent-[#4F46E5]"
                 />
                 {replayIndex !== null && (
                   <button
@@ -1008,123 +1281,84 @@ export default function SimulatorPage() {
           </div>
         </div>
 
-        {/* RIGHT SECTION: Selected Robot Panel + Dark Navy Live Simulation Log */}
-        <div className="lg:col-span-4 space-y-4">
-          {/* Selected Robot Inspector Card */}
-          <div className="ws-card p-5">
-            {!selectedRobot ? (
-              <div className="py-5 text-center text-xs text-slate-500">
-                Select a robot on the map to view its details, path, and live stats.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold text-white keep-white"
-                      style={{ backgroundColor: selectedRobot.failed ? '#64748B' : '#4F46E5' }}
-                    >
-                      {String(selectedRobot.id).padStart(3, '0')}
-                    </span>
-                    <div>
-                      <div className="text-sm font-semibold text-slate-900">
-                        R{String(selectedRobot.id).padStart(3, '0')}
-                      </div>
-                      <div className="text-[11px] text-slate-500 capitalize">
-                        {selectedRobot.failed ? 'Disabled (Static Obstacle)' : selectedRobot.state.replace(/_/g, ' ')}
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await api.disableRobot(selectedRobot.id, !selectedRobot.failed);
-                      await refresh();
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                      selectedRobot.failed
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                        : 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
-                    }`}
-                  >
-                    {selectedRobot.failed ? 'Re-enable' : 'Disable Robot'}
-                  </button>
-                </div>
+        {/* RIGHT COLUMN (~35%): Robot State Table + Algorithm Inspector + Compact Metrics + Collapsible AI/Robot */}
+        <div className="lg:col-span-4 space-y-3">
+          {/* 1. Live Robot State Table */}
+          <RobotStateTable
+            robots={robots}
+            selectedRobotId={selectedRobotId}
+            onSelectRobot={(id) => setSelectedRobotId(id)}
+          />
 
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs pt-2 border-t border-slate-100">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Position</span>
-                    <span className="font-mono font-medium">
-                      ({selectedRobot.row}, {selectedRobot.col})
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Destination</span>
-                    <span className="font-mono font-medium">
-                      {selectedRobot.goal ? `(${selectedRobot.goal[0]}, ${selectedRobot.goal[1]})` : '—'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Task</span>
-                    <span className="font-medium">
-                      {selectedRobot.task_id ? `T${String(selectedRobot.task_id).padStart(3, '0')}` : '—'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Remaining</span>
-                    <span className="font-mono font-medium">{selectedRobot.path?.length ?? 0} cells</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Battery</span>
-                    <span className="font-mono font-medium">
-                      {(selectedRobot.battery_pct ?? 100).toFixed(0)}%
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Wait Ticks</span>
-                    <span className="font-mono font-medium">{selectedRobot.metrics?.total_wait ?? 0}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Re-plans</span>
-                    <span className="font-mono font-medium">{selectedRobot.replan_count ?? 0}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Distance</span>
-                    <span className="font-mono font-medium">
-                      {Math.round(selectedRobot.metrics?.total_distance ?? 0)}
-                    </span>
-                  </div>
-                </div>
+          {/* 2. Live Algorithm Execution Inspector */}
+          <AlgorithmInspector
+            catalog={algoCatalog}
+            selectedKey={inspectorAlgoKey}
+            onSelectKey={setInspectorAlgoKey}
+            latestTrace={activeState?.algo_inspector?.latest_trace}
+            tracesByKey={activeState?.algo_inspector?.traces_by_key}
+            tick={activeState?.tick ?? 0}
+          />
 
-                {/* Explainable Decision / Why Did It Wait */}
-                {selectedRobot.decision && (
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-                    <div className="font-semibold text-slate-800 flex items-center justify-between">
-                      <span>Planner Decision</span>
-                      {selectedRobot.last_replan_ms ? (
-                        <span className="font-mono text-[10px] text-[#4F46E5]">
-                          replan {selectedRobot.last_replan_ms.toFixed(2)} ms
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="text-slate-600">{selectedRobot.decision.summary}</p>
-                    {selectedRobot.decision.reason && (
-                      <p className="text-[11px] text-slate-500">Reason: {selectedRobot.decision.reason}</p>
-                    )}
-                  </div>
-                )}
+          {/* 3. Compact Performance Metrics (6-cell grid) */}
+          <div className="bg-white dark:bg-[#11141C] border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden grid grid-cols-3 divide-x divide-y divide-slate-200 dark:divide-slate-800">
+            <div className="p-2.5">
+              <div className="text-[10.5px] text-slate-500">Orders done</div>
+              <div className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                {activeState?.metrics?.tasks_completed ?? 0}
+                {totalOrdersCount > 0 ? (
+                  <span className="text-xs font-normal text-slate-400"> / {totalOrdersCount}</span>
+                ) : null}
               </div>
-            )}
+            </div>
+            <div className="p-2.5">
+              <div className="text-[10.5px] text-slate-500">Queued</div>
+              <div className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                {activeState?.metrics?.tasks_pending ?? 0}
+              </div>
+            </div>
+            <div className="p-2.5">
+              <div className="text-[10.5px] text-slate-500">Moves</div>
+              <div className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                {activeState?.metrics?.total_move_ticks ?? 0}
+              </div>
+            </div>
+            <div className="p-2.5">
+              <div className="text-[10.5px] text-slate-500">Nodes expanded</div>
+              <div className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                {activeState?.metrics?.total_nodes_expanded ?? 0}
+              </div>
+            </div>
+            <div className="p-2.5">
+              <div className="text-[10.5px] text-slate-500">Replans</div>
+              <div className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                {activeState?.metrics?.replan_count ?? 0}
+              </div>
+            </div>
+            <div className="p-2.5">
+              <div className="text-[10.5px] text-slate-500">Cycles solved</div>
+              <div className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                {activeState?.metrics?.deadlocks_resolved ?? 0}
+                <span className="text-xs font-normal text-slate-400">
+                  {' '}
+                  / {activeState?.metrics?.deadlocks_detected ?? 0}
+                </span>
+              </div>
+            </div>
           </div>
 
-          {/* Compact AI-Assisted Adaptive Path Planning & Decision Log Card */}
-          <div className="ws-card p-4 space-y-2.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+          {/* 4. Collapsible AI-Assisted Adaptive Planning, Urgent Order SLA & Selected Robot */}
+          <div className="bg-white dark:bg-[#11141C] border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowAiCard((v) => !v)}
+              className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-900"
+            >
+              <span className="inline-flex items-center gap-1.5">
                 <Cpu className="w-3.5 h-3.5 text-[#4F46E5]" />
-                <span className="font-semibold text-slate-900">AI-Assisted Adaptive Planning</span>
+                <span>AI-Assisted Planning &amp; Diagnostics</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
                     activeState?.ai_assistance?.enabled
                       ? 'bg-emerald-50 text-emerald-700'
                       : 'bg-slate-100 text-slate-500'
@@ -1132,145 +1366,167 @@ export default function SimulatorPage() {
                 >
                   {activeState?.ai_assistance?.enabled ? 'ON' : 'OFF'}
                 </span>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  handleConfigure({
-                    ml_enabled: !Boolean(activeState?.ai_assistance?.enabled),
-                  })
-                }
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                  activeState?.ai_assistance?.enabled
-                    ? 'bg-slate-900 border-slate-900 text-white keep-white'
-                    : 'bg-[#4F46E5] border-[#4F46E5] text-white keep-white'
-                }`}
-              >
-                {activeState?.ai_assistance?.enabled ? 'Disable AI' : 'Enable AI'}
-              </button>
-            </div>
+              </span>
+              <span className="text-[11px] font-mono text-[#4F46E5]">
+                {showAiCard ? 'Collapse' : 'Expand'}
+              </span>
+            </button>
 
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] pt-1 border-t border-slate-100">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Algorithm</span>
-                <span className="font-mono font-medium text-slate-800">
-                  {activeState?.config?.planner ?? 'astar'}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">ML Model</span>
-                <span className="font-mono font-medium text-slate-800">
-                  {activeState?.ai_assistance?.loaded_model ?? 'random_forest'}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Readiness</span>
-                <span className="font-mono text-[#059669]">
-                  {activeState?.ai_assistance?.model_ready === false ? 'Fallback' : 'Loaded (5t)'}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Latency / Replans</span>
-                <span className="font-mono text-slate-800">
-                  {(activeState?.ai_assistance?.prediction_latency_ms ?? 0).toFixed(2)}ms ·{' '}
-                  {activeState?.ml_warnings_count ?? 0}
-                </span>
-              </div>
-            </div>
+            {showAiCard && (
+              <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-3 text-xs">
+                {/* AI Adaptive Controls */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">
+                    Model: <strong className="font-mono">{activeState?.ai_assistance?.loaded_model ?? 'random_forest'}</strong>
+                    {' · '}
+                    {(activeState?.ai_assistance?.prediction_latency_ms ?? 0).toFixed(2)}ms
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleConfigure({
+                        ml_enabled: !Boolean(activeState?.ai_assistance?.enabled),
+                      })
+                    }
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold border ${
+                      activeState?.ai_assistance?.enabled
+                        ? 'bg-slate-900 border-slate-900 text-white keep-white'
+                        : 'bg-[#4F46E5] border-[#4F46E5] text-white keep-white'
+                    }`}
+                  >
+                    {activeState?.ai_assistance?.enabled ? 'Disable AI' : 'Enable AI'}
+                  </button>
+                </div>
 
-            {(() => {
-              const topPred = activeState?.ml_predictions?.[0];
-              const latestDec = activeState?.ai_assistance?.latest_decision;
-              if (!topPred && !latestDec) {
-                return (
-                  <div className="text-[11px] text-slate-400">
-                    {activeState?.ai_assistance?.enabled
-                      ? 'Monitoring nearby trajectories (5-tick horizon) — no elevated risk.'
-                      : 'Switch Algo to AI-Assisted A*/Dijkstra or click Enable AI.'}
+                {/* Latest ML prediction */}
+                {(() => {
+                  const topPred = activeState?.ml_predictions?.[0];
+                  const latestDec = activeState?.ai_assistance?.latest_decision;
+                  if (!topPred && !latestDec) {
+                    return (
+                      <div className="text-[11px] text-slate-400">
+                        {activeState?.ai_assistance?.enabled
+                          ? 'Monitoring trajectories (5-tick horizon) — no elevated risk.'
+                          : 'Switch algorithm to AI-Assisted A*/Dijkstra or enable AI.'}
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="p-2 rounded bg-slate-50 border border-slate-200 space-y-0.5 text-[11px]">
+                      <div className="flex items-center justify-between font-semibold text-slate-800">
+                        <span>
+                          {latestDec
+                            ? `${latestDec.robot_ids} · ${latestDec.selected_action}`
+                            : `R${String(topPred?.robot_a_id).padStart(3, '0')} & R${String(topPred?.robot_b_id).padStart(3, '0')}`}
+                        </span>
+                        <span className="font-mono text-rose-700">
+                          {(((latestDec?.conflict_probability ?? topPred?.conflict_probability ?? 0) as number) * 100).toFixed(0)}% risk
+                        </span>
+                      </div>
+                      {latestDec?.reason && <div className="text-slate-600">{latestDec.reason}</div>}
+                    </div>
+                  );
+                })()}
+
+                {/* Urgent Order T030 + MoRoOp Delay Evaluation */}
+                {activeState?.festival_state?.urgent_eval && (
+                  <div className="p-2 rounded bg-amber-50/70 border border-amber-200 text-[11px] space-y-0.5 font-mono">
+                    <div className="font-semibold text-amber-900">
+                      Urgent {activeState.festival_state.urgent_eval.order_code} · {activeState.festival_state.urgent_eval.assigned_robot}
+                    </div>
+                    <div className="text-slate-700">
+                      Deadline t={activeState.festival_state.urgent_eval.deadline_tick}
+                      {' · '}
+                      {activeState.festival_state.urgent_eval.completed_tick !== null
+                        ? `Done t=${activeState.festival_state.urgent_eval.completed_tick} (delay ${activeState.festival_state.urgent_eval.delay_ticks ?? 0}t)`
+                        : 'In progress'}
+                    </div>
+                    <div className="text-slate-600">
+                      MoRoOp SLA:{' '}
+                      {activeState.festival_state.urgent_eval.moroop_prediction?.available
+                        ? `${activeState.festival_state.urgent_eval.moroop_prediction.model_used} · p(delay)=${((activeState.festival_state.urgent_eval.moroop_prediction.delay_probability ?? 0) * 100).toFixed(1)}%`
+                        : activeState.festival_state.urgent_eval.moroop_prediction?.status || 'Unavailable'}
+                    </div>
                   </div>
-                );
-              }
-              return (
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-[11px]">
-                  <div className="flex items-center justify-between font-semibold text-slate-800">
-                    <span>
-                      {latestDec
-                        ? `${latestDec.robot_ids} · ${latestDec.selected_action}`
-                        : `R${String(topPred?.robot_a_id).padStart(3, '0')} & R${String(topPred?.robot_b_id).padStart(3, '0')}`}
-                    </span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded font-mono text-[10px] ${
-                        (latestDec?.conflict_probability ?? topPred?.conflict_probability ?? 0) >= 0.5
-                          ? 'bg-rose-100 text-rose-700'
-                          : 'bg-amber-100 text-amber-700'
-                      }`}
-                    >
-                      {(((latestDec?.conflict_probability ?? topPred?.conflict_probability ?? 0) as number) * 100).toFixed(0)}% risk
-                    </span>
+                )}
+
+                {/* Packing Station Congestion Queues */}
+                {activeState?.station_status && Object.keys(activeState.station_status).length > 0 && (
+                  <div className="p-2 rounded bg-slate-50 border border-slate-200 text-[11px] font-mono space-y-0.5">
+                    <div className="font-sans font-semibold text-slate-700">Packing Stations</div>
+                    {Object.entries(activeState.station_status).map(([coord, info]) => {
+                      const [r, c] = coord.split(',');
+                      return (
+                        <div key={coord} className="flex justify-between text-slate-600">
+                          <span>({c},{r})</span>
+                          <span>
+                            {info.holder ? `Active: R${String(info.holder).padStart(3, '0')}` : 'Free'}
+                            {info.queue.length > 0 ? ` · Q: ${info.queue.map((id) => `R${id}`).join(',')}` : ''}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
-                  {(latestDec?.conflict_cell || topPred?.estimated_conflict_cell) && (
-                    <div className="font-mono text-[10.5px] text-slate-500">
-                      Conflict cell: ({(latestDec?.conflict_cell || topPred?.estimated_conflict_cell).join(', ')}) &middot;{' '}
-                      {latestDec?.conflict_type || topPred?.conflict_type}
+                )}
+
+                {/* Selected Robot Inspector Summary */}
+                {selectedRobot && (
+                  <div className="p-2 rounded bg-slate-50 border border-slate-200 space-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-800">
+                        Selected: R{String(selectedRobot.id).padStart(3, '0')} ({selectedRobot.action_label || selectedRobot.state})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.disableRobot(selectedRobot.id, !selectedRobot.failed);
+                          await refresh();
+                        }}
+                        className="px-2 py-0.5 rounded border border-slate-300 text-[10px] font-medium hover:bg-white"
+                      >
+                        {selectedRobot.failed ? 'Re-enable' : 'Disable'}
+                      </button>
+                    </div>
+                    <div className="font-mono text-slate-600">
+                      Pos ({selectedRobot.col},{selectedRobot.row}) · Goal{' '}
+                      {selectedRobot.goal ? `(${selectedRobot.goal[1]},${selectedRobot.goal[0]})` : '—'}
+                      {' · '}Wait {selectedRobot.metrics?.total_wait ?? 0}t · Replans {selectedRobot.replan_count ?? 0}
+                    </div>
+                    {selectedRobot.decision?.summary && (
+                      <div className="text-slate-600">{selectedRobot.decision.summary}</div>
+                    )}
+                  </div>
+                )}
+
+                {/* Expandable AI Decision Log */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAiLog((v) => !v)}
+                    className="w-full flex items-center justify-between text-[11px] font-semibold text-[#4F46E5] hover:underline"
+                  >
+                    <span>AI Decision Log ({activeState?.ai_decision_log?.length ?? 0})</span>
+                    <span>{showAiLog ? 'Hide' : 'Show'}</span>
+                  </button>
+                  {showAiLog && (
+                    <div className="mt-1.5 max-h-[140px] overflow-y-auto space-y-1">
+                      {(activeState?.ai_decision_log ?? []).length === 0 ? (
+                        <div className="text-[11px] text-slate-400">No AI intervention decisions yet.</div>
+                      ) : (
+                        [...(activeState?.ai_decision_log ?? [])].reverse().slice(0, 10).map((d, i) => (
+                          <div key={`${d.tick}-${i}`} className="p-1.5 rounded bg-slate-50 border border-slate-200 text-[10.5px]">
+                            <div className="font-mono font-semibold text-slate-800">
+                              t={d.tick} · {d.robot_ids} · {d.selected_action} ({(d.conflict_probability * 100).toFixed(0)}%)
+                            </div>
+                            <div className="text-slate-600">{d.reason}</div>
+                          </div>
+                        ))
+                      )}
                     </div>
                   )}
-                  {latestDec?.reason && (
-                    <div className="text-slate-600 leading-snug">{latestDec.reason}</div>
-                  )}
                 </div>
-              );
-            })()}
-
-            {/* Expandable AI Decision Log */}
-            <div className="pt-1 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setShowAiLog((v) => !v)}
-                className="w-full flex items-center justify-between text-[11px] font-semibold text-[#4F46E5] hover:underline"
-              >
-                <span>AI Decision Log ({activeState?.ai_decision_log?.length ?? 0} entries)</span>
-                <span>{showAiLog ? 'Hide' : 'Expand'}</span>
-              </button>
-              {showAiLog && (
-                <div className="mt-2 max-h-[180px] overflow-y-auto space-y-1.5 pr-1">
-                  {(activeState?.ai_decision_log ?? []).length === 0 ? (
-                    <div className="text-[11px] text-slate-400">No AI intervention decisions recorded yet.</div>
-                  ) : (
-                    [...(activeState?.ai_decision_log ?? [])].reverse().slice(0, 15).map((d, i) => (
-                      <div key={`${d.tick}-${i}`} className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10.5px] space-y-0.5">
-                        <div className="flex items-center justify-between font-mono font-semibold text-slate-800">
-                          <span>Tick {d.tick} &middot; {d.robot_ids}</span>
-                          <span className="text-[#4F46E5]">{d.selected_action}</span>
-                        </div>
-                        <div className="text-slate-500">
-                          Risk {(d.conflict_probability * 100).toFixed(0)}% ({d.conflict_type})
-                        </div>
-                        <div className="text-slate-600">{d.reason}</div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Dark Navy Live Simulation Log Panel matching Screenshot 3 */}
-          <div className="rounded-2xl bg-[#0F172A] border border-slate-800 p-4 shadow-sm text-slate-200 dark-terminal keep-dark">
-            <div className="flex items-center justify-between pb-3 mb-2 border-b border-slate-800">
-              <span className="text-sm font-semibold text-white keep-white">
-                Live Simulation Log
-              </span>
-              <span className="text-xs font-mono text-slate-400">
-                {logEntries.length} events
-              </span>
-            </div>
-            <div className="h-[340px] overflow-y-auto space-y-1.5 font-mono text-[11.5px] leading-relaxed pr-1">
-              {logEntries.map((item) => (
-                <div key={item.id} className={item.badgeColor}>
-                  {item.text}
-                </div>
-              ))}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1321,6 +1577,17 @@ export default function SimulatorPage() {
                 </select>
               </label>
             </div>
+            {selectedScenarioId === 'autonomous_festival_sale' && (
+              <label className="flex items-center justify-between text-xs text-slate-700 pt-1">
+                <span>Fallen Package Obstacle (Event 4)</span>
+                <input
+                  type="checkbox"
+                  checked={activeState?.config?.fallen_package_enabled ?? true}
+                  onChange={(e) => handleConfigure({ fallen_package_enabled: e.target.checked })}
+                  className="accent-[#4F46E5]"
+                />
+              </label>
+            )}
             <button
               type="button"
               onClick={handleStartGuidedDemo}

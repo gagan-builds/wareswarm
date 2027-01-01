@@ -301,6 +301,37 @@ SCENARIOS: list[dict] = [
         "expected_behavior": "Seeded random maze topology provides repeatable multi-seed ground truth across planners.",
         "learning_objective": "Compare A*, Dijkstra, Space-Time A*, and CBS under identical seed 2026.",
     },
+    {
+        "id": "autonomous_festival_sale",
+        "title": "16. Autonomous Festival Sale Warehouse",
+        "category": "Autonomous End-to-End",
+        "difficulty": "Research",
+        "map_preset": "festival_sale",
+        "grid_width": 30,
+        "grid_height": 20,
+        "num_robots": 10,
+        "planner": "astar",
+        "coordination": "swarm",
+        "allocation": "cost_optimized",
+        "auto_assign_tasks": True,
+        "task_rate": 0.0,
+        "seed": 2027,
+        "battery_enabled": True,
+        "battery_capacity_wh": 100.0,
+        "low_battery_threshold": 22.0,
+        "charging_speed_pct": 12.0,
+        "break_on_deadlock": True,
+        "fallen_package_enabled": True,
+        "expected_behavior": (
+            "10 AGVs process 30 orders across 12 racks (A-L), encounter narrow-aisle deadlock with "
+            "passing bay recovery, dynamic fallen-package replanning, intersection conflict prediction, "
+            "packing station queuing, urgent order SLA tracking, and low-battery charging."
+        ),
+        "learning_objective": (
+            "Observe complete autonomous multi-robot coordination, wait-for cycle detection, "
+            "passing bay yield recovery, dynamic obstacle avoidance, and algorithm comparison."
+        ),
+    },
 ]
 
 

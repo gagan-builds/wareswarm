@@ -303,7 +303,8 @@ def test_explainable_decisions_debugger_and_scenarios():
     from app.core.simulator import simulator
 
     listing = _run_coro(list_scenarios())
-    assert len(listing["scenarios"]) == 15
+    assert len(listing["scenarios"]) == 16
+    assert any(s["id"] == "autonomous_festival_sale" for s in listing["scenarios"])
 
     # Load narrow aisle / high-traffic scenario cleanly
     res = _run_coro(load_scenario_endpoint("high_traffic_warehouse"))

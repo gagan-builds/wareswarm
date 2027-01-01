@@ -90,6 +90,89 @@ def find_cycles(wait_for: dict[int, int]) -> list[list[int]]:
     return cycles
 
 
+def find_accessible_passing_bay(
+    robot: "Robot",
+    grid,
+    occupied_cells: set[tuple[int, int]],
+    forbidden_cells: set[tuple[int, int]],
+    preferred_bays: set[tuple[int, int]] | None = None,
+    max_depth: int = 6,
+) -> dict | None:
+    """
+    Search for an accessible passing bay or open siding cell reachable from *robot*
+    without passing through *occupied_cells* or *forbidden_cells*.
+
+    Returns {"bay": (r, c), "escape_path": [(r1, c1), ...], "explored": int} or None.
+    """
+    start = (robot.row, robot.col)
+    q = deque([start])
+    parent: dict[tuple[int, int], tuple[int, int] | None] = {start: None}
+    depth: dict[tuple[int, int], int] = {start: 0}
+    explored = 0
+    pref = preferred_bays or set()
+
+    # Check preferred passing bays first if reachable within max_depth
+    best_fallback: tuple[int, int] | None = None
+    best_preferred: tuple[int, int] | None = None
+
+    while q:
+        r, c = q.popleft()
+        explored += 1
+        d = depth[(r, c)]
+        if d >= max_depth:
+            continue
+
+        nbrs = list(grid.neighbours(r, c, 4))
+        # Prefer designated passing bays first, then higher-degree open cells
+        nbrs.sort(
+            key=lambda p: (
+                1 if p in pref else 0,
+                len(list(grid.neighbours(p[0], p[1], 4))),
+            ),
+            reverse=True,
+        )
+
+        for nr, nc in nbrs:
+            cell = (nr, nc)
+            if cell in parent or cell in occupied_cells or cell in forbidden_cells:
+                continue
+            parent[cell] = (r, c)
+            depth[cell] = d + 1
+
+            if cell in pref:
+                best_preferred = cell
+                break
+
+            # Open siding / cell off the same narrow row/col
+            if best_fallback is None and (nr != robot.row or d >= 1):
+                best_fallback = cell
+
+            q.append(cell)
+
+        if best_preferred is not None:
+            break
+
+    target = best_preferred or best_fallback
+    if target is None:
+        return None
+
+    escape_path: list[tuple[int, int]] = []
+    cur: tuple[int, int] | None = target
+    while cur is not None and cur != start:
+        escape_path.append(cur)
+        cur = parent.get(cur)
+    escape_path.reverse()
+
+    if not escape_path:
+        return None
+
+    return {
+        "bay": target,
+        "escape_path": escape_path,
+        "explored": explored,
+    }
+
+
 def _find_push_chain(
     start_robot: "Robot",
     grid,

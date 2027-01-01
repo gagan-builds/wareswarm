@@ -71,8 +71,20 @@ export interface RobotData {
   path: [number, number][];            // Planned waypoint sequence as [[row, col], ...]
   previous_path?: [number, number][];  // Previous planned path before dynamic replan (shown dashed)
   last_replan_ms?: number;             // Most recent replan duration in milliseconds
+  last_plan_cost?: number;
+  previous_plan_cost?: number;
+  last_plan_nodes?: number;
   blocked_reason?: string | null;      // Planner reason when no valid route exists
   flagged_blocked?: boolean;           // Explicit "blocked" flag when unreachable
+  in_deadlock?: boolean;
+  in_bay?: boolean;
+  returning_to_park?: boolean;
+  parked?: boolean;
+  loading?: boolean;
+  unloading?: boolean;
+  requested_next?: [number, number] | null;
+  approved_next?: [number, number] | null;
+  action_label?: string;
   goal: [number, number] | null;       // Current target cell [row, col] or null if idle
   carrying: boolean;                   // True if currently transporting a pod/package
   task_id: number | null;              // ID of currently assigned warehouse task or null
@@ -143,6 +155,8 @@ export interface GlobalMetrics {
   deadlocks_detected: number;   // Circular wait-for cycles detected in the swarm
   deadlocks_resolved: number;   // Deadlocks successfully broken by priority back-off
   replan_count: number;         // Cumulative path re-computations triggered
+  total_nodes_expanded?: number;
+  total_planning_time_ms?: number;
   avg_nodes_expanded: number;   // Mean search tree nodes expanded per path search
   avg_planning_time_ms: number; // Mean time in ms spent in path planning
   utilisation_moving: number;   // Percentage of active robot fleet moving (0 to 100)
@@ -154,13 +168,16 @@ export interface GlobalMetrics {
   total_energy_wh?: number;
   avg_battery_pct?: number;
   charging_robots?: number;
+  charging_events?: number;
   failed_robots?: number;
+  avg_deadlock_recovery_ticks?: number;
   urgent_completed?: number;
   urgent_on_time_pct?: number;
   urgent_avg_delay?: number;
   normal_completed?: number;
   normal_on_time_pct?: number;
   normal_avg_delay?: number;
+  deadline_violations?: number;
 }
 
 /** Warehouse 2D floor grid structure and layout. */
@@ -194,6 +211,81 @@ export interface SimConfigData {
   battery_safety_margin_pct?: number;
   ml_enabled?: boolean;
   ml_model?: string;
+  scenario_id?: string | null;
+  break_on_deadlock?: boolean;
+  fallen_package_enabled?: boolean;
+}
+
+export interface AlgoTrace {
+  tick: number;
+  algorithm_key: string;
+  algorithm_name: string;
+  source_file: string;
+  function: string;
+  decision_branch: string;
+  highlight_lines: [number, number];
+  variables: Record<string, unknown>;
+  summary: string;
+}
+
+export interface AlgoCatalogEntry {
+  id: string;
+  label: string;
+  source_file: string;
+  function: string;
+  start_line: number;
+  code: string[];
+  branches: Record<string, [number, number]>;
+}
+
+export interface FestivalLayoutMeta {
+  racks: Array<{ id: string; row_start: number; row_end: number; col_start: number; col_end: number }>;
+  walls: [number, number][];
+  passing_bays: [number, number][];
+  deliveries: Array<{ id: string; row: number; col: number }>;
+  chargers: [number, number][];
+  parking: [number, number][];
+}
+
+export interface FestivalStateData {
+  active?: boolean;
+  urgent_order_id?: number;
+  urgent_release_tick?: number;
+  urgent_released?: boolean;
+  urgent_eval?: {
+    order_code: string;
+    assigned_robot: string;
+    assigned_tick: number | null;
+    deadline_tick: number | null;
+    completed_tick: number | null;
+    delay_ticks: number | null;
+    on_time: boolean | null;
+    moroop_prediction?: {
+      available: boolean;
+      model_used?: string;
+      delay_predicted?: boolean;
+      delay_probability?: number;
+      latency_ms?: number;
+      status?: string;
+    };
+  } | null;
+  fallen_package_enabled?: boolean;
+  fallen_package_triggered?: boolean;
+  fallen_package_cell?: [number, number] | null;
+  fallen_package_robot_id?: number | null;
+  fallen_package_replan?: {
+    robot: string;
+    obstacle: [number, number];
+    previous_cost: number;
+    new_cost: number;
+    previous_steps: number;
+    new_steps: number;
+    nodes_expanded: number;
+    runtime_ms: number;
+    planner: string;
+  } | null;
+  deadlock_breakpoint_hit?: boolean;
+  completed_stopped?: boolean;
 }
 
 /** Full state snapshot broadcast by the backend simulator on every tick or HTTP request. */
@@ -295,6 +387,17 @@ export interface SimState {
     deadlocks: number;
   }>;
   grid: GridData;                    // Grid dimensions and cell layout
+  dynamic_obstacles?: [number, number][];
+  layout_meta?: FestivalLayoutMeta | null;
+  festival_state?: FestivalStateData | null;
+  algo_inspector?: {
+    latest_trace: AlgoTrace | null;
+    traces_by_key: Record<string, AlgoTrace>;
+  };
+  station_status?: Record<string, { holder: number | null; queue: number[] }>;
+  performance_details?: {
+    total_planning_time_ms?: number;
+  };
 }
 
 /** Performance benchmark output for a single path planning algorithm run. */

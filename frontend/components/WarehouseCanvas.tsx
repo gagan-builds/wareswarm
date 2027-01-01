@@ -50,6 +50,7 @@ interface Props {
   heatmapOpacity?: number;
   showDebugger?: boolean;
   showTrail?: boolean;
+  showPaths?: boolean;
   onHoverCell?: (info: { row: number; col: number; heatValue: number; waitTicks: number; conflictCount: number } | null) => void;
 }
 
@@ -74,6 +75,7 @@ export default function WarehouseCanvas({
   heatmapOpacity = 0.6,
   showDebugger = false,
   showTrail = true,
+  showPaths = true,
   onHoverCell,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -90,6 +92,7 @@ export default function WarehouseCanvas({
   const heatmapOpacityRef = useRef(heatmapOpacity);
   const showDebuggerRef = useRef(showDebugger);
   const showTrailRef = useRef(showTrail);
+  const showPathsRef = useRef(showPaths);
   const draggingPanRef = useRef<{ startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
 
   // Keep refs fresh for the continuous animation loop
@@ -103,12 +106,16 @@ export default function WarehouseCanvas({
   heatmapOpacityRef.current = heatmapOpacity;
   showDebuggerRef.current = showDebugger;
   showTrailRef.current = showTrail;
+  showPathsRef.current = showPaths;
 
   const getTransform = (canvas: HTMLCanvasElement, grid: SimState['grid']) => {
-    const baseCell = Math.min(canvas.width / grid.width, canvas.height / grid.height);
+    const axisPad = 20;
+    const availW = Math.max(40, canvas.width - axisPad);
+    const availH = Math.max(40, canvas.height - axisPad);
+    const baseCell = Math.min(availW / grid.width, availH / grid.height);
     const CELL = Math.max(2, Math.floor(baseCell * zoomRef.current));
-    const offsetX = Math.floor((canvas.width - CELL * grid.width) / 2 + panRef.current.x);
-    const offsetY = Math.floor((canvas.height - CELL * grid.height) / 2 + panRef.current.y);
+    const offsetX = Math.floor(axisPad + (availW - CELL * grid.width) / 2 + panRef.current.x);
+    const offsetY = Math.floor(axisPad + (availH - CELL * grid.height) / 2 + panRef.current.y);
     return { CELL, offsetX, offsetY };
   };
 
@@ -136,27 +143,72 @@ export default function WarehouseCanvas({
 
     const t = getActiveCellTheme();
     const isLight = t.floor.toUpperCase() === '#F1F5F9';
+    const layoutMeta = currentState.layout_meta;
+    const isFestival = Boolean(layoutMeta);
     const dynamicObsSet = new Set(
-      (currentState.obstacles || []).map(([orow, ocol]) => `${orow},${ocol}`)
+      (currentState.dynamic_obstacles || currentState.obstacles || []).map(([orow, ocol]) => `${orow},${ocol}`)
     );
+    const festivalDynSet = new Set(
+      (currentState.dynamic_obstacles || []).map(([orow, ocol]) => `${orow},${ocol}`)
+    );
+    const passingBaySet = new Set(
+      (layoutMeta?.passing_bays || []).map(([r, c]) => `${r},${c}`)
+    );
+    const parkingSet = new Set(
+      (layoutMeta?.parking || []).map(([r, c]) => `${r},${c}`)
+    );
+    const wallSet = new Set(
+      (layoutMeta?.walls || []).map(([r, c]) => `${r},${c}`)
+    );
+    const deliveryMap = new Map(
+      (layoutMeta?.deliveries || []).map((d) => [`${d.row},${d.col}`, d.id])
+    );
+    const rackOrangeSet = new Set<string>();
+    const rackBodySet = new Set<string>();
+    if (layoutMeta?.racks) {
+      for (const rk of layoutMeta.racks) {
+        for (let rr = rk.row_start; rr <= rk.row_end; rr++) {
+          for (let cc = rk.col_start; cc <= rk.col_end; cc++) {
+            if (cc === rk.col_start) rackOrangeSet.add(`${rr},${cc}`);
+            else rackBodySet.add(`${rr},${cc}`);
+          }
+        }
+      }
+    }
+
     const cellFill: Record<number, string> = {
-      0: t.floor,
+      0: isFestival ? '#FFFFFF' : t.floor,
       1: t.shelf,
-      2: t.pickup,
-      3: t.dropoff,
-      4: t.charging,
+      2: isFestival ? '#059669' : t.pickup,
+      3: isFestival ? '#0284C7' : t.dropoff,
+      4: isFestival ? '#475569' : t.charging,
     };
     const cellEdge: Record<number, string> = {
-      0: t.gridLine,
+      0: isFestival ? '#E2E8F0' : t.gridLine,
       1: t.shelfBorder,
-      2: t.pickupBorder,
-      3: t.dropoffBorder,
-      4: t.chargingBorder,
+      2: isFestival ? '#047857' : t.pickupBorder,
+      3: isFestival ? '#0369A1' : t.dropoffBorder,
+      4: isFestival ? '#334155' : t.chargingBorder,
     };
 
     // 1. Clear background
     ctx.fillStyle = isLight ? '#FFFFFF' : t.floor;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // 1.5 Axis row & column coordinate numbers around the grid
+    if (CELL >= 10) {
+      ctx.fillStyle = isLight ? '#64748B' : '#94A3B8';
+      ctx.font = `${Math.max(8, Math.min(10, Math.floor(CELL * 0.36)))}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let c = 0; c < grid.width; c++) {
+        ctx.fillText(String(c), offsetX + c * CELL + CELL / 2, Math.max(8, offsetY - 9));
+      }
+      ctx.textAlign = 'right';
+      for (let r = 0; r < grid.height; r++) {
+        ctx.fillText(String(r), Math.max(14, offsetX - 5), offsetY + r * CELL + CELL / 2);
+      }
+    }
 
     // 2. Draw warehouse grid cells
     for (let r = 0; r < grid.height; r++) {
@@ -164,19 +216,43 @@ export default function WarehouseCanvas({
         const ct = grid.cells[r][c];
         const x = offsetX + c * CELL;
         const y = offsetY + r * CELL;
+        const key = `${r},${c}`;
 
         const isPerimeter =
           r === 0 || r === grid.height - 1 || c === 0 || c === grid.width - 1;
-        const isDynObs = dynamicObsSet.has(`${r},${c}`);
+        const isDynObs = isFestival ? festivalDynSet.has(key) : dynamicObsSet.has(key);
 
         let fill = cellFill[ct] ?? t.floor;
         let stroke = cellEdge[ct] ?? t.gridLine;
-        if (ct === 1 && isDynObs) {
-          fill = '#F59E0B';
-          stroke = '#D97706';
-        } else if (ct === 1 && isPerimeter && isLight) {
-          fill = '#1E293B';
-          stroke = '#0F172A';
+
+        if (isFestival) {
+          if (ct === 1 && isDynObs) {
+            fill = '#DC2626';
+            stroke = '#991B1B';
+          } else if (rackOrangeSet.has(key)) {
+            fill = '#F59E0B';
+            stroke = '#D97706';
+          } else if (rackBodySet.has(key)) {
+            fill = '#CBD5E1';
+            stroke = '#CBD5E1';
+          } else if (wallSet.has(key)) {
+            fill = '#334155';
+            stroke = '#1E293B';
+          } else if (passingBaySet.has(key)) {
+            fill = '#0D9488';
+            stroke = '#0F766E';
+          } else if (parkingSet.has(key) && ct === 0) {
+            fill = '#E2E8F0';
+            stroke = '#CBD5E1';
+          }
+        } else {
+          if (ct === 1 && isDynObs) {
+            fill = '#F59E0B';
+            stroke = '#D97706';
+          } else if (ct === 1 && isPerimeter && isLight) {
+            fill = '#1E293B';
+            stroke = '#0F172A';
+          }
         }
 
         ctx.fillStyle = fill;
@@ -186,31 +262,46 @@ export default function WarehouseCanvas({
         ctx.lineWidth = ct === 0 ? 0.6 : 0.9;
         ctx.strokeRect(x + 0.5, y + 0.5, CELL - 1, CELL - 1);
 
-        // Labels for functional zones (Pickup 'P', Dropoff 'D', Charging 'C')
-        if (ct > 1) {
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-
+        // Cell labels
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if (isFestival && ct === 1 && isDynObs && CELL >= 10) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `bold ${Math.max(8, Math.floor(CELL * 0.48))}px Inter, sans-serif`;
+          ctx.fillText('✕', x + CELL / 2, y + CELL / 2);
+        } else if (isFestival && passingBaySet.has(key) && CELL >= 10) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.42))}px Inter, sans-serif`;
+          ctx.fillText('B', x + CELL / 2, y + CELL / 2);
+        } else if (isFestival && parkingSet.has(key) && ct === 0 && CELL >= 10) {
+          ctx.fillStyle = '#64748B';
+          ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.38))}px Inter, sans-serif`;
+          ctx.fillText('H', x + CELL / 2, y + CELL / 2);
+        } else if (ct > 1 && CELL >= 10) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.40))}px Inter, sans-serif`;
           if (ct === 2) {
-            if (CELL >= 10) {
-              ctx.fillStyle = '#FFFFFF';
-              ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.42))}px Inter, sans-serif`;
-              ctx.fillText('P', x + CELL / 2, y + CELL / 2);
-            }
+            ctx.fillText('P', x + CELL / 2, y + CELL / 2);
           } else if (ct === 3) {
-            if (CELL >= 10) {
-              ctx.fillStyle = '#FFFFFF';
-              ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.42))}px Inter, sans-serif`;
-              ctx.fillText('D', x + CELL / 2, y + CELL / 2);
-            }
+            const dLabel = deliveryMap.get(key) || 'D';
+            ctx.fillText(dLabel, x + CELL / 2, y + CELL / 2);
           } else if (ct === 4) {
-            if (CELL >= 10) {
-              ctx.fillStyle = '#FFFFFF';
-              ctx.font = `bold ${Math.max(7, Math.floor(CELL * 0.42))}px Inter, sans-serif`;
-              ctx.fillText('C', x + CELL / 2, y + CELL / 2);
-            }
+            ctx.fillText('C', x + CELL / 2, y + CELL / 2);
           }
         }
+      }
+    }
+
+    // 2.2 Rack labels (A..L) centered on each storage rack
+    if (isFestival && layoutMeta?.racks && CELL >= 10) {
+      ctx.fillStyle = '#1E293B';
+      ctx.font = `bold ${Math.max(9, Math.floor(CELL * 0.5))}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const rk of layoutMeta.racks) {
+        const cx = offsetX + ((rk.col_start + rk.col_end + 1) / 2) * CELL + CELL * 0.18;
+        const cy = offsetY + ((rk.row_start + rk.row_end + 1) / 2) * CELL;
+        ctx.fillText(rk.id, cx, cy);
       }
     }
 
@@ -294,15 +385,17 @@ export default function WarehouseCanvas({
       }
     }
 
-    // 3. Draw previous replanned paths (dashed) and active planned paths
+    // 3. Draw previous replanned paths (red dashed) and active planned paths
+    if (showPathsRef.current) {
     for (const robot of currentState.robots) {
       const isSelected = selectedRobotIdRef.current === robot.id;
+      const hasPrev = Boolean(robot.previous_path && robot.previous_path.length > 1);
 
-      // Dashed previous path when dynamically replanned
-      if (robot.previous_path && robot.previous_path.length > 1) {
+      // Dashed previous path when dynamically replanned (red dashed per spec)
+      if (hasPrev && robot.previous_path) {
         ctx.beginPath();
-        ctx.strokeStyle = isLight ? 'rgba(245, 158, 11, 0.55)' : 'rgba(245, 158, 11, 0.45)';
-        ctx.lineWidth = Math.max(1.2, CELL * 0.1);
+        ctx.strokeStyle = isFestival ? '#DC2626' : (isLight ? 'rgba(245, 158, 11, 0.55)' : 'rgba(245, 158, 11, 0.45)');
+        ctx.lineWidth = Math.max(1.8, CELL * 0.12);
         ctx.setLineDash([4, 4]);
         ctx.moveTo(
           offsetX + robot.previous_path[0][1] * CELL + CELL / 2,
@@ -332,13 +425,20 @@ export default function WarehouseCanvas({
       const pos = renderPosRef.current.get(robot.id) || { x: robot.col, y: robot.row, angle: 0 };
 
       ctx.beginPath();
-      ctx.strokeStyle = isLight
-        ? isSelected
-          ? '#4F46E5'
-          : '#A5B4FC'
-        : robot.color + (isSelected ? 'CC' : '55');
-      ctx.lineWidth = Math.max(isSelected ? 2.5 : 1.5, CELL * (isSelected ? 0.18 : 0.13));
-      ctx.setLineDash(isSelected ? [] : [CELL * 0.24, CELL * 0.18]);
+      if (isFestival && hasPrev) {
+        // Newly calculated route after dynamic obstacle = green solid line
+        ctx.strokeStyle = '#059669';
+        ctx.lineWidth = Math.max(2.0, CELL * 0.14);
+        ctx.setLineDash([]);
+      } else {
+        ctx.strokeStyle = isLight
+          ? isSelected
+            ? '#4F46E5'
+            : '#818CF8'
+          : robot.color + (isSelected ? 'CC' : '55');
+        ctx.lineWidth = Math.max(isSelected ? 2.4 : 1.3, CELL * (isSelected ? 0.16 : 0.10));
+        ctx.setLineDash(isSelected ? [] : [CELL * 0.22, CELL * 0.18]);
+      }
 
       ctx.moveTo(
         offsetX + pos.x * CELL + CELL / 2,
@@ -352,7 +452,7 @@ export default function WarehouseCanvas({
       ctx.setLineDash([]);
 
       // Goal target diamond
-      if (robot.goal && CELL >= 10) {
+      if (robot.goal && CELL >= 10 && !isFestival) {
         const [gr, gc] = robot.goal;
         const gx = offsetX + gc * CELL + CELL / 2;
         const gy = offsetY + gr * CELL + CELL / 2;
@@ -370,6 +470,7 @@ export default function WarehouseCanvas({
         ctx.lineWidth = 1;
         ctx.stroke();
       }
+    }
     }
 
     // 3.5 Predicted ML Conflict Risk Cells
@@ -473,6 +574,20 @@ export default function WarehouseCanvas({
       }
 
       // Main robot body (AGV chassis)
+      const bodyFill = isFestival
+        ? robot.in_deadlock
+          ? '#DC2626'
+          : robot.in_bay || robot.state === 'charging'
+          ? '#059669'
+          : '#4F46E5'
+        : robot.color;
+
+      if (isFestival && robot.in_deadlock) {
+        ctx.strokeStyle = '#DC2626';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(offsetX + rState.x * CELL + 0.5, offsetY + rState.y * CELL + 0.5, CELL - 1, CELL - 1);
+      }
+
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(rState.angle);
@@ -480,23 +595,25 @@ export default function WarehouseCanvas({
       // Chassis circle
       ctx.beginPath();
       ctx.arc(0, 0, r_radius, 0, Math.PI * 2);
-      ctx.fillStyle = robot.color;
+      ctx.fillStyle = bodyFill;
       ctx.fill();
-      ctx.strokeStyle = '#ffffff44';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#ffffff88';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
 
       // Forward direction nose indicator (subtle triangular pointer)
-      ctx.beginPath();
-      ctx.moveTo(r_radius - 1, 0);
-      ctx.lineTo(r_radius * 0.4, -r_radius * 0.45);
-      ctx.lineTo(r_radius * 0.4, r_radius * 0.45);
-      ctx.closePath();
-      ctx.fillStyle = '#ffffffbb';
-      ctx.fill();
+      if (!isFestival) {
+        ctx.beginPath();
+        ctx.moveTo(r_radius - 1, 0);
+        ctx.lineTo(r_radius * 0.4, -r_radius * 0.45);
+        ctx.lineTo(r_radius * 0.4, r_radius * 0.45);
+        ctx.closePath();
+        ctx.fillStyle = '#ffffffbb';
+        ctx.fill();
+      }
 
-      // Cargo pallet box on top when carrying
-      if (robot.carrying) {
+      // Cargo pallet box on top when carrying (non-festival mode)
+      if (robot.carrying && !isFestival) {
         const boxSize = r_radius * 0.75;
         ctx.fillStyle = '#065f46';
         ctx.fillRect(-boxSize / 2, -boxSize / 2, boxSize, boxSize);
@@ -511,21 +628,23 @@ export default function WarehouseCanvas({
       if (selectedRobotIdRef.current === robot.id) {
         ctx.beginPath();
         ctx.arc(cx, cy, r_radius + 5.5, 0, Math.PI * 2);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#4F46E5';
+        ctx.lineWidth = 2.2;
         ctx.setLineDash([4, 3]);
         ctx.stroke();
         ctx.setLineDash([]);
       }
 
-      // ID label (rendered upright with zero-padded code like 001 in light mode)
+      // ID label (01..10 in Festival Sale, or 001 / R1)
       if (CELL >= 13) {
-        ctx.fillStyle = getContrastLabelColor(robot.color);
-        ctx.font = `bold ${Math.max(7, CELL * 0.27)}px Inter, sans-serif`;
+        ctx.fillStyle = isFestival ? '#FFFFFF' : getContrastLabelColor(bodyFill);
+        ctx.font = `bold ${Math.max(7, CELL * (isFestival ? 0.34 : 0.27))}px Inter, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const codeLabel = robot.failed
           ? 'OFF'
+          : isFestival
+          ? String(robot.id).padStart(2, '0')
           : isLight
           ? String(robot.id).padStart(3, '0')
           : `R${robot.id}`;
@@ -827,7 +946,7 @@ export default function WarehouseCanvas({
   return (
     <canvas
       ref={canvasRef}
-      className="w-full h-full rounded-lg"
+      className="block w-full h-full rounded-lg"
       style={{ cursor: cursorStyle, background: 'var(--background)' }}
       onWheel={handleWheel}
       onMouseDown={handleMouseDown}

@@ -236,6 +236,116 @@ def generate_random(
 
 
 # ---------------------------------------------------------------------------
+# Preset D – autonomous festival sale warehouse (30x20 deterministic research layout)
+# ---------------------------------------------------------------------------
+
+FESTIVAL_RACKS: list[dict] = [
+    {"id": "A", "row_start": 3, "row_end": 8, "col_start": 1, "col_end": 3},
+    {"id": "B", "row_start": 3, "row_end": 8, "col_start": 6, "col_end": 8},
+    {"id": "C", "row_start": 3, "row_end": 8, "col_start": 11, "col_end": 13},
+    {"id": "D", "row_start": 3, "row_end": 8, "col_start": 16, "col_end": 18},
+    {"id": "E", "row_start": 3, "row_end": 8, "col_start": 21, "col_end": 23},
+    {"id": "F", "row_start": 3, "row_end": 8, "col_start": 26, "col_end": 28},
+    {"id": "G", "row_start": 10, "row_end": 15, "col_start": 1, "col_end": 3},
+    {"id": "H", "row_start": 10, "row_end": 15, "col_start": 6, "col_end": 8},
+    {"id": "I", "row_start": 10, "row_end": 15, "col_start": 11, "col_end": 13},
+    {"id": "J", "row_start": 10, "row_end": 15, "col_start": 16, "col_end": 18},
+    {"id": "K", "row_start": 10, "row_end": 15, "col_start": 21, "col_end": 23},
+    {"id": "L", "row_start": 10, "row_end": 15, "col_start": 26, "col_end": 28},
+]
+
+FESTIVAL_WALLS: list[tuple[int, int]] = [
+    (5, 14), (5, 15), (6, 14), (6, 15), (7, 14), (7, 15), (8, 14), (8, 15),
+    (10, 14),
+    (11, 14), (11, 15), (12, 14), (12, 15), (13, 14), (13, 15),
+]
+
+FESTIVAL_PASSING_BAY: tuple[int, int] = (10, 15)  # (row=10, col=15) -> (15, 10) in x-y
+
+FESTIVAL_PICKUPS: list[tuple[int, int]] = [
+    (5, 4), (6, 4), (6, 5),
+    (11, 4), (11, 5), (13, 4), (14, 5),
+    (5, 9), (5, 10), (6, 9),
+    (12, 10), (13, 9), (14, 9), (14, 10),
+    (5, 20), (6, 20),
+    (12, 20), (13, 20),
+    (5, 25), (6, 24), (6, 25),
+    (11, 25), (12, 24), (12, 25), (13, 24), (13, 25), (14, 24), (14, 25),
+]
+
+FESTIVAL_DELIVERIES: list[dict] = [
+    {"id": "D1", "row": 18, "col": 2},
+    {"id": "D2", "row": 18, "col": 10},
+    {"id": "D3", "row": 18, "col": 19},
+    {"id": "D4", "row": 18, "col": 27},
+]
+
+FESTIVAL_CHARGERS: list[tuple[int, int]] = [
+    (17, 0),
+    (17, 29),
+]
+
+FESTIVAL_PARKING: list[tuple[int, int]] = [
+    (0, 9),   # R001
+    (0, 20),  # R002
+    (0, 4),   # R003
+    (0, 0),   # R004
+    (0, 24),  # R005
+    (0, 21),  # R006
+    (0, 25),  # R007
+    (0, 26),  # R008
+    (0, 29),  # R009
+    (0, 10),  # R010
+]
+
+
+def get_festival_sale_metadata() -> dict:
+    """Return structural annotations for the 30x20 Festival Sale layout."""
+    return {
+        "racks": FESTIVAL_RACKS,
+        "walls": [[r, c] for r, c in FESTIVAL_WALLS],
+        "passing_bays": [[FESTIVAL_PASSING_BAY[0], FESTIVAL_PASSING_BAY[1]]],
+        "deliveries": FESTIVAL_DELIVERIES,
+        "chargers": [[r, c] for r, c in FESTIVAL_CHARGERS],
+        "parking": [[r, c] for r, c in FESTIVAL_PARKING],
+    }
+
+
+def generate_festival_sale(width: int = 30, height: int = 20) -> Grid:
+    """
+    Deterministic 30x20 Festival Sale warehouse with 12 racks (A-L),
+    a central single-lane narrow aisle at row=9 col=14..15 with passing bay (10, 15),
+    4 delivery/packing stations (D1..D4), 2 charging stations, and 10 parking slots.
+    """
+    grid = Grid(height, width)
+    grid.penalize_storage = False
+
+    for rack in FESTIVAL_RACKS:
+        for r in range(rack["row_start"], rack["row_end"] + 1):
+            for c in range(rack["col_start"], rack["col_end"] + 1):
+                if grid.in_bounds(r, c):
+                    grid.set_cell(r, c, CellType.OBSTACLE)
+
+    for r, c in FESTIVAL_WALLS:
+        if grid.in_bounds(r, c):
+            grid.set_cell(r, c, CellType.OBSTACLE)
+
+    for r, c in FESTIVAL_PICKUPS:
+        if grid.in_bounds(r, c):
+            grid.set_cell(r, c, CellType.STORAGE)
+
+    for d in FESTIVAL_DELIVERIES:
+        if grid.in_bounds(d["row"], d["col"]):
+            grid.set_cell(d["row"], d["col"], CellType.DROPOFF)
+
+    for r, c in FESTIVAL_CHARGERS:
+        if grid.in_bounds(r, c):
+            grid.set_cell(r, c, CellType.CHARGING)
+
+    return grid
+
+
+# ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
 
@@ -243,6 +353,7 @@ PRESETS: dict[str, callable] = {
     "open_floor": generate_open_floor,
     "warehouse": generate_warehouse,
     "congested": generate_congested,
+    "festival_sale": generate_festival_sale,
     "random": lambda w=30, h=20, seed=None: generate_random(w, h, obstacle_density=0.15, seed=seed),
 }
 

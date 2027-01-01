@@ -144,6 +144,27 @@ export default function PerformanceAnalysisPage() {
         </span>
       </div>
 
+      {/* Extended Engineering Telemetry Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
+        {[
+          { label: 'Nodes Expanded', val: metrics?.total_nodes_expanded ?? 0 },
+          { label: 'Total Plan Time', val: `${(state?.performance_details?.total_planning_time_ms ?? 0).toFixed(1)} ms` },
+          { label: 'Deadlocks', val: `${metrics?.deadlocks_resolved ?? 0} / ${metrics?.deadlocks_detected ?? 0}` },
+          { label: 'Avg Recovery', val: `${(metrics?.avg_deadlock_recovery_ticks ?? 0).toFixed(1)} t` },
+          { label: 'Total Wait Ticks', val: `${metrics?.total_wait_ticks ?? 0} t` },
+          { label: 'Energy Used', val: `${(metrics?.total_energy_wh ?? 0).toFixed(1)} Wh` },
+          { label: 'Charging Events', val: metrics?.charging_events ?? 0 },
+          { label: 'Deadline Violations', val: metrics?.deadline_violations ?? 0 },
+        ].map((item) => (
+          <div key={item.label} className="ws-card px-3 py-2.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              {item.label}
+            </div>
+            <div className="text-sm font-bold font-mono text-slate-900 mt-0.5">{item.val}</div>
+          </div>
+        ))}
+      </div>
+
       {/* Two-Column 8 Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Chart 1: Distance and Travel Time per Robot */}

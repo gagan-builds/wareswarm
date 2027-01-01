@@ -126,6 +126,12 @@ class SimConfigRequest(BaseModel):
 
     ml_model: Optional[str] = "random_forest"
 
+    scenario_id: Optional[str] = None
+
+    break_on_deadlock: Optional[bool] = None
+
+    fallen_package_enabled: Optional[bool] = None
+
     preserve_grid: Optional[bool] = False
 
     cells: Optional[list[list[int]]] = None
@@ -294,6 +300,25 @@ async def step_sim(
     return state
 
 
+@router.post("/next-event")
+async def next_event_sim(
+    max_ticks: int = 200,
+    org: Organization = Depends(get_current_org),
+    db: Session = Depends(get_db),
+):
+    """Advance simulation tick-by-tick until the next meaningful event occurs."""
+    state = await simulator.step_to_next_event(max_ticks=max(1, min(500, int(max_ticks))))
+    await _notify()
+    return state
+
+
+@router.get("/inspector/catalog")
+async def get_inspector_catalog_endpoint():
+    """Return the reviewed allowlist of algorithm source excerpts for the inspector."""
+    from app.core.algo_inspector import get_inspector_catalog
+    return {"algorithms": get_inspector_catalog()}
+
+
 
 
 
@@ -367,6 +392,12 @@ async def get_config():
 
         "ml_model": getattr(cfg, "ml_model", "random_forest"),
 
+        "scenario_id": getattr(cfg, "scenario_id", None),
+
+        "break_on_deadlock": getattr(cfg, "break_on_deadlock", False),
+
+        "fallen_package_enabled": getattr(cfg, "fallen_package_enabled", True),
+
     }
 
 
@@ -408,8 +439,18 @@ async def update_config(
         "battery_safety_margin_pct": patch.get("battery_safety_margin_pct", getattr(cur, "battery_safety_margin_pct", 10.0)),
         "ml_enabled": patch.get("ml_enabled", getattr(cur, "ml_enabled", False)),
         "ml_model": patch.get("ml_model", getattr(cur, "ml_model", "random_forest")),
+        "scenario_id": patch.get("scenario_id", getattr(cur, "scenario_id", None)),
+        "break_on_deadlock": patch.get("break_on_deadlock", getattr(cur, "break_on_deadlock", False)),
+        "fallen_package_enabled": patch.get("fallen_package_enabled", getattr(cur, "fallen_package_enabled", True)),
     }
-    if "auto_assign_tasks" in patch and patch["auto_assign_tasks"] and "task_rate" not in patch and merged["task_rate"] == 0.0:
+    if (
+        "auto_assign_tasks" in patch
+        and patch["auto_assign_tasks"]
+        and "task_rate" not in patch
+        and merged["task_rate"] == 0.0
+        and merged.get("scenario_id") != "autonomous_festival_sale"
+        and merged.get("map_preset") != "festival_sale"
+    ):
         merged["task_rate"] = 0.45
     if "planner" in patch and "ml_enabled" not in patch:
         if patch["planner"] in ("ai_astar", "ai_dijkstra"):
@@ -429,9 +470,13 @@ async def update_config(
     validate_sim_config(merged, org, db)
     new_cfg = SimConfig(**merged)
     preset_changed = (new_cfg.map_preset != cur.map_preset)
+    is_festival = (
+        new_cfg.scenario_id == "autonomous_festival_sale"
+        or new_cfg.map_preset == "festival_sale"
+    )
     needs_world_reset = any(
         k in patch for k in ("num_robots", "map_preset", "grid_width", "grid_height", "seed")
-    ) or preserve_grid or (cells is not None)
+    ) or (is_festival and any(k in patch for k in ("planner", "fallen_package_enabled", "scenario_id"))) or preserve_grid or (cells is not None)
 
     simulator.configure(new_cfg)
     if simulator.coordinator:
@@ -666,6 +711,10 @@ async def load_scenario_endpoint(scenario_id: str):
         battery_capacity_wh=float(sc.get("battery_capacity_wh", 100.0)),
         low_battery_threshold=float(sc.get("low_battery_threshold", 20.0)),
         charging_speed_pct=float(sc.get("charging_speed_pct", 8.0)),
+        battery_safety_margin_pct=float(sc.get("battery_safety_margin_pct", 10.0)),
+        scenario_id=sc["id"],
+        break_on_deadlock=bool(sc.get("break_on_deadlock", False)),
+        fallen_package_enabled=bool(sc.get("fallen_package_enabled", True)),
     )
     simulator.configure(cfg)
     simulator.reset(preserve_grid=False)

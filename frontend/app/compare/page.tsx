@@ -233,6 +233,33 @@ export default function ComparePage() {
   const [scalingResult, setScalingResult] = useState<ScalingBenchmarkResult | null>(null);
   const [scalingError, setScalingError] = useState('');
 
+  // ---- Section 6: Autonomous Festival Sale Benchmark ----
+  const [festSeed, setFestSeed] = useState(2027);
+  const [festCompareFallen, setFestCompareFallen] = useState(true);
+  const [festFallenEnabled, setFestFallenEnabled] = useState(true);
+  const [festRunning, setFestRunning] = useState(false);
+  const [festResults, setFestResults] = useState<any[] | null>(null);
+  const [festError, setFestError] = useState('');
+
+  const handleRunFestivalCompare = async () => {
+    setFestRunning(true);
+    setFestError('');
+    try {
+      const res = await api.compareFestivalSale({
+        planners: ['astar', 'dijkstra', 'ai_astar', 'ai_dijkstra'],
+        seed: festSeed,
+        fallen_package_enabled: festFallenEnabled,
+        compare_fallen_package: festCompareFallen,
+        max_ticks: 250,
+      });
+      setFestResults(res.results || []);
+    } catch (e: any) {
+      setFestError(e?.message || 'Festival Sale benchmark failed');
+    } finally {
+      setFestRunning(false);
+    }
+  };
+
   const handleRunScaling = async () => {
     if (scalePlanners.length === 0) {
       setScalingError('Select at least one planner.');
@@ -1281,6 +1308,149 @@ export default function ComparePage() {
             </div>
           );
         })()}
+      </div>
+
+      {/* =================================================================== */}
+      {/* SECTION 6: Autonomous Festival Sale Warehouse Comparison            */}
+      {/* =================================================================== */}
+      <div className="bg-surface border border-surface-2 rounded-xl p-5 sm:p-6 mt-8">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-lg font-bold text-white">
+              6. Autonomous Festival Sale Warehouse Comparison
+            </h2>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Compares A*, Dijkstra, AI-Assisted A*, and AI-Assisted Dijkstra on identical 30-order Festival Sale conditions (with/without fallen package).
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-surface-2/60 border border-gray-700/60 rounded-xl p-4 mb-5 items-end">
+          <div>
+            <label className="text-[11px] text-gray-400 block mb-1">Scenario Seed</label>
+            <input
+              type="number"
+              value={festSeed}
+              onChange={(e) => setFestSeed(Number(e.target.value))}
+              className={inputCls}
+            />
+          </div>
+          <label className="flex items-center gap-2 text-xs text-gray-200 cursor-pointer pb-2">
+            <input
+              type="checkbox"
+              checked={festCompareFallen}
+              onChange={(e) => setFestCompareFallen(e.target.checked)}
+              className="accent-[#4F46E5]"
+            />
+            <span>Compare With &amp; Without Fallen Package</span>
+          </label>
+          {!festCompareFallen && (
+            <label className="flex items-center gap-2 text-xs text-gray-200 cursor-pointer pb-2">
+              <input
+                type="checkbox"
+                checked={festFallenEnabled}
+                onChange={(e) => setFestFallenEnabled(e.target.checked)}
+                className="accent-[#4F46E5]"
+              />
+              <span>Include Fallen Package</span>
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={handleRunFestivalCompare}
+            disabled={festRunning}
+            className="px-4 py-2 bg-[#4F46E5] hover:bg-indigo-700 text-white keep-white text-xs font-bold rounded-lg disabled:opacity-50"
+          >
+            {festRunning ? 'Running 30-Order Benchmark...' : 'Run Festival Sale Comparison'}
+          </button>
+        </div>
+
+        {festError && (
+          <div className="bg-rose-950/40 border border-rose-500/80 text-rose-300 text-xs rounded-lg p-3 mb-4">
+            {festError}
+          </div>
+        )}
+
+        {festResults && festResults.length > 0 && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-surface-2/60 border border-gray-800 rounded-xl p-3">
+                <div className="text-xs font-bold text-gray-200 mb-2">Total Nodes Expanded</div>
+                <ResponsiveContainer width="100%" height={200}>
+                  <BarChart
+                    data={festResults.map((r) => ({
+                      label: `${r.planner}${r.fallen_package_enabled ? ' (Obs)' : ' (Clean)'}`,
+                      nodes: r.total_nodes_expanded,
+                    }))}
+                  >
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9ca3af' }} />
+                    <YAxis tick={{ fontSize: 10, fill: '#9ca3af' }} />
+                    <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155', fontSize: 11 }} />
+                    <Bar dataKey="nodes" name="Nodes Expanded" fill="#4F46E5" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="bg-surface-2/60 border border-gray-800 rounded-xl p-3">
+                <div className="text-xs font-bold text-gray-200 mb-2">Completion Ticks &amp; Replans</div>
+                <ResponsiveContainer width="100%" height={200}>
+                  <BarChart
+                    data={festResults.map((r) => ({
+                      label: `${r.planner}${r.fallen_package_enabled ? ' (Obs)' : ' (Clean)'}`,
+                      ticks: r.total_ticks,
+                      replans: r.replan_count,
+                    }))}
+                  >
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9ca3af' }} />
+                    <YAxis tick={{ fontSize: 10, fill: '#9ca3af' }} />
+                    <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155', fontSize: 11 }} />
+                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <Bar dataKey="ticks" name="Total Ticks" fill="#0EA5E9" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="replans" name="Replans" fill="#059669" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-gray-800">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-surface-2 text-gray-400 text-left border-b border-gray-800">
+                    <th className="py-2 px-3">Algorithm</th>
+                    <th className="py-2 px-3">Fallen Pkg</th>
+                    <th className="py-2 px-3">Orders</th>
+                    <th className="py-2 px-3">Ticks</th>
+                    <th className="py-2 px-3">Distance</th>
+                    <th className="py-2 px-3">Wait Ticks</th>
+                    <th className="py-2 px-3">Nodes Exp.</th>
+                    <th className="py-2 px-3">Replans</th>
+                    <th className="py-2 px-3">Cycles</th>
+                    <th className="py-2 px-3">Collisions</th>
+                    <th className="py-2 px-3">Energy (Wh)</th>
+                    <th className="py-2 px-3">SLA Viol.</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-800 font-mono">
+                  {festResults.map((r, i) => (
+                    <tr key={`${r.planner}-${r.fallen_package_enabled}-${i}`} className="hover:bg-surface-2/40">
+                      <td className="py-2 px-3 font-sans font-bold text-white">{r.planner}</td>
+                      <td className="py-2 px-3">{r.fallen_package_enabled ? 'Yes' : 'No'}</td>
+                      <td className="py-2 px-3 text-emerald-300">{r.tasks_completed}/30</td>
+                      <td className="py-2 px-3">{r.total_ticks}</td>
+                      <td className="py-2 px-3">{Math.round(r.total_distance)}</td>
+                      <td className="py-2 px-3">{r.total_wait_ticks}</td>
+                      <td className="py-2 px-3 text-indigo-300">{r.total_nodes_expanded}</td>
+                      <td className="py-2 px-3">{r.replan_count}</td>
+                      <td className="py-2 px-3">{r.deadlocks_resolved}/{r.deadlocks_detected}</td>
+                      <td className="py-2 px-3 text-emerald-300">{r.collision_count}</td>
+                      <td className="py-2 px-3">{r.total_energy_wh}</td>
+                      <td className="py-2 px-3 text-amber-300">{r.deadline_violations}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

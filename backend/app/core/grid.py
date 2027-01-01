@@ -66,6 +66,7 @@ class Grid:
         self.width = width
         # All cells start as FREE
         self.cells: np.ndarray = np.zeros((height, width), dtype=np.int8)
+        self.penalize_storage: bool = True
 
     # ------------------------------------------------------------------
     # Cell access helpers
@@ -140,6 +141,7 @@ class Grid:
         """Return a deep copy."""
         g = Grid(self.height, self.width)
         g.cells = self.cells.copy()
+        g.penalize_storage = self.penalize_storage
         return g
 
     # ------------------------------------------------------------------

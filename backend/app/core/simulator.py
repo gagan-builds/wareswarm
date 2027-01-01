@@ -169,6 +169,7 @@ class Simulator:
         self._recent_ai_pairs: dict[tuple[int, int], int] = {}
         self._last_ml_latency_ms: float = 0.0
         self._last_ml_model_used: str = "random_forest"
+        self._ml_runtime_error: str | None = None
         # Failure / Stress simulation tracking
         self.disabled_chargers: set[tuple[int, int]] = set()
         self.disabled_dropoffs: set[tuple[int, int]] = set()
@@ -206,6 +207,76 @@ class Simulator:
     # Start / Stop / Control
     # ------------------------------------------------------------------
 
+    def _ensure_ml_warmed(self) -> None:
+        """Populate ml_startup_status lazily if startup lifespan did not run."""
+        if self.ml_startup_status:
+            return
+        try:
+            import sys as _sys
+            from pathlib import Path as _Path
+
+            _root = _Path(__file__).resolve().parents[3]
+            if str(_root) not in _sys.path:
+                _sys.path.insert(0, str(_root))
+            from ml.src.ml_service import startup_warm_ml_models
+
+            self.ml_startup_status = startup_warm_ml_models()
+        except Exception as exc:
+            self.ml_startup_status = {
+                "loaded": False,
+                "models_available": [],
+                "feature_compatible": False,
+                "error": str(exc),
+            }
+
+    def refresh_ml_preview(self) -> None:
+        """Warm ML pipelines and compute a non-mutating conflict score pass when AI is enabled."""
+        self._ensure_ml_warmed()
+        cfg = self.config
+        self._last_ml_model_used = str(getattr(cfg, "ml_model", "random_forest"))
+        ai_active = getattr(cfg, "ml_enabled", False) or cfg.planner in ("ai_astar", "ai_dijkstra")
+        if not ai_active or len(self.robots) < 2:
+            self.ml_predictions = []
+            self.ml_conflict_cells = []
+            if not ai_active:
+                self._last_ml_latency_ms = 0.0
+            if self.coordinator:
+                self.coordinator.latest_ml_predictions = []
+            return
+        try:
+            import sys as _sys
+            from pathlib import Path as _Path
+
+            _root = _Path(__file__).resolve().parents[3]
+            if str(_root) not in _sys.path:
+                _sys.path.insert(0, str(_root))
+            from ml.src.ml_service import predict_fleet_conflicts
+
+            preds = predict_fleet_conflicts(
+                robots=self.robots,
+                grid=self.grid,
+                tick=self.tick,
+                map_preset=cfg.map_preset,
+                planner=cfg.planner,
+                model_name=self._last_ml_model_used,
+            )
+            self._ml_runtime_error = None
+            self.ml_predictions = preds
+            if self.coordinator:
+                self.coordinator.latest_ml_predictions = preds
+            if preds:
+                self._last_ml_latency_ms = float(preds[0].get("batch_latency_ms", 0.0))
+                self._last_ml_model_used = str(preds[0].get("model_used", self._last_ml_model_used))
+            self.ml_conflict_cells = [
+                pr["estimated_conflict_cell"]
+                for pr in preds
+                if pr.get("conflict_predicted") and pr.get("estimated_conflict_cell")
+            ][:15]
+        except Exception as exc:
+            self._ml_runtime_error = str(exc)
+            self.ml_predictions = []
+            self.ml_conflict_cells = []
+
     def configure(self, cfg: SimConfig) -> None:
         """Apply new configuration (call before start or after reset)."""
         self.config = cfg
@@ -221,6 +292,7 @@ class Simulator:
         self.events_log = []
         self.ai_decision_log = []
         self.ml_conflict_cells = []
+        self._ml_runtime_error = None
         self._last_ai_replan_tick = {}
         self._recent_ai_pairs = {}
         self.algo_traces_by_key = {}
@@ -619,6 +691,7 @@ class Simulator:
                     planner=cfg.planner,
                     model_name=getattr(cfg, "ml_model", "random_forest"),
                 )
+                self._ml_runtime_error = None
                 self.ml_predictions = preds
                 if self.coordinator:
                     self.coordinator.latest_ml_predictions = preds
@@ -724,7 +797,8 @@ class Simulator:
                                     f"p={pr['conflict_probability'] * 100:.0f}%): {decision.reason}"
                                 ),
                             })
-            except Exception:
+            except Exception as exc:
+                self._ml_runtime_error = str(exc)
                 self.ml_predictions = []
                 self.ml_conflict_cells = []
         else:
@@ -1957,6 +2031,7 @@ class Simulator:
         hotspots.sort(key=lambda x: x["total_congestion"], reverse=True)
         hotspots = hotspots[:5]
 
+        self._ensure_ml_warmed()
         return {
             "tick": self.tick,
             "running": self.running,
@@ -2012,8 +2087,10 @@ class Simulator:
                 "enabled": bool(getattr(self.config, "ml_enabled", False) or self.config.planner in ("ai_astar", "ai_dijkstra")),
                 "active_algorithm": self.config.planner,
                 "loaded_model": self._last_ml_model_used or getattr(self.config, "ml_model", "random_forest"),
-                "model_ready": bool(self.ml_startup_status.get("loaded", True)),
-                "feature_compatible": bool(self.ml_startup_status.get("feature_compatible", True)),
+                "model_ready": bool(self.ml_startup_status.get("loaded", False)),
+                "feature_compatible": bool(self.ml_startup_status.get("feature_compatible", False)),
+                "models_available": list(self.ml_startup_status.get("models_available", [])),
+                "error": self._ml_runtime_error or self.ml_startup_status.get("error"),
                 "horizon_ticks": 5,
                 "prediction_latency_ms": round(self._last_ml_latency_ms, 3),
                 "latest_decision": self.ai_decision_log[-1] if self.ai_decision_log else None,

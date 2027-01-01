@@ -134,8 +134,12 @@ async def create_order(req: OrderCreateRequest):
         raise HTTPException(400, "Active warehouse grid needs at least 1 Pickup (P) and 1 Dropoff (D) cell.")
 
     item = inventory_manager.items.get(req.product_id) if req.product_id else None
-    pr = req.pickup_row if req.pickup_row is not None else (item.shelf_row if item else random.choice(storage)[0])
-    pc = req.pickup_col if req.pickup_col is not None else (item.shelf_col if item else random.choice(storage)[1])
+    if req.pickup_row is not None and req.pickup_col is not None:
+        pr, pc = req.pickup_row, req.pickup_col
+    elif item and simulator.grid.is_traversable(item.shelf_row, item.shelf_col):
+        pr, pc = item.shelf_row, item.shelf_col
+    else:
+        pr, pc = random.choice(storage)
     dr, dc = (req.dropoff_row, req.dropoff_col) if (req.dropoff_row is not None and req.dropoff_col is not None) else random.choice(dropoffs)
 
     weight = req.weight_kg if req.weight_kg is not None else (item.weight_kg if item else 2.0)
@@ -185,7 +189,7 @@ async def create_bulk_orders(req: BulkOrdersRequest):
         item = forced_item or (random.choice(skus) if skus else None)
         if req.pickup_row is not None and req.pickup_col is not None:
             pr, pc = req.pickup_row, req.pickup_col
-        elif item:
+        elif item and simulator.grid.is_traversable(item.shelf_row, item.shelf_col):
             pr, pc = item.shelf_row, item.shelf_col
         else:
             pr, pc = random.choice(storage)

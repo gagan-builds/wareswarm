@@ -1375,12 +1375,32 @@ export default function SimulatorPage() {
             {showAiCard && (
               <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-3 text-xs">
                 {/* AI Adaptive Controls */}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-600">
-                    Model: <strong className="font-mono">{activeState?.ai_assistance?.loaded_model ?? 'random_forest'}</strong>
-                    {' · '}
-                    {(activeState?.ai_assistance?.prediction_latency_ms ?? 0).toFixed(2)}ms
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap text-slate-600">
+                    <span>Model:</span>
+                    <select
+                      value={activeState?.config?.ml_model ?? activeState?.ai_assistance?.loaded_model ?? 'random_forest'}
+                      onChange={(e) => handleConfigure({ ml_model: e.target.value })}
+                      aria-label="ML Model"
+                      className="px-1.5 py-0.5 rounded border border-slate-200 bg-white text-[11px] font-mono text-slate-800"
+                    >
+                      <option value="random_forest">random_forest</option>
+                      <option value="logistic_regression">logistic_regression</option>
+                      <option value="knn">knn</option>
+                    </select>
+                    <span className="font-mono text-[11px] text-slate-500">
+                      {(activeState?.ai_assistance?.prediction_latency_ms ?? 0).toFixed(2)}ms
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                        activeState?.ai_assistance?.model_ready
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-rose-50 text-rose-700'
+                      }`}
+                    >
+                      {activeState?.ai_assistance?.model_ready ? 'Ready' : 'Unavailable'}
+                    </span>
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
@@ -1398,32 +1418,60 @@ export default function SimulatorPage() {
                   </button>
                 </div>
 
+                {activeState?.ai_assistance?.error && (
+                  <div className="p-2 rounded bg-rose-50 border border-rose-200 text-[11px] font-mono text-rose-800">
+                    ML inference unavailable: {activeState.ai_assistance.error}
+                  </div>
+                )}
+
                 {/* Latest ML prediction */}
                 {(() => {
-                  const topPred = activeState?.ml_predictions?.[0];
+                  const preds = activeState?.ml_predictions ?? [];
+                  const topPred = preds[0];
                   const latestDec = activeState?.ai_assistance?.latest_decision;
                   if (!topPred && !latestDec) {
                     return (
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-slate-500">
                         {activeState?.ai_assistance?.enabled
-                          ? 'Monitoring trajectories (5-tick horizon) — no elevated risk.'
+                          ? activeState?.tick === 0
+                            ? `AI active (${activeState?.ai_assistance?.active_algorithm}) — click Start or Step to score active routes.`
+                            : 'Monitoring trajectories (5-tick horizon) — no pairs within 10 cells.'
                           : 'Switch algorithm to AI-Assisted A*/Dijkstra or enable AI.'}
                       </div>
                     );
                   }
                   return (
-                    <div className="p-2 rounded bg-slate-50 border border-slate-200 space-y-0.5 text-[11px]">
-                      <div className="flex items-center justify-between font-semibold text-slate-800">
-                        <span>
-                          {latestDec
-                            ? `${latestDec.robot_ids} · ${latestDec.selected_action}`
-                            : `R${String(topPred?.robot_a_id).padStart(3, '0')} & R${String(topPred?.robot_b_id).padStart(3, '0')}`}
-                        </span>
-                        <span className="font-mono text-rose-700">
-                          {(((latestDec?.conflict_probability ?? topPred?.conflict_probability ?? 0) as number) * 100).toFixed(0)}% risk
-                        </span>
-                      </div>
-                      {latestDec?.reason && <div className="text-slate-600">{latestDec.reason}</div>}
+                    <div className="space-y-1.5">
+                      {latestDec && (
+                        <div className="p-2 rounded bg-slate-50 border border-slate-200 space-y-0.5 text-[11px]">
+                          <div className="flex items-center justify-between font-semibold text-slate-800">
+                            <span>
+                              {latestDec.robot_ids} · {latestDec.selected_action}
+                            </span>
+                            <span className="font-mono text-rose-700">
+                              {(((latestDec.conflict_probability ?? 0) as number) * 100).toFixed(0)}% risk
+                            </span>
+                          </div>
+                          {latestDec.reason && <div className="text-slate-600">{latestDec.reason}</div>}
+                        </div>
+                      )}
+                      {preds.length > 0 && (
+                        <div className="p-2 rounded bg-slate-50 border border-slate-200 space-y-1 text-[11px] font-mono">
+                          <div className="font-sans font-semibold text-slate-700">
+                            Live Pair Risk Scores ({preds.length})
+                          </div>
+                          {preds.slice(0, 3).map((p, idx) => (
+                            <div key={idx} className="flex items-center justify-between text-slate-600">
+                              <span>
+                                R{String(p.robot_a_id).padStart(3, '0')} &amp; R{String(p.robot_b_id).padStart(3, '0')} · {p.conflict_type}
+                              </span>
+                              <span className={p.conflict_probability >= 0.5 ? 'text-rose-700 font-semibold' : 'text-slate-700'}>
+                                {(p.conflict_probability * 100).toFixed(0)}% (d={p.manhattan_distance})
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })()}

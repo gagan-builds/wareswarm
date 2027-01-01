@@ -372,6 +372,8 @@ export interface SimState {
     loaded_model: string;
     model_ready: boolean;
     feature_compatible: boolean;
+    models_available?: string[];
+    error?: string | null;
     horizon_ticks: number;
     prediction_latency_ms: number;
     latest_decision?: any;

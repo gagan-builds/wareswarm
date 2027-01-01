@@ -61,8 +61,15 @@ async def lifespan(app: FastAPI):
         from app.core.simulator import simulator
 
         simulator.ml_startup_status = startup_warm_ml_models()
-    except Exception:
-        pass
+    except Exception as exc:
+        from app.core.simulator import simulator
+
+        simulator.ml_startup_status = {
+            "loaded": False,
+            "models_available": [],
+            "feature_compatible": False,
+            "error": str(exc),
+        }
     yield
     # Cleanup on shutdown
     from app.core.simulator import simulator

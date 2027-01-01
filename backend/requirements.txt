@@ -20,6 +20,9 @@ pydantic-settings>=2.3.0  # Environment variable loading and configuration
 # Computational & math libraries
 numpy>=1.26.0             # 2D grid matrix indexing, distance math, array operations
 scipy>=1.13.0             # linear_sum_assignment for Hungarian task allocation
+scikit-learn>=1.6.0       # Pre-trained ML conflict & MoRoOp SLA inference pipelines
+joblib>=1.4.0             # Serialized scikit-learn pipeline loading
+pandas>=2.2.0             # Dataset and telemetry DataFrame handling
 
 # Persistence & communication
 sqlalchemy>=2.0.0         # ORM for SQLite database (run history, custom maps, users)

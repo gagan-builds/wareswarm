@@ -503,6 +503,9 @@ async def update_config(
     elif needs_world_reset:
         simulator.reset(preserve_grid=preserve_grid and not preset_changed)
 
+    if any(k in patch for k in ("ml_enabled", "planner", "ml_model")):
+        simulator.refresh_ml_preview()
+
     await _notify()
     return {"status": "configured", "config": merged}
 

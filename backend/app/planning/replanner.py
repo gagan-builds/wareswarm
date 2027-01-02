@@ -43,6 +43,7 @@ def replan(
     vertex_reservations: VertexReservation | None = None,
     edge_reservations: EdgeReservation | None = None,
     start_time: int = 0,
+    record_trace: bool = False,
 ) -> PlanResult:
     """
     Re-plan a path from *start* to *goal*, optionally penalising cells.
@@ -81,10 +82,11 @@ def replan(
             edge_reservations=edge_reservations,
             start_time=start_time,
             connectivity=connectivity,
+            record_trace=record_trace,
         )
     elif planner == "dijkstra":
         from app.planning.dijkstra import dijkstra
-        return dijkstra(working_grid, start, goal, connectivity=connectivity)
+        return dijkstra(working_grid, start, goal, connectivity=connectivity, record_trace=record_trace)
     elif planner == "bfs":
         from app.planning.bfs import bfs
         return bfs(working_grid, start, goal, connectivity=connectivity)
@@ -95,4 +97,4 @@ def replan(
         from app.planning.advanced_planners import dstar_lite
         return dstar_lite(working_grid, start, goal, connectivity=connectivity)
     else:
-        return astar(working_grid, start, goal, heuristic=heuristic, connectivity=connectivity)
+        return astar(working_grid, start, goal, heuristic=heuristic, connectivity=connectivity, record_trace=record_trace)

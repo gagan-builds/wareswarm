@@ -96,6 +96,8 @@ class SwarmCoordinator:
         passing_bays: set[tuple[int, int]] | None = None,
         delivery_stations: set[tuple[int, int]] | None = None,
         parking_positions: list[tuple[int, int]] | None = None,
+        tracing_enabled: bool = True,
+        detailed_tracing: bool = True,
     ) -> None:
         self.grid = grid
         self.robots = robots
@@ -131,7 +133,10 @@ class SwarmCoordinator:
         self.station_locks: dict[tuple[int, int], int] = {}
         self.station_queues: dict[tuple[int, int], list[int]] = {}
         # Structured algorithm inspector traces
+        self.tracing_enabled: bool = tracing_enabled
+        self.detailed_tracing: bool = detailed_tracing
         self.tick_traces: list[dict] = []
+        self.tick_trace_overhead_ms: float = 0.0
         self._counted_cycles: set[frozenset[int]] = set()
 
     # ------------------------------------------------------------------
@@ -146,6 +151,7 @@ class SwarmCoordinator:
         """
         self.events = []
         self.tick_traces = []
+        self.tick_trace_overhead_ms = 0.0
         self.tick_expanded_nodes = 0
         self.last_wait_for_edges = []
         self.last_conflict_cells = []
@@ -261,6 +267,25 @@ class SwarmCoordinator:
                             "task_id": task.task_id,
                             "completion_time": ct,
                         })
+                        if self.tracing_enabled:
+                            self.tick_traces.append(build_trace(
+                                "task_completion",
+                                "completed",
+                                tick,
+                                {
+                                    "robot": f"R{robot.robot_id:03d}",
+                                    "task_id": f"T{task.task_id:03d}",
+                                    "completion_time": ct,
+                                    "priority": getattr(task, "priority_level", "normal"),
+                                    "current_tick": tick,
+                                },
+                                summary=f"R{robot.robot_id:03d} completed T{task.task_id:03d} in {ct}t",
+                                robot_id=robot.robot_id,
+                                task_id=task.task_id,
+                                event_type="task_completion",
+                                decision="Completed",
+                                explanation=f"R{robot.robot_id:03d} unloaded T{task.task_id:03d} at ({robot.col},{robot.row}) in {ct} ticks and returned to idle dispatch.",
+                            ))
 
     def _process_deadlocks(self, current_tick: int) -> None:
         wf = build_wait_for_graph(self.robots)
@@ -293,6 +318,33 @@ class SwarmCoordinator:
                             conflicting_robot_id=ev.get("leader"),
                         )
             self.events.extend(dl_events)
+            if self.tracing_enabled:
+                for ev in dl_events:
+                    cyc = ev.get("cycle", [])
+                    wf_pretty = {f"R{w:03d}": f"R{b:03d}" for w, b in wf.items()}
+                    cycle_pretty = [f"R{rid:03d}" for rid in cyc]
+                    leader_id = ev.get("leader")
+                    yielder_ids = ev.get("unblocked") or []
+                    yielder_id = yielder_ids[0] if yielder_ids else None
+                    self.tick_traces.append(build_trace(
+                        "cycle_detection",
+                        "cycle_found",
+                        current_tick,
+                        {
+                            "participating_robots": cycle_pretty,
+                            "wait_for": wf_pretty,
+                            "cycle": cycle_pretty,
+                            "leader": f"R{leader_id:03d}" if leader_id else "—",
+                            "yielding_robot": f"R{yielder_id:03d}" if yielder_id else "—",
+                            "resolution_status": "resolved",
+                            "current_tick": current_tick,
+                        },
+                        summary=f"Deadlock cycle detected & resolved: {' -> '.join(cycle_pretty)}",
+                        robot_id=yielder_id or leader_id,
+                        event_type="deadlock_detected",
+                        decision="Yield / Detour",
+                        explanation=f"Cycle {' -> '.join(cycle_pretty)} detected in wait-for graph; coordinator unblocked {', '.join(f'R{u:03d}' for u in yielder_ids)}.",
+                    ))
             return
 
         # --- Festival Mode: explicit multi-step deadlock lifecycle ---
@@ -344,19 +396,30 @@ class SwarmCoordinator:
                         f"({bay[1]},{bay[0]}) after {rec_ticks}t)" if bay else "Circular dependency resolved"
                     ),
                 })
-                self.tick_traces.append(build_trace(
-                    "dynamic_replan",
-                    "astar_replan" if self.planner != "dijkstra" else "dijkstra_replan",
-                    current_tick,
-                    {
-                        "cycle": [f"R{rid:03d}" for rid in info["cycle"]],
-                        "yielding_robot": f"R{yielder.robot_id:03d}",
-                        "passing_bay": f"({bay[1]},{bay[0]})" if bay else None,
-                        "recovery_ticks": rec_ticks,
-                        "new_path_steps": len(yielder.path),
-                    },
-                    summary=f"Resolved cycle; R{yielder.robot_id:03d} replanned ({len(yielder.path)} steps)",
-                ))
+                if self.tracing_enabled:
+                    self.tick_traces.append(build_trace(
+                        "deadlock_resolution",
+                        "resolved",
+                        current_tick,
+                        {
+                            "participating_robots": [f"R{rid:03d}" for rid in info["cycle"]],
+                            "cycle": [f"R{rid:03d}" for rid in info["cycle"]],
+                            "yielding_robot": f"R{yielder.robot_id:03d}",
+                            "passing_bay": f"({bay[1]},{bay[0]})" if bay else "—",
+                            "resolution_strategy": "Passing Bay Recovery",
+                            "recovery_ticks": rec_ticks,
+                            "resolution_status": "resolved",
+                            "new_path_steps": len(yielder.path),
+                        },
+                        summary=f"Deadlock resolved; R{yielder.robot_id:03d} & R{leader.robot_id:03d} resumed",
+                        robot_id=yielder.robot_id,
+                        event_type="deadlock_resolved",
+                        decision="Resume routes",
+                        explanation=(
+                            f"R{yielder.robot_id:03d} entered passing bay ({bay[1]},{bay[0]}), allowing "
+                            f"R{leader.robot_id:03d} to clear the aisle. Both robots can now resume their assigned routes."
+                        ) if bay else f"Circular dependency cleared for R{yielder.robot_id:03d} and R{leader.robot_id:03d}.",
+                    ))
                 del self.active_deadlocks[ckey]
             elif yielder.in_bay and not leader_cleared:
                 # Hold yielder in bay while leader finishes clearing the narrow aisle
@@ -424,18 +487,30 @@ class SwarmCoordinator:
                     "passing_bay": list(bay),
                     "details": f"R{yielder.robot_id:03d} moving to passing bay ({bay[1]},{bay[0]})",
                 })
-                self.tick_traces.append(build_trace(
-                    "passing_bay",
-                    "bay_selected",
-                    current_tick,
-                    {
-                        "yielding_robot": f"R{yielder.robot_id:03d}",
-                        "passing_bay": f"({bay[1]},{bay[0]})",
-                        "escape_path": [[c, r] for r, c in escape_path],
-                        "explored_cells": bay_res["explored"],
-                    },
-                    summary=f"R{yielder.robot_id:03d} yielding into passing bay ({bay[1]},{bay[0]})",
-                ))
+                if self.tracing_enabled:
+                    self.tick_traces.append(build_trace(
+                        "passing_bay",
+                        "bay_selected",
+                        current_tick,
+                        {
+                            "participating_robots": [f"R{leader.robot_id:03d}", f"R{yielder.robot_id:03d}"],
+                            "yielding_robot": f"R{yielder.robot_id:03d}",
+                            "available_passing_bay": f"({bay[1]},{bay[0]})",
+                            "passing_bay": f"({bay[1]},{bay[0]})",
+                            "escape_path": [[c, r] for r, c in escape_path],
+                            "explored_cells": bay_res["explored"],
+                            "resolution_strategy": "Passing Bay Pull-Over",
+                            "resolution_status": "yielding",
+                        },
+                        summary=f"R{yielder.robot_id:03d} yielding into passing bay ({bay[1]},{bay[0]})",
+                        robot_id=yielder.robot_id,
+                        event_type="deadlock_yielding",
+                        decision="Yield to bay",
+                        explanation=(
+                            f"R{yielder.robot_id:03d} temporarily moves into passing bay ({bay[1]},{bay[0]}), "
+                            f"allowing R{leader.robot_id:03d} to continue through the narrow aisle."
+                        ),
+                    ))
             else:
                 # Fallback if no bay reachable
                 detect_and_resolve_deadlocks([leader, yielder], self.grid, current_tick)
@@ -498,26 +573,41 @@ class SwarmCoordinator:
                 "wait_for": wf_pretty,
                 "details": f"{' -> '.join(cycle_pretty)} -> {cycle_pretty[0]} · moves held",
             })
-            self.tick_traces.append(build_trace(
-                "wait_for_graph",
-                "edge_added",
-                current_tick,
-                {"wait_for": wf_pretty, "current_tick": current_tick},
-                summary=f"Wait-for graph edges: {wf_pretty}",
-            ))
-            self.tick_traces.append(build_trace(
-                "cycle_detection",
-                "cycle_found",
-                current_tick,
-                {
-                    "wait_for": wf_pretty,
-                    "cycle": cycle_pretty,
-                    "leader": f"R{leader.robot_id:03d}",
-                    "yielding_robot": f"R{yielder.robot_id:03d}",
-                    "current_tick": current_tick,
-                },
-                summary=f"Circular wait detected: {' -> '.join(cycle_pretty)}",
-            ))
+            if self.tracing_enabled:
+                self.tick_traces.append(build_trace(
+                    "wait_for_graph",
+                    "edge_added",
+                    current_tick,
+                    {"wait_for": wf_pretty, "current_tick": current_tick},
+                    summary=f"Wait-for graph edges: {wf_pretty}",
+                    robot_id=leader.robot_id,
+                    event_type="wait_for_graph",
+                ))
+                self.tick_traces.append(build_trace(
+                    "cycle_detection",
+                    "cycle_found",
+                    current_tick,
+                    {
+                        "participating_robots": cycle_pretty,
+                        "wait_for": wf_pretty,
+                        "cycle": cycle_pretty,
+                        "blocked_positions": [[r.col, r.row] for r in cycle_robots],
+                        "leader": f"R{leader.robot_id:03d}",
+                        "yielding_robot": f"R{yielder.robot_id:03d}",
+                        "resolution_strategy": "Passing Bay Pull-Over",
+                        "resolution_status": "detected",
+                        "current_tick": current_tick,
+                    },
+                    summary=f"Deadlock detected: {' -> '.join(cycle_pretty)} -> {cycle_pretty[0]}",
+                    robot_id=leader.robot_id,
+                    event_type="deadlock_detected",
+                    decision="Hold moves",
+                    explanation=(
+                        f"{cycle_pretty[0]} is requesting ({yielder.col},{yielder.row}) occupied by {cycle_pretty[-1]}. "
+                        f"{cycle_pretty[-1]} is requesting ({leader.col},{leader.row}) occupied by {cycle_pretty[0]}. "
+                        f"A circular dependency has been detected."
+                    ),
+                ))
 
     def _sync_robot_display_fields(self) -> None:
         """Update requested_next, approved_next, and concise action_label for every robot."""
@@ -872,7 +962,8 @@ class SwarmCoordinator:
                 ),
             })
 
-        if assigned_pairs_summary:
+        if self.tracing_enabled and assigned_pairs_summary:
+            first_robot, first_task = pairs[0]
             self.tick_traces.append(build_trace(
                 "task_allocation",
                 "bipartite_match",
@@ -885,6 +976,11 @@ class SwarmCoordinator:
                     "current_tick": tick,
                 },
                 summary=f"Allocated {len(assigned_pairs_summary)} order(s) via {self.allocation}",
+                robot_id=first_robot.robot_id,
+                task_id=first_task.task_id,
+                event_type="task_allocation",
+                decision=f"Assigned {len(assigned_pairs_summary)} task(s)",
+                explanation=f"allocate_tasks({self.allocation}) evaluated {len(idle)} idle robots across {len(pending)} pending orders and assigned {', '.join(assigned_pairs_summary[:4])}.",
             ))
 
     # ------------------------------------------------------------------
@@ -901,6 +997,7 @@ class SwarmCoordinator:
         self.metrics.record_plan(result.expanded_nodes, replan_ms)
 
         if result.success and result.path:
+            start_pos = (robot.row, robot.col)
             robot.set_path(
                 result.path,
                 goal,
@@ -908,26 +1005,96 @@ class SwarmCoordinator:
                 cost=result.cost,
                 nodes=result.expanded_nodes,
             )
+            if self.tracing_enabled:
+                self.tick_trace_overhead_ms += float(getattr(result, "trace_overhead_ms", 0.0))
+                robot.last_search_planner = result.planner
+                robot.last_search_tick = tick
+                robot.last_search_start = start_pos
+                robot.last_search_goal = goal
+                robot.last_search_explored = list(result.explored_cells or [])[-250:]
+                robot.last_search_frontier = list(
+                    (result.search_trace[-1].get("frontier") if result.search_trace else []) or []
+                )
+                robot.last_search_trace = list(result.search_trace or [])
+                robot.last_search_path = list(result.path)
+                robot.last_search_runtime_ms = replan_ms
+            else:
+                robot.last_search_trace = []
+                robot.last_search_explored = []
+                robot.last_search_frontier = []
+
             self.reservation.release_robot(robot.robot_id)
             self.reservation.reserve_path(
-                robot.robot_id, result.path, (robot.row, robot.col), tick
+                robot.robot_id, result.path, start_pos, tick
             )
-            if self.festival_mode:
-                algo_key = "dijkstra" if "dijkstra" in self.planner else "astar"
+            if self.tracing_enabled:
+                algo_key = (
+                    result.planner
+                    if result.planner in ("astar", "dijkstra", "ai_astar", "ai_dijkstra")
+                    else ("dijkstra" if "dijkstra" in self.planner else "astar")
+                )
+                last_step = result.search_trace[-1] if result.search_trace else None
+                g_val = last_step.get("g") if last_step else round(result.cost, 2)
+                h_val = last_step.get("h") if last_step else 0.0
+                f_val = last_step.get("f") if last_step else round(result.cost, 2)
+                parent_node = last_step.get("parent") if last_step else None
+                open_sz = last_step.get("open_size", 0) if last_step else 0
+                closed_sz = last_step.get("closed_size", result.expanded_nodes) if last_step else result.expanded_nodes
                 self.tick_traces.append(build_trace(
                     algo_key,
                     "goal_reached",
                     tick,
                     {
                         "robot": f"R{robot.robot_id:03d}",
-                        "start": f"({robot.col},{robot.row})",
+                        "start": f"({start_pos[1]},{start_pos[0]})",
+                        "current_node": f"({goal[1]},{goal[0]})",
                         "goal": f"({goal[1]},{goal[0]})",
+                        "parent_node": f"({parent_node[1]},{parent_node[0]})" if parent_node else "—",
+                        "g_cost": g_val,
+                        "h_cost": h_val,
+                        "f_cost": f_val,
+                        "open_list_size": open_sz,
+                        "closed_set_size": closed_sz,
                         "steps": len(result.path),
                         "cost": round(result.cost, 2),
                         "nodes_expanded": result.expanded_nodes,
                         "runtime_ms": replan_ms,
                     },
                     summary=f"{algo_key.upper()} planned R{robot.robot_id:03d}: {len(result.path)} steps, {result.expanded_nodes} expanded",
+                    robot_id=robot.robot_id,
+                    task_id=robot.task_id,
+                    event_type="path_planned",
+                    current_node=[goal[0], goal[1]],
+                    goal_node=[goal[0], goal[1]],
+                    g_cost=g_val,
+                    h_cost=h_val,
+                    f_cost=f_val,
+                    expanded_nodes=result.expanded_nodes,
+                    frontier_size=open_sz,
+                    execution_time_ms=replan_ms,
+                    decision=f"Path len {len(result.path)}",
+                    explanation=(
+                        f"{algo_key.upper()} computed a {len(result.path)}-step path for R{robot.robot_id:03d} from "
+                        f"({start_pos[1]},{start_pos[0]}) to ({goal[1]},{goal[0]}) with cost {result.cost:.1f} "
+                        f"after expanding {result.expanded_nodes} nodes in {replan_ms:.2f} ms."
+                    ),
+                ))
+                self.tick_traces.append(build_trace(
+                    "reserve_path",
+                    "path_reserved",
+                    tick,
+                    {
+                        "robot": f"R{robot.robot_id:03d}",
+                        "reserved_cells": [[c, r] for r, c in result.path[:6]],
+                        "steps": len(result.path),
+                        "start_tick": tick,
+                    },
+                    summary=f"Reserved {len(result.path)} future cells for R{robot.robot_id:03d}",
+                    robot_id=robot.robot_id,
+                    task_id=robot.task_id,
+                    event_type="path_reserved",
+                    decision="Reserved trajectory",
+                    explanation=f"ReservationTable.reserve_path() claimed {len(result.path)} space-time vertices and corridor edges from t={tick}.",
                 ))
             return True
         else:
@@ -975,6 +1142,7 @@ class SwarmCoordinator:
             and self._current_tick <= 55
             and robot.robot_id in (1, 2)
         )
+        capture_steps = bool(self.tracing_enabled and self.detailed_tracing)
         if not skip_sta_for_narrow_demo and (
             (self.planner in ("space_time_astar", "cbs"))
             or (self.planner == "astar" and not self.ml_enabled and vr)
@@ -993,6 +1161,7 @@ class SwarmCoordinator:
                 max_time=45,
                 connectivity=self.connectivity,
                 max_expansions=3000,
+                record_trace=capture_steps,
             )
             if st_res.success and len(st_res.path) > 0:
                 return st_res
@@ -1014,6 +1183,7 @@ class SwarmCoordinator:
                     cost_field=cost_field,
                     start_time=self._current_tick,
                     connectivity=self.connectivity,
+                    record_trace=capture_steps,
                 )
             return ai_astar(
                 self.grid, start, goal,
@@ -1021,6 +1191,7 @@ class SwarmCoordinator:
                 start_time=self._current_tick,
                 heuristic=self.heuristic,
                 connectivity=self.connectivity,
+                record_trace=capture_steps,
             )
 
         if stationary_obstacles:
@@ -1030,10 +1201,11 @@ class SwarmCoordinator:
                 heuristic=self.heuristic,
                 connectivity=self.connectivity,
                 penalised_cells=stationary_obstacles,
+                record_trace=capture_steps,
             )
 
         if self.planner == "dijkstra":
-            return dijkstra(self.grid, start, goal, connectivity=self.connectivity)
+            return dijkstra(self.grid, start, goal, connectivity=self.connectivity, record_trace=capture_steps)
         elif self.planner == "bfs":
             return bfs(self.grid, start, goal, connectivity=self.connectivity)
         elif self.planner == "weighted_astar":
@@ -1050,6 +1222,7 @@ class SwarmCoordinator:
                 self.grid, start, goal,
                 heuristic=self.heuristic,
                 connectivity=self.connectivity,
+                record_trace=capture_steps,
             )
 
     def _plan_paths(self, tick: int) -> None:
@@ -1232,6 +1405,28 @@ class SwarmCoordinator:
 
             if not robot.path:
                 self._handle_arrival(robot, tick, occupied)
+            elif self.tracing_enabled:
+                self.tick_traces.append(build_trace(
+                    "robot_movement",
+                    "step_moved",
+                    tick,
+                    {
+                        "robot": f"R{robot.robot_id:03d}",
+                        "from": f"({old_pos[1]},{old_pos[0]})",
+                        "position": f"({new_pos[1]},{new_pos[0]})",
+                        "next_cell": f"({robot.path[0][1]},{robot.path[0][0]})" if robot.path else "—",
+                        "remaining_steps": len(robot.path),
+                        "moves": robot.total_moving,
+                    },
+                    summary=f"R{robot.robot_id:03d} moved to ({new_pos[1]},{new_pos[0]})",
+                    robot_id=robot.robot_id,
+                    task_id=robot.task_id,
+                    event_type="robot_moved",
+                    current_node=[new_pos[0], new_pos[1]],
+                    goal_node=list(robot.goal) if robot.goal else None,
+                    decision="Proceed",
+                    explanation=f"R{robot.robot_id:03d} proposed ({new_pos[1]},{new_pos[0]}), passed vertex/edge collision checks, and stepped along its reserved route.",
+                ))
             return True
 
         # Multi-pass platoon flush so tail-pullbacks & trains advance cleanly in 1 tick
@@ -1355,19 +1550,31 @@ class SwarmCoordinator:
                     "conflict": conflict_type,
                     "blocker": actual_blocker,
                 })
-                if self.festival_mode:
+                if self.tracing_enabled:
+                    b_str = f"R{actual_blocker:03d}" if actual_blocker is not None else "unknown"
                     self.tick_traces.append(build_trace(
-                        "reservation_table",
-                        "edge_conflict" if conflict_type == "edge" else "vertex_conflict",
+                        "collision_avoidance",
+                        "conflict_blocked",
                         tick,
                         {
                             "robot": f"R{robot.robot_id:03d}",
-                            "blocker": f"R{actual_blocker:03d}" if actual_blocker is not None else "unknown",
-                            "cell": f"({next_c},{next_r})",
+                            "position": f"({robot.col},{robot.row})",
+                            "requested_next": f"({next_c},{next_r})",
+                            "blocking_robot": b_str,
+                            "robot_priority": robot.priority,
+                            "waiting_ticks": robot.waiting_ticks,
                             "conflict_type": conflict_type,
+                            "selected_action": "WAIT",
                             "tick": conflict_tick,
                         },
-                        summary=f"Reservation prevented {conflict_type} conflict at ({next_c},{next_r})",
+                        summary=f"Conflict prevented: R{robot.robot_id:03d} held before ({next_c},{next_r}) ({b_str})",
+                        robot_id=robot.robot_id,
+                        task_id=robot.task_id,
+                        event_type="conflict_prevented",
+                        current_node=[robot.row, robot.col],
+                        conflict_details={"type": conflict_type, "blocker": actual_blocker, "cell": [next_r, next_c]},
+                        decision="WAIT",
+                        explanation=f"Two robots requested incompatible movements: R{robot.robot_id:03d} wanted ({next_c},{next_r}), held by {b_str} ({conflict_type} conflict).",
                     ))
 
     def _handle_arrival(self, robot: Robot, tick: int, occupied: dict) -> None:
@@ -1465,3 +1672,22 @@ class SwarmCoordinator:
                 "task_id": task.task_id,
                 "completion_time": ct,
             })
+            if self.tracing_enabled:
+                self.tick_traces.append(build_trace(
+                    "task_completion",
+                    "completed",
+                    tick,
+                    {
+                        "robot": f"R{robot.robot_id:03d}",
+                        "task_id": f"T{task.task_id:03d}",
+                        "completion_time": ct,
+                        "priority": getattr(task, "priority_level", "normal"),
+                        "current_tick": tick,
+                    },
+                    summary=f"R{robot.robot_id:03d} completed T{task.task_id:03d} in {ct}t",
+                    robot_id=robot.robot_id,
+                    task_id=task.task_id,
+                    event_type="task_completion",
+                    decision="Completed",
+                    explanation=f"R{robot.robot_id:03d} delivered T{task.task_id:03d} to ({robot.col},{robot.row}) in {ct} ticks.",
+                ))

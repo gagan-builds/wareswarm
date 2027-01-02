@@ -84,6 +84,12 @@ class SimConfig:
         scenario_id: str | None = None,
         break_on_deadlock: bool = False,
         fallen_package_enabled: bool = True,
+        tracing_enabled: bool = True,
+        detailed_tracing: bool = True,
+        break_on_conflict: bool = False,
+        break_on_replan: bool = False,
+        break_on_ml_intervention: bool = False,
+        break_on_task_completion: bool = False,
     ) -> None:
         self.num_robots = max(1, min(num_robots, settings.max_robots))
         self.planner = planner
@@ -113,6 +119,12 @@ class SimConfig:
         self.scenario_id = scenario_id
         self.break_on_deadlock = bool(break_on_deadlock)
         self.fallen_package_enabled = bool(fallen_package_enabled)
+        self.tracing_enabled = bool(tracing_enabled)
+        self.detailed_tracing = bool(detailed_tracing)
+        self.break_on_conflict = bool(break_on_conflict)
+        self.break_on_replan = bool(break_on_replan)
+        self.break_on_ml_intervention = bool(break_on_ml_intervention)
+        self.break_on_task_completion = bool(break_on_task_completion)
 
 
 # ---------------------------------------------------------------------------
@@ -181,7 +193,12 @@ class Simulator:
         self.on_task_completed_cb: Callable[[Task], None] | None = None
         # Algorithm Inspector & Autonomous Festival Sale telemetry
         self.algo_traces_by_key: dict[str, dict] = {}
+        self.algo_traces_by_robot: dict[int, dict] = {}
         self.latest_algo_trace: dict | None = None
+        self.trace_history: list[dict] = []
+        self.trace_seq: int = 0
+        self.last_trace_overhead_ms: float = 0.0
+        self.active_breakpoint: dict | None = None
         self.festival_state: dict[str, Any] = {}
         self._build_world()
 
@@ -296,7 +313,12 @@ class Simulator:
         self._last_ai_replan_tick = {}
         self._recent_ai_pairs = {}
         self.algo_traces_by_key = {}
+        self.algo_traces_by_robot = {}
         self.latest_algo_trace = None
+        self.trace_history = []
+        self.trace_seq = 0
+        self.last_trace_overhead_ms = 0.0
+        self.active_breakpoint = None
         self.dynamic_obstacles.clear()
         self.festival_state = {}
         self._build_world(preserve_grid=preserve_grid)
@@ -486,7 +508,12 @@ class Simulator:
         self.dispatch_queue_active = False
         self.wait_for_robots_free = False
         self.algo_traces_by_key = {}
+        self.algo_traces_by_robot = {}
         self.latest_algo_trace = None
+        self.trace_history = []
+        self.trace_seq = 0
+        self.last_trace_overhead_ms = 0.0
+        self.active_breakpoint = None
         self.festival_state = {}
 
         # Tasks
@@ -538,6 +565,8 @@ class Simulator:
             passing_bays={FESTIVAL_PASSING_BAY} if is_festival else None,
             delivery_stations={(d["row"], d["col"]) for d in FESTIVAL_DELIVERIES} if is_festival else None,
             parking_positions=FESTIVAL_PARKING if is_festival else None,
+            tracing_enabled=getattr(cfg, "tracing_enabled", True),
+            detailed_tracing=getattr(cfg, "detailed_tracing", True),
         )
         if is_festival:
             # Immediately assign initial wave (T001..T010) at t=0 so grid shows initial state before Start
@@ -545,10 +574,10 @@ class Simulator:
             self.coordinator._plan_paths(0)
             self.coordinator._rebuild_reservations(0)
             self.coordinator._sync_robot_display_fields()
-            for tr in self.coordinator.tick_traces:
-                self.algo_traces_by_key[tr["algorithm_key"]] = tr
-                self.latest_algo_trace = tr
-            self.events_log.extend(self.coordinator.events)
+            if getattr(cfg, "tracing_enabled", True):
+                for tr in self.coordinator.tick_traces:
+                    self._record_trace(tr)
+            self._append_events(self.coordinator.events)
 
     def start(self) -> None:
         """Start the simulation loop."""
@@ -846,26 +875,163 @@ class Simulator:
             post_events = self._run_festival_post_tick_events(tick_events)
             if post_events:
                 tick_events.extend(post_events)
-        elif ml_events:
-            for tr_ev in ml_events:
-                self._record_trace(build_trace(
-                    "ml_conflict",
-                    "ml_intervention",
-                    self.tick,
-                    {"details": tr_ev.get("details"), "model": self._last_ml_model_used},
-                    summary=str(tr_ev.get("details", "")),
-                ))
 
+        self._record_general_traces_and_breakpoints(tick_events, ml_events)
         self._update_telemetry(tick_events)
+        self._append_events(tick_events)
 
-        self.events_log.extend(tick_events)
-        # Keep last 500 events
+    def _record_trace(self, trace: dict) -> None:
+        if not getattr(self.config, "tracing_enabled", True):
+            return
+        self.trace_seq += 1
+        tr = dict(trace)
+        tr["run_id"] = self.run_id
+        if not tr.get("event_id"):
+            tr["event_id"] = f"tr-{tr.get('tick', self.tick)}-{self.trace_seq}"
+        self.algo_traces_by_key[tr["algorithm_key"]] = tr
+        if tr.get("robot_id") is not None:
+            self.algo_traces_by_robot[int(tr["robot_id"])] = tr
+        self.latest_algo_trace = tr
+        self.trace_history.append(tr)
+        if len(self.trace_history) > 250:
+            self.trace_history = self.trace_history[-250:]
+
+    def _append_events(self, events: list[dict]) -> None:
+        """Annotate events with trace/algorithm metadata and append to bounded log."""
+        if not events:
+            return
+        ev_map = {
+            "task_assigned": ("task_allocation", "allocate_tasks()"),
+            "pickup": ("robot_movement", "_process_dwell_phases()"),
+            "task_completed": ("task_completion", "_handle_arrival()"),
+            "deadlock_detected": ("cycle_detection", "find_cycles()"),
+            "deadlock_yielding": ("passing_bay", "find_accessible_passing_bay()"),
+            "deadlock_resolved": ("deadlock_resolution", "detect_and_resolve_deadlocks()"),
+            "dynamic_obstacle": ("dynamic_replan", "replan()"),
+            "replan": ("dynamic_replan", "replan()"),
+            "conflict_resolved": ("collision_avoidance", "_execute_moves()"),
+            "ml_conflict_warning": ("ml_conflict", "predict_fleet_conflicts()"),
+        }
+        for raw in events:
+            ev = dict(raw)
+            etype = str(ev.get("type", ""))
+            algo_key, fn_name = ev_map.get(etype, (self.config.planner, "_tick_once()"))
+            ev.setdefault("algorithm", algo_key)
+            ev.setdefault("function_name", fn_name)
+            if not ev.get("trace_id"):
+                rid = ev.get("robot_id")
+                match = next(
+                    (
+                        t for t in reversed(self.trace_history)
+                        if t.get("tick") == ev.get("tick")
+                        and t.get("algorithm_key") == algo_key
+                        and (rid is None or t.get("robot_id") == rid)
+                    ),
+                    self.algo_traces_by_key.get(algo_key),
+                )
+                if match:
+                    ev["trace_id"] = match.get("event_id")
+                    ev.setdefault("selected_action", match.get("decision"))
+                    ev.setdefault("outcome", match.get("summary"))
+            self.events_log.append(ev)
         if len(self.events_log) > 500:
             self.events_log = self.events_log[-500:]
 
-    def _record_trace(self, trace: dict) -> None:
-        self.algo_traces_by_key[trace["algorithm_key"]] = trace
-        self.latest_algo_trace = trace
+    def _record_general_traces_and_breakpoints(
+        self, tick_events: list[dict], ml_events: list[dict]
+    ) -> None:
+        """Record structured execution traces across all scenarios and evaluate breakpoints."""
+        cfg = self.config
+        self.active_breakpoint = None
+        if getattr(cfg, "tracing_enabled", True):
+            t0_trace = time.perf_counter()
+            if self.coordinator and self.coordinator.tick_traces and not self._is_festival_sale():
+                prio_order = {
+                    "cycle_detection": 6,
+                    "deadlock_resolution": 6,
+                    "passing_bay": 5,
+                    "dynamic_replan": 4,
+                    "collision_avoidance": 3,
+                    "reservation_table": 3,
+                    "task_allocation": 2,
+                    "task_completion": 2,
+                    "wait_for_graph": 1,
+                    "reserve_path": 1,
+                    "astar": 1,
+                    "dijkstra": 1,
+                    "ai_astar": 1,
+                    "ai_dijkstra": 1,
+                    "robot_movement": 0,
+                }
+                sorted_traces = sorted(
+                    self.coordinator.tick_traces,
+                    key=lambda tr: prio_order.get(tr["algorithm_key"], 0),
+                )
+                for tr in sorted_traces:
+                    self._record_trace(tr)
+
+            if ml_events or (self.ml_predictions and not self._is_festival_sale()):
+                preds_src = self.ml_predictions
+                if preds_src:
+                    top_p = preds_src[0]
+                    latest_dec = self.ai_decision_log[-1] if self.ai_decision_log else None
+                    ml_tr = build_trace(
+                        "ml_conflict",
+                        "ml_intervention" if (ml_events or top_p.get("intervention_recommended")) else "ml_score",
+                        self.tick,
+                        {
+                            "model_used": top_p.get("model_used"),
+                            "pair": f"R{top_p['robot_a_id']:03d} & R{top_p['robot_b_id']:03d}",
+                            "conflict_probability": top_p.get("conflict_probability"),
+                            "conflict_cell": top_p.get("estimated_conflict_cell"),
+                            "conflict_type": top_p.get("conflict_type"),
+                            "selected_action": latest_dec.get("selected_action") if latest_dec else "Monitor",
+                            "threshold": top_p.get("intervention_threshold", 0.5),
+                            "horizon_ticks": 5,
+                            "latency_ms": top_p.get("batch_latency_ms"),
+                        },
+                        summary=(
+                            str(ml_events[0].get("details"))
+                            if ml_events
+                            else f"ML {top_p.get('model_used')}: p={top_p.get('conflict_probability', 0)*100:.0f}%"
+                        ),
+                        robot_id=top_p["robot_a_id"],
+                        event_type="ml_prediction",
+                        execution_time_ms=top_p.get("batch_latency_ms"),
+                        decision=latest_dec.get("selected_action") if latest_dec else "Monitor",
+                        explanation=(
+                            latest_dec.get("reason")
+                            if latest_dec
+                            else f"{top_p.get('model_used')} scored R{top_p['robot_a_id']:03d} & R{top_p['robot_b_id']:03d} at {top_p.get('conflict_probability', 0)*100:.0f}% risk."
+                        ),
+                    )
+                    self._record_trace(ml_tr)
+            coord_ov = float(getattr(self.coordinator, "tick_trace_overhead_ms", 0.0)) if self.coordinator else 0.0
+            self.last_trace_overhead_ms = round(coord_ov + (time.perf_counter() - t0_trace) * 1000.0, 4)
+        else:
+            self.last_trace_overhead_ms = 0.0
+
+        # Evaluate configurable debugging breakpoints cleanly across all scenarios
+        bp: dict | None = None
+        if getattr(cfg, "break_on_deadlock", False) and any(ev.get("type") == "deadlock_detected" for ev in tick_events):
+            ev = next(ev for ev in tick_events if ev.get("type") == "deadlock_detected")
+            bp = {"type": "deadlock", "tick": self.tick, "details": ev.get("details", "Deadlock detected"), "robot_id": ev.get("leader")}
+        elif getattr(cfg, "break_on_conflict", False) and any(ev.get("type") in ("conflict_resolved", "collision") for ev in tick_events):
+            ev = next(ev for ev in tick_events if ev.get("type") in ("conflict_resolved", "collision"))
+            bp = {"type": "conflict", "tick": self.tick, "details": f"Conflict check on R{ev.get('robot_id', '?')}", "robot_id": ev.get("robot_id")}
+        elif getattr(cfg, "break_on_replan", False) and any(ev.get("type") in ("replan", "dynamic_obstacle") for ev in tick_events):
+            ev = next(ev for ev in tick_events if ev.get("type") in ("replan", "dynamic_obstacle"))
+            bp = {"type": "replan", "tick": self.tick, "details": ev.get("details", "Dynamic re-planning triggered"), "robot_id": ev.get("robot_id")}
+        elif getattr(cfg, "break_on_ml_intervention", False) and ml_events:
+            ev = ml_events[0]
+            bp = {"type": "ml_intervention", "tick": self.tick, "details": ev.get("details", "ML conflict intervention"), "robot_id": ev.get("robot_id")}
+        elif getattr(cfg, "break_on_task_completion", False) and any(ev.get("type") == "task_completed" for ev in tick_events):
+            ev = next(ev for ev in tick_events if ev.get("type") == "task_completed")
+            bp = {"type": "task_completion", "tick": self.tick, "details": f"Order T{ev.get('task_id', '?')} completed", "robot_id": ev.get("robot_id")}
+
+        if bp is not None:
+            self.paused = True
+            self.active_breakpoint = bp
 
     def _run_festival_pre_tick_events(self) -> list[dict]:
         """Execute Festival Sale timed releases and dynamic obstacle checks cleanly."""
@@ -1021,16 +1187,23 @@ class Simulator:
         fs = self.festival_state
 
         # Record traces from coordinator & ML predictions (prioritizing critical events)
-        if self.coordinator and self.coordinator.tick_traces:
+        if getattr(self.config, "tracing_enabled", True) and self.coordinator and self.coordinator.tick_traces:
             prio_order = {
-                "cycle_detection": 5,
+                "cycle_detection": 6,
+                "deadlock_resolution": 6,
                 "passing_bay": 5,
                 "dynamic_replan": 4,
+                "collision_avoidance": 3,
                 "reservation_table": 3,
                 "task_allocation": 2,
+                "task_completion": 2,
                 "wait_for_graph": 1,
+                "reserve_path": 1,
                 "astar": 0,
                 "dijkstra": 0,
+                "ai_astar": 0,
+                "ai_dijkstra": 0,
+                "robot_movement": 0,
             }
             sorted_traces = sorted(
                 self.coordinator.tick_traces,
@@ -1039,7 +1212,7 @@ class Simulator:
             for tr in sorted_traces:
                 self._record_trace(tr)
 
-        if self.ml_predictions:
+        if getattr(self.config, "tracing_enabled", True) and self.ml_predictions:
             top_p = self.ml_predictions[0]
             ml_trace = build_trace(
                 "ml_conflict",
@@ -1053,8 +1226,11 @@ class Simulator:
                     "conflict_type": top_p.get("conflict_type"),
                 },
                 summary=f"ML {top_p.get('model_used')}: p={top_p.get('conflict_probability', 0)*100:.0f}%",
+                robot_id=top_p["robot_a_id"],
+                event_type="ml_prediction",
+                execution_time_ms=top_p.get("batch_latency_ms"),
             )
-            self.algo_traces_by_key["ml_conflict"] = ml_trace
+            self._record_trace(ml_trace)
             if any(ev.get("type") == "ml_conflict_warning" for ev in tick_events):
                 self.latest_algo_trace = ml_trace
 
@@ -1841,21 +2017,69 @@ class Simulator:
         })
         return {"status": "disabled", "disabled": True, "robot": target.to_dict(), "reassigned_to": reassigned_to, "handoff_task_id": reassigned_to}
 
+    def _replan_for_inserted_obstacle(self, row: int, col: int) -> None:
+        """Invalidate paths intersecting (row, col), replan affected robots, and record traces/events."""
+        self.dynamic_obstacles.add((row, col))
+        affected = 0
+        max_ms = 0.0
+        for robot in self.robots:
+            if robot.failed:
+                continue
+            if (row, col) in robot.path or robot.goal == (row, col) or (row, col) == (robot.row, robot.col):
+                robot.needs_replan = True
+                affected += 1
+                prev_len = len(robot.path)
+                prev_cost = robot.last_plan_cost
+                if self.coordinator and robot.goal and (row, col) != (robot.row, robot.col):
+                    ok = self.coordinator._plan_for_robot(robot, robot.goal, self.tick)
+                    max_ms = max(max_ms, robot.last_replan_ms)
+                    if ok:
+                        robot.state = (
+                            RobotState.MOVING_TO_DROPOFF
+                            if (robot.carrying_task or robot.charging_target is not None)
+                            else RobotState.MOVING_TO_PICKUP
+                        )
+                        self._record_trace(build_trace(
+                            "dynamic_replan",
+                            "dijkstra_replan" if "dijkstra" in self.config.planner else "astar_replan",
+                            self.tick,
+                            {
+                                "robot": f"R{robot.robot_id:03d}",
+                                "obstacle": f"({col},{row})",
+                                "previous_steps": prev_len,
+                                "previous_cost": round(prev_cost, 2),
+                                "new_cost": round(robot.last_plan_cost, 2),
+                                "nodes_expanded": robot.last_plan_nodes,
+                                "replan_ms": round(robot.last_replan_ms, 3),
+                            },
+                            summary=f"R{robot.robot_id:03d} replanned around ({col},{row})",
+                            robot_id=robot.robot_id,
+                            task_id=robot.task_id,
+                            event_type="dynamic_obstacle",
+                            execution_time_ms=robot.last_replan_ms,
+                            decision="Replan detour",
+                            explanation=f"R{robot.robot_id:03d}'s planned route became blocked at ({col},{row}). {self.config.planner.upper()} calculated a {len(robot.path)}-step detour.",
+                        ))
+        self._append_events([{
+            "type": "dynamic_obstacle",
+            "tick": self.tick,
+            "action": "blocked",
+            "cell": [row, col],
+            "affected_robots": affected,
+            "replan_ms": round(max_ms, 3),
+            "details": f"Obstacle placed at ({col},{row}) · {affected} robot(s) replanned",
+        }])
+
     def add_obstacle(self, row: int, col: int) -> bool:
         """
         Place a dynamic obstacle at (row, col).
 
-        Triggers re-planning for any robot whose path passes through that cell.
+        Triggers re-planning and algorithm trace recording for any affected robot.
         """
         if not self.grid.in_bounds(row, col):
             return False
         self.grid.set_cell(row, col, CellType.OBSTACLE)
-        # Invalidate paths that pass through this cell and replan immediately
-        for robot in self.robots:
-            if not robot.failed and ((row, col) in robot.path or (row, col) == (robot.row, robot.col)):
-                robot.needs_replan = True
-                if self.coordinator and robot.goal and (row, col) != (robot.row, robot.col):
-                    self.coordinator._plan_for_robot(robot, robot.goal, self.tick)
+        self._replan_for_inserted_obstacle(row, col)
         return True
 
     def toggle_cell(self, row: int, col: int, cell_type: int) -> bool:
@@ -1881,32 +2105,9 @@ class Simulator:
         self._custom_grid = self.grid.clone()
 
         if new_ct == CellType.OBSTACLE:
-            affected = 0
-            max_ms = 0.0
-            for robot in self.robots:
-                if robot.failed:
-                    continue
-                if (row, col) in robot.path or robot.goal == (row, col):
-                    robot.needs_replan = True
-                    affected += 1
-                    if self.coordinator and robot.goal:
-                        ok = self.coordinator._plan_for_robot(robot, robot.goal, self.tick)
-                        max_ms = max(max_ms, robot.last_replan_ms)
-                        if ok:
-                            robot.state = (
-                                RobotState.MOVING_TO_DROPOFF
-                                if (robot.carrying_task or robot.charging_target is not None)
-                                else RobotState.MOVING_TO_PICKUP
-                            )
-            self.events_log.append({
-                "type": "dynamic_obstacle",
-                "tick": self.tick,
-                "action": "blocked",
-                "cell": [row, col],
-                "affected_robots": affected,
-                "replan_ms": round(max_ms, 3),
-            })
+            self._replan_for_inserted_obstacle(row, col)
         elif new_ct == CellType.FREE:
+            self.dynamic_obstacles.discard((row, col))
             recovered = 0
             for robot in self.robots:
                 if robot.failed:
@@ -2064,13 +2265,25 @@ class Simulator:
                 "scenario_id": getattr(self.config, "scenario_id", None),
                 "break_on_deadlock": getattr(self.config, "break_on_deadlock", False),
                 "fallen_package_enabled": getattr(self.config, "fallen_package_enabled", True),
+                "tracing_enabled": getattr(self.config, "tracing_enabled", True),
+                "detailed_tracing": getattr(self.config, "detailed_tracing", True),
+                "break_on_conflict": getattr(self.config, "break_on_conflict", False),
+                "break_on_replan": getattr(self.config, "break_on_replan", False),
+                "break_on_ml_intervention": getattr(self.config, "break_on_ml_intervention", False),
+                "break_on_task_completion": getattr(self.config, "break_on_task_completion", False),
             },
             "dynamic_obstacles": [[r, c] for r, c in sorted(self.dynamic_obstacles)],
             "layout_meta": get_festival_sale_metadata() if self._is_festival_sale() else None,
             "festival_state": self.festival_state if self._is_festival_sale() else None,
+            "active_breakpoint": self.active_breakpoint,
             "algo_inspector": {
                 "latest_trace": self.latest_algo_trace,
                 "traces_by_key": self.algo_traces_by_key,
+                "traces_by_robot": {str(k): v for k, v in self.algo_traces_by_robot.items()},
+                "recent_traces": self.trace_history[-60:],
+                "tracing_enabled": getattr(self.config, "tracing_enabled", True),
+                "detailed_tracing": getattr(self.config, "detailed_tracing", True),
+                "tracing_overhead_ms": round(self.last_trace_overhead_ms, 4),
             },
             "station_status": {
                 f"{r},{c}": {

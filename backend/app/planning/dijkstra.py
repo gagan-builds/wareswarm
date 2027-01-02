@@ -36,7 +36,7 @@ import time
 from typing import Literal
 
 from app.core.grid import Grid
-from app.planning.astar import PlanResult, _edge_cost
+from app.planning.astar import PlanResult, _edge_cost, record_search_step
 
 
 def dijkstra(
@@ -44,6 +44,8 @@ def dijkstra(
     start: tuple[int, int],
     goal: tuple[int, int],
     connectivity: int = 4,
+    record_trace: bool = False,
+    max_trace_steps: int = 240,
 ) -> PlanResult:
     """
     Run Dijkstra's algorithm on *grid* from *start* to *goal*.
@@ -81,6 +83,9 @@ def dijkstra(
 
     expanded = 0
     explored: list[tuple[int, int]] = []
+    closed_set: set[tuple[int, int]] = set()
+    search_trace: list[dict] = []
+    trace_overhead_ms = 0.0
 
     while open_list:
         g, r, c = heapq.heappop(open_list)
@@ -90,8 +95,24 @@ def dijkstra(
 
         expanded += 1
         explored.append((r, c))
+        closed_set.add((r, c))
+        is_goal = (r, c) == (gr, gc)
 
-        if (r, c) == (gr, gc):
+        if record_trace and len(search_trace) < max_trace_steps:
+            trace_overhead_ms += record_search_step(
+                search_trace,
+                expanded,
+                (r, c),
+                came_from.get((r, c)),
+                g,
+                0.0,
+                g,
+                [(item[1], item[2]) for item in open_list],
+                closed_set,
+                goal_reached=is_goal,
+            )
+
+        if is_goal:
             path: list[tuple[int, int]] = []
             cur: tuple[int, int] | None = (gr, gc)
             while cur is not None and cur != (sr, sc):
@@ -104,9 +125,11 @@ def dijkstra(
                 cost=g,
                 expanded_nodes=expanded,
                 explored_cells=explored,
-                runtime_ms=elapsed,
+                runtime_ms=max(0.0, elapsed - trace_overhead_ms),
                 success=True,
                 planner="dijkstra",
+                search_trace=search_trace,
+                trace_overhead_ms=round(trace_overhead_ms, 4),
             )
 
         for nr, nc in grid.neighbours(r, c, connectivity):
@@ -119,4 +142,7 @@ def dijkstra(
     elapsed = (time.perf_counter() - t0) * 1000
     return PlanResult(path=[], cost=math.inf, expanded_nodes=expanded,
                       explored_cells=explored,
-                      runtime_ms=elapsed, success=False, planner="dijkstra")
+                      runtime_ms=max(0.0, elapsed - trace_overhead_ms),
+                      success=False, planner="dijkstra",
+                      search_trace=search_trace,
+                      trace_overhead_ms=round(trace_overhead_ms, 4))

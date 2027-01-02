@@ -59,6 +59,31 @@ export interface ScenarioMeta {
   learning_objective: string;
 }
 
+export interface SearchTraceStep {
+  step: number;
+  node: [number, number];
+  parent: [number, number] | null;
+  g: number;
+  h: number;
+  f: number;
+  open_size: number;
+  closed_size: number;
+  frontier: [number, number][];
+  goal_reached?: boolean;
+}
+
+export interface RobotSearchVisual {
+  planner: string;
+  tick: number;
+  start: [number, number] | null;
+  goal: [number, number] | null;
+  explored: [number, number][];
+  frontier: [number, number][];
+  path: [number, number][];
+  runtime_ms: number;
+  trace: SearchTraceStep[];
+}
+
 /** Complete runtime snapshot of a single robot transmitted over WebSocket or REST. */
 export interface RobotData {
   id: number;                          // Unique integer robot identifier (e.g. 0, 1, 2)
@@ -103,6 +128,7 @@ export interface RobotData {
   failed?: boolean;
   trail?: [number, number][];
   decision?: RobotDecision;
+  search_visual?: RobotSearchVisual | null;
   metrics: RobotMetrics;               // Robot-level cumulative statistics
 }
 
@@ -139,6 +165,11 @@ export interface SimEvent {
   collision?: string;       // Human-readable collision description if collision occurred
   cycle?: number[];         // List of robot IDs involved in a detected wait-for graph cycle
   leader?: number;          // Robot ID selected to yield or back off
+  algorithm?: string;
+  function_name?: string;
+  selected_action?: string;
+  outcome?: string;
+  trace_id?: string;
   [key: string]: unknown;   // Additional dynamic metadata fields
 }
 
@@ -214,28 +245,67 @@ export interface SimConfigData {
   scenario_id?: string | null;
   break_on_deadlock?: boolean;
   fallen_package_enabled?: boolean;
+  tracing_enabled?: boolean;
+  detailed_tracing?: boolean;
+  break_on_conflict?: boolean;
+  break_on_replan?: boolean;
+  break_on_ml_intervention?: boolean;
+  break_on_task_completion?: boolean;
 }
 
 export interface AlgoTrace {
+  run_id?: number | null;
   tick: number;
+  event_id?: string;
+  robot_id?: number | null;
+  task_id?: number | null;
+  algorithm?: string;
   algorithm_key: string;
   algorithm_name: string;
   source_file: string;
   function: string;
+  function_name?: string;
+  line_number?: number;
   decision_branch: string;
   highlight_lines: [number, number];
+  highlight_tone?: 'yellow' | 'blue' | 'green' | 'red' | 'orange' | 'purple' | 'teal' | string;
+  event_type?: string;
+  current_node?: [number, number] | null;
+  goal_node?: [number, number] | null;
+  g_cost?: number | null;
+  h_cost?: number | null;
+  f_cost?: number | null;
+  expanded_nodes?: number | null;
+  frontier_size?: number | null;
+  conflict_details?: Record<string, unknown> | null;
+  decision?: string | null;
+  explanation?: string;
+  execution_time_ms?: number | null;
   variables: Record<string, unknown>;
   summary: string;
+}
+
+export interface AlgoComplexitySpec {
+  formula: string;
+  time_complexity: string;
+  space_complexity: string;
+  data_structures: string[];
+  advantages: string[];
+  limitations: string[];
 }
 
 export interface AlgoCatalogEntry {
   id: string;
   label: string;
+  category?: string;
   source_file: string;
   function: string;
   start_line: number;
   code: string[];
   branches: Record<string, [number, number]>;
+  branch_tones?: Record<string, string>;
+  complexity?: AlgoComplexitySpec;
+  default_explanation?: string;
 }
 
 export interface FestivalLayoutMeta {
@@ -392,9 +462,20 @@ export interface SimState {
   dynamic_obstacles?: [number, number][];
   layout_meta?: FestivalLayoutMeta | null;
   festival_state?: FestivalStateData | null;
+  active_breakpoint?: {
+    type: string;
+    tick: number;
+    details: string;
+    robot_id?: number | null;
+  } | null;
   algo_inspector?: {
     latest_trace: AlgoTrace | null;
     traces_by_key: Record<string, AlgoTrace>;
+    traces_by_robot?: Record<string, AlgoTrace>;
+    recent_traces?: AlgoTrace[];
+    tracing_enabled?: boolean;
+    detailed_tracing?: boolean;
+    tracing_overhead_ms?: number;
   };
   station_status?: Record<string, { holder: number | null; queue: number[] }>;
   performance_details?: {

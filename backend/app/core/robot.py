@@ -116,6 +116,16 @@ class Robot:
     previous_plan_cost: float = 0.0
     last_plan_nodes: int = 0
     blocked_reason: str | None = None
+    # Visual algorithm search & replay telemetry (captured optionally without changing decisions)
+    last_search_planner: str = "astar"
+    last_search_tick: int = 0
+    last_search_start: tuple[int, int] | None = None
+    last_search_goal: tuple[int, int] | None = None
+    last_search_explored: list[tuple[int, int]] = field(default_factory=list)
+    last_search_frontier: list[list[int]] = field(default_factory=list)
+    last_search_trace: list[dict] = field(default_factory=list)
+    last_search_path: list[tuple[int, int]] = field(default_factory=list)
+    last_search_runtime_ms: float = 0.0
     # Lifecycle & coordination display fields (used by Festival Sale / Inspector)
     loading_ticks_remaining: int = 0
     unloading_ticks_remaining: int = 0
@@ -283,6 +293,17 @@ class Robot:
             "charging_target": list(self.charging_target) if self.charging_target else None,
             "failed": self.failed,
             "trail": [[r, c] for r, c in self.trail],
+            "search_visual": {
+                "planner": self.last_search_planner,
+                "tick": self.last_search_tick,
+                "start": list(self.last_search_start) if self.last_search_start else None,
+                "goal": list(self.last_search_goal) if self.last_search_goal else None,
+                "explored": [[r, c] for r, c in self.last_search_explored[-250:]],
+                "frontier": self.last_search_frontier[:80],
+                "path": [[r, c] for r, c in self.last_search_path],
+                "runtime_ms": round(self.last_search_runtime_ms, 3),
+                "trace": self.last_search_trace,
+            } if (self.last_search_explored or self.last_search_trace) else None,
             "decision": self.decision,
             "metrics": {
                 "total_distance": round(self.total_distance, 2),

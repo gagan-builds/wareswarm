@@ -32,8 +32,8 @@ import { useSimContext } from '../../lib/SimContext';
 import { api } from '../../lib/api';
 import WarehouseCanvas from '../../components/WarehouseCanvas';
 import RobotStateTable from '../../components/RobotStateTable';
-import AlgorithmInspector from '../../components/AlgorithmInspector';
-import type { AlgoCatalogEntry, ManualPickDraft, ScenarioMeta, SimEvent, SimState } from '../../lib/types';
+import AlgorithmInspector, { type ReplayVisualState } from '../../components/AlgorithmInspector';
+import type { AlgoCatalogEntry, AlgoTrace, ManualPickDraft, ScenarioMeta, SimEvent, SimState } from '../../lib/types';
 
 const Warehouse3D = dynamic(() => import('../../components/Warehouse3D'), {
   ssr: false,
@@ -170,11 +170,24 @@ export default function SimulatorPage() {
   const [showDebugger, setShowDebugger] = useState(false);
   const [showTrail, setShowTrail] = useState(true);
   const [showPaths, setShowPaths] = useState(true);
+  const [showSearch, setShowSearch] = useState(false);
+  const [replayVisual, setReplayVisual] = useState<ReplayVisualState | null>(null);
+  const [pinnedTrace, setPinnedTrace] = useState<AlgoTrace | null>(null);
+  const [pinnedEventId, setPinnedEventId] = useState<string | null>(null);
   const [showAiLog, setShowAiLog] = useState(false);
   const [showAiCard, setShowAiCard] = useState(false);
   const [algoCatalog, setAlgoCatalog] = useState<Record<string, AlgoCatalogEntry>>({});
   const [inspectorAlgoKey, setInspectorAlgoKey] = useState<string>('auto');
-  const [logFilter, setLogFilter] = useState<'all' | 'alerts' | 'tasks' | 'replan'>('all');
+  const [logFilter, setLogFilter] = useState<
+    | 'all'
+    | 'path_planning'
+    | 'task_assignment'
+    | 'conflict'
+    | 'deadlock'
+    | 'replanning'
+    | 'ml_predictions'
+    | 'task_completion'
+  >('all');
 
   // Zoom, Pan, Fullscreen
   const [zoom, setZoom] = useState(1);
@@ -583,39 +596,51 @@ export default function SimulatorPage() {
     return { pickups, dropoffs };
   }, [activeState?.grid]);
 
-  // Combined initial + live log lines + severity filtering
-  const ALERT_EVENT_TYPES = useMemo(
-    () => new Set(['collision', 'deadlock_detected', 'deadlock_yielding', 'deadlock_resolved', 'dynamic_obstacle', 'conflict_resolved', 'robot_disabled', 'battery_low_reroute', 'ml_conflict_warning']),
-    []
-  );
-  const TASK_EVENT_TYPES = useMemo(
-    () => new Set(['scenario_init', 'task_assigned', 'pickup', 'task_completed', 'urgent_order_released', 'simulation_completed']),
-    []
-  );
-
+  // Combined initial + live log lines + Section 13 category filtering
   const filteredRawEvents = useMemo(() => {
     const evs = activeState?.events ?? [];
     if (logFilter === 'all') return evs;
-    if (logFilter === 'alerts') return evs.filter((e) => ALERT_EVENT_TYPES.has(e.type));
-    if (logFilter === 'tasks') return evs.filter((e) => TASK_EVENT_TYPES.has(e.type));
-    return evs.filter((e) => e.type === 'replan');
-  }, [activeState?.events, logFilter, ALERT_EVENT_TYPES, TASK_EVENT_TYPES]);
+    return evs.filter((e) => {
+      const alg = e.algorithm || '';
+      switch (logFilter) {
+        case 'path_planning':
+          return e.type === 'path_planned' || alg === 'astar' || alg === 'dijkstra' || alg === 'ai_astar' || alg === 'ai_dijkstra';
+        case 'task_assignment':
+          return e.type === 'task_assigned' || e.type === 'urgent_order_released' || e.type === 'pickup' || alg === 'task_allocation';
+        case 'conflict':
+          return e.type === 'conflict_resolved' || e.type === 'collision' || alg === 'collision_avoidance';
+        case 'deadlock':
+          return e.type === 'deadlock_detected' || e.type === 'deadlock_yielding' || e.type === 'deadlock_resolved';
+        case 'replanning':
+          return e.type === 'replan' || e.type === 'dynamic_obstacle' || alg === 'dynamic_replan';
+        case 'ml_predictions':
+          return e.type === 'ml_conflict_warning' || alg === 'ml_conflict';
+        case 'task_completion':
+          return e.type === 'task_completed' || e.type === 'simulation_completed' || alg === 'task_completion';
+        default:
+          return true;
+      }
+    });
+  }, [activeState?.events, logFilter]);
 
   const logEntries = useMemo(() => {
     const formatted = filteredRawEvents.slice().reverse().map((ev, i) => ({
-      id: `${ev.tick}-${ev.type}-${i}`,
+      id: ev.trace_id || `${ev.tick}-${ev.type}-${ev.robot_id ?? 'f'}-${i}`,
+      ev,
       ...formatEventLine(ev),
     }));
     if (formatted.length === 0 && activeState && logFilter === 'all') {
       return [
         {
           id: 'boot-init',
+          ev: null as SimEvent | null,
           badgeColor: 'text-slate-300',
           tag: 'INIT',
           text: `t=000  INIT      Warehouse initialized · ${robots.length} robots (${activeState.grid.width}x${activeState.grid.height})`,
         },
         ...(activeState.tasks || []).slice(0, 4).map((t, idx) => ({
           id: `boot-t-${idx}`,
+          ev: null as SimEvent | null,
           badgeColor: 'text-sky-400',
           tag: 'QUEUE',
           text: `t=000  QUEUE     T${String(t.task_id).padStart(3, '0')} (${t.pickup[1]},${t.pickup[0]}) -> (${t.dropoff[1]},${t.dropoff[0]})`,
@@ -625,13 +650,65 @@ export default function SimulatorPage() {
     return formatted;
   }, [filteredRawEvents, activeState, robots.length, logFilter]);
 
+  const handleInspectEvent = (entryId: string, ev: SimEvent | null) => {
+    if (!ev) return;
+    setPinnedEventId(entryId);
+    if (ev.robot_id !== undefined) {
+      setSelectedRobotId(ev.robot_id);
+    }
+    const traces = activeState?.algo_inspector?.recent_traces ?? [];
+    let matched =
+      (ev.trace_id ? traces.find((t) => t.event_id === ev.trace_id) : undefined) ||
+      traces.find((t) => t.tick === ev.tick && t.robot_id === ev.robot_id && (!ev.algorithm || t.algorithm === ev.algorithm)) ||
+      (ev.algorithm ? traces.find((t) => t.tick === ev.tick && t.algorithm === ev.algorithm) : undefined);
+
+    if (!matched && ev.algorithm) {
+      const catEntry = algoCatalog[ev.algorithm];
+      const defBranch = catEntry ? Object.keys(catEntry.branches)[0] || '' : '';
+      const defRange = catEntry && defBranch ? catEntry.branches[defBranch] : ([1, 1] as [number, number]);
+      const evtSummary = String(ev.details || `Executed ${ev.algorithm} at tick ${ev.tick}.`);
+      matched = {
+        event_id: String(ev.trace_id || entryId),
+        tick: ev.tick,
+        algorithm: ev.algorithm,
+        algorithm_key: ev.algorithm,
+        algorithm_name: catEntry?.label || ev.algorithm,
+        source_file: catEntry?.source_file || 'app/swarm/coordinator.py',
+        function: ev.function_name || catEntry?.function || `${ev.algorithm}()`,
+        function_name: ev.function_name || catEntry?.function || `${ev.algorithm}()`,
+        line_number: defRange[0],
+        decision_branch: defBranch,
+        highlight_lines: defRange,
+        highlight_tone: ev.type.includes('deadlock') || ev.type === 'collision' ? 'red' : ev.type === 'replan' ? 'orange' : ev.type === 'ml_conflict_warning' ? 'purple' : 'blue',
+        robot_id: ev.robot_id ?? null,
+        task_id: ev.task_id ?? null,
+        event_type: ev.type,
+        decision: String(ev.selected_action || evtSummary),
+        explanation: evtSummary,
+        summary: evtSummary,
+        variables: {
+          current_tick: ev.tick,
+          ...(ev.robot_id !== undefined ? { robot_id: `R${String(ev.robot_id).padStart(3, '0')}` } : {}),
+          ...(ev.task_id !== undefined ? { task_id: `T${String(ev.task_id).padStart(3, '0')}` } : {}),
+          ...(ev.selected_action ? { selected_action: String(ev.selected_action) } : {}),
+          ...(ev.outcome ? { outcome: String(ev.outcome) } : {}),
+        },
+      };
+    }
+    if (matched) {
+      setPinnedTrace(matched);
+    }
+  };
+
   const handleExportCsv = () => {
     const evs = activeState?.events ?? [];
-    const header = 'tick,event_type,robot_id,task_id,details\n';
+    const header = 'tick,event_type,robot_id,task_id,algorithm,function_name,selected_action,outcome,details\n';
     const rows = evs
       .map((ev) => {
         const det = String(ev.details ?? '').replace(/"/g, '""');
-        return `${ev.tick},${ev.type},${ev.robot_id ?? ''},${ev.task_id ?? ''},"${det}"`;
+        const act = String(ev.selected_action ?? '').replace(/"/g, '""');
+        const out = String(ev.outcome ?? '').replace(/"/g, '""');
+        return `${ev.tick},${ev.type},${ev.robot_id ?? ''},${ev.task_id ?? ''},${ev.algorithm ?? ''},${ev.function_name ?? ''},"${act}","${out}","${det}"`;
       })
       .join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
@@ -643,16 +720,57 @@ export default function SimulatorPage() {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportTracesJson = async () => {
+    try {
+      let traces = activeState?.algo_inspector?.recent_traces ?? [];
+      try {
+        const res = await api.getTraces(250);
+        if (res?.traces?.length) traces = res.traces;
+      } catch {
+        // Use in-memory snapshot traces if REST endpoint unreachable
+      }
+      const payload = {
+        tick: activeState?.tick ?? 0,
+        scenario_id: activeState?.config?.scenario_id ?? selectedScenarioId,
+        planner: activeState?.config?.planner ?? currentPlanner,
+        tracing_enabled: activeState?.algo_inspector?.tracing_enabled ?? true,
+        tracing_overhead_ms: activeState?.algo_inspector?.tracing_overhead_ms ?? 0,
+        count: traces.length,
+        traces,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `wareswarm-traces-tick-${activeState?.tick ?? 0}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      showToast('Failed to export JSON traces');
+    }
+  };
+
   const breakOnDeadlock = Boolean(activeState?.config?.break_on_deadlock);
-  const isDeadlockBreakpoint = Boolean(activeState?.festival_state?.deadlock_breakpoint_hit && activeState?.paused);
+  const activeBreakpoint = activeState?.active_breakpoint ?? null;
+  const isDeadlockBreakpoint = Boolean((activeState?.festival_state?.deadlock_breakpoint_hit || activeBreakpoint?.type === 'deadlock') && activeState?.paused);
+  const breakpointLabelMap: Record<string, { label: string; dot: string; text: string }> = {
+    deadlock: { label: 'Deadlock breakpoint', dot: 'bg-rose-500', text: 'text-rose-600' },
+    conflict: { label: 'Conflict breakpoint', dot: 'bg-amber-500', text: 'text-amber-700' },
+    replan: { label: 'Re-plan breakpoint', dot: 'bg-orange-500', text: 'text-orange-700' },
+    ml_intervention: { label: 'ML breakpoint', dot: 'bg-purple-500', text: 'text-purple-700' },
+    task_completion: { label: 'Completion breakpoint', dot: 'bg-emerald-500', text: 'text-emerald-700' },
+  };
   const totalOrdersCount = Math.max(activeState?.tasks?.length ?? 0, (activeState?.metrics?.tasks_completed ?? 0) + (activeState?.metrics?.tasks_pending ?? 0) + (activeState?.metrics?.tasks_in_flight ?? 0));
-  const statusBadge = isDeadlockBreakpoint
-    ? { label: 'Deadlock breakpoint', dot: 'bg-rose-500', text: 'text-rose-600' }
-    : activeState?.festival_state?.completed_stopped
-    ? { label: 'Completed', dot: 'bg-emerald-500', text: 'text-emerald-700' }
-    : activeState?.running && !activeState?.paused
-    ? { label: 'Running', dot: 'bg-emerald-500', text: 'text-emerald-700' }
-    : { label: 'Paused', dot: 'bg-indigo-500', text: 'text-slate-600' };
+  const statusBadge =
+    activeState?.paused && activeBreakpoint && breakpointLabelMap[activeBreakpoint.type]
+      ? breakpointLabelMap[activeBreakpoint.type]
+      : isDeadlockBreakpoint
+      ? { label: 'Deadlock breakpoint', dot: 'bg-rose-500', text: 'text-rose-600' }
+      : activeState?.festival_state?.completed_stopped
+      ? { label: 'Completed', dot: 'bg-emerald-500', text: 'text-emerald-700' }
+      : activeState?.running && !activeState?.paused
+      ? { label: 'Running', dot: 'bg-emerald-500', text: 'text-emerald-700' }
+      : { label: 'Paused', dot: 'bg-indigo-500', text: 'text-slate-600' };
 
   return (
     <div className="space-y-4">
@@ -884,6 +1002,16 @@ export default function SimulatorPage() {
             <span>Paths</span>
           </label>
 
+          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer select-none px-1">
+            <input
+              type="checkbox"
+              checked={showSearch}
+              onChange={(e) => setShowSearch(e.target.checked)}
+              className="accent-[#4F46E5] rounded"
+            />
+            <span>Show search</span>
+          </label>
+
           <button
             type="button"
             onClick={() => {
@@ -1004,6 +1132,33 @@ export default function SimulatorPage() {
           </div>
         </div>
       </div>
+
+      {/* Active Breakpoint Banner */}
+      {activeState?.paused && activeBreakpoint && (
+        <div className="px-3.5 py-2 rounded-md bg-rose-50 border border-rose-200 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span className="font-semibold capitalize">{activeBreakpoint.type.replace('_', ' ')} breakpoint</span>
+            <span className="text-rose-700 font-mono">· {activeBreakpoint.details}</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => api.step().then(refresh).catch(() => {})}
+              className="px-2 py-0.5 rounded border border-rose-300 bg-white hover:bg-rose-100 text-[11px] font-medium text-rose-800"
+            >
+              Step 1 Tick
+            </button>
+            <button
+              type="button"
+              onClick={() => api.resume().then(refresh).catch(() => {})}
+              className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white keep-white text-[11px] font-medium"
+            >
+              Resume
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main 65% / 35% Two-Column Engineering Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -1142,6 +1297,8 @@ export default function SimulatorPage() {
                   showDebugger={showDebugger}
                   showTrail={showTrail}
                   showPaths={showPaths}
+                  showSearch={showSearch}
+                  replayVisual={replayVisual}
                   onHoverCell={setHoverCellInfo}
                 />
               ) : (
@@ -1190,6 +1347,18 @@ export default function SimulatorPage() {
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-0.5 border-t-2 border-dashed border-[#6366F1]" /> Path
               </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#93C5FD] border border-[#3B82F6]/50" /> Explored
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#C4B5FD] border border-[#7C3AED]/50" /> Frontier
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#FDE047] border border-[#D97706]" /> Selected node
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 border-t-2 border-[#EA580C]" /> Re-planned
+              </span>
             </div>
           </div>
 
@@ -1204,13 +1373,17 @@ export default function SimulatorPage() {
                   {logEntries.length} records
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1">
                   {([
                     { id: 'all', label: 'All' },
-                    { id: 'alerts', label: 'Alerts' },
-                    { id: 'tasks', label: 'Tasks' },
-                    { id: 'replan', label: 'Replan' },
+                    { id: 'path_planning', label: 'Path Planning' },
+                    { id: 'task_assignment', label: 'Task Assignment' },
+                    { id: 'conflict', label: 'Conflict' },
+                    { id: 'deadlock', label: 'Deadlock' },
+                    { id: 'replanning', label: 'Re-planning' },
+                    { id: 'ml_predictions', label: 'ML Predictions' },
+                    { id: 'task_completion', label: 'Task Completion' },
                   ] as const).map((f) => (
                     <button
                       key={f.id}
@@ -1233,17 +1406,46 @@ export default function SimulatorPage() {
                 >
                   Export CSV ↓
                 </button>
+                <button
+                  type="button"
+                  onClick={handleExportTracesJson}
+                  className="text-[11px] font-mono text-indigo-300 hover:text-white px-2 py-0.5 rounded border border-indigo-700/80 hover:border-indigo-500"
+                >
+                  Export JSON ↓
+                </button>
               </div>
             </div>
-            <div className="h-[175px] overflow-y-auto space-y-1 font-mono text-[11px] leading-relaxed pr-1">
+            <div className="h-[185px] overflow-y-auto space-y-0.5 font-mono text-[11px] leading-relaxed pr-1">
               {logEntries.length === 0 ? (
                 <div className="text-slate-500">No matching events recorded.</div>
               ) : (
-                logEntries.map((item) => (
-                  <div key={item.id} className={item.badgeColor}>
-                    {item.text}
-                  </div>
-                ))
+                logEntries.map((item) => {
+                  const isPinned = pinnedEventId === item.id;
+                  const ev = item.ev;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleInspectEvent(item.id, ev)}
+                      className={`w-full text-left px-1.5 py-0.5 rounded transition-colors flex flex-wrap items-baseline justify-between gap-2 ${
+                        isPinned
+                          ? 'bg-indigo-950/90 ring-1 ring-indigo-500'
+                          : ev
+                          ? 'hover:bg-slate-800/80 cursor-pointer'
+                          : 'cursor-default'
+                      }`}
+                    >
+                      <span className={item.badgeColor}>{item.text}</span>
+                      {ev?.algorithm && (
+                        <span className="text-[10px] text-slate-400 shrink-0">
+                          {ev.algorithm}
+                          {ev.function_name ? `/${ev.function_name}` : ''}
+                          {ev.selected_action ? ` · ${ev.selected_action}` : ''}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
@@ -1293,11 +1495,18 @@ export default function SimulatorPage() {
           {/* 2. Live Algorithm Execution Inspector */}
           <AlgorithmInspector
             catalog={algoCatalog}
+            state={activeState}
+            robots={robots}
+            selectedRobotId={selectedRobotId}
+            onSelectRobot={(id) => setSelectedRobotId(id)}
             selectedKey={inspectorAlgoKey}
             onSelectKey={setInspectorAlgoKey}
-            latestTrace={activeState?.algo_inspector?.latest_trace}
-            tracesByKey={activeState?.algo_inspector?.traces_by_key}
-            tick={activeState?.tick ?? 0}
+            pinnedTrace={pinnedTrace}
+            onClearPinnedTrace={() => {
+              setPinnedTrace(null);
+              setPinnedEventId(null);
+            }}
+            onReplayChange={setReplayVisual}
           />
 
           {/* 3. Compact Performance Metrics (6-cell grid) */}
@@ -1581,7 +1790,7 @@ export default function SimulatorPage() {
 
       {/* Collapsible Advanced Configuration & Labs Drawer */}
       {showAdvancedDrawer && (
-        <div className="ws-card p-5 grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="ws-card p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {/* Fleet & Coordination */}
           <div className="space-y-3">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
@@ -1758,6 +1967,102 @@ export default function SimulatorPage() {
                 className="accent-[#4F46E5]"
               />
             </label>
+          </div>
+
+          {/* Debugging Breakpoints & Execution Tracing */}
+          <div className="space-y-2.5">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <Bug className="w-3.5 h-3.5 text-[#4F46E5]" /> Debugging &amp; Tracing
+            </div>
+            <div className="grid grid-cols-1 gap-1.5 text-xs text-slate-700">
+              <label className="flex items-center justify-between">
+                <span>Break on conflict</span>
+                <input
+                  type="checkbox"
+                  checked={activeState?.config?.break_on_conflict ?? false}
+                  onChange={(e) => handleConfigure({ break_on_conflict: e.target.checked })}
+                  className="accent-[#4F46E5]"
+                />
+              </label>
+              <label className="flex items-center justify-between">
+                <span>Break on deadlock</span>
+                <input
+                  type="checkbox"
+                  checked={breakOnDeadlock}
+                  onChange={(e) => handleConfigure({ break_on_deadlock: e.target.checked })}
+                  className="accent-[#4F46E5]"
+                />
+              </label>
+              <label className="flex items-center justify-between">
+                <span>Break on re-planning</span>
+                <input
+                  type="checkbox"
+                  checked={activeState?.config?.break_on_replan ?? false}
+                  onChange={(e) => handleConfigure({ break_on_replan: e.target.checked })}
+                  className="accent-[#4F46E5]"
+                />
+              </label>
+              <label className="flex items-center justify-between">
+                <span>Break on ML intervention</span>
+                <input
+                  type="checkbox"
+                  checked={activeState?.config?.break_on_ml_intervention ?? false}
+                  onChange={(e) => handleConfigure({ break_on_ml_intervention: e.target.checked })}
+                  className="accent-[#4F46E5]"
+                />
+              </label>
+              <label className="flex items-center justify-between">
+                <span>Break on task completion</span>
+                <input
+                  type="checkbox"
+                  checked={activeState?.config?.break_on_task_completion ?? false}
+                  onChange={(e) => handleConfigure({ break_on_task_completion: e.target.checked })}
+                  className="accent-[#4F46E5]"
+                />
+              </label>
+            </div>
+            <div className="border-t border-slate-200 pt-2 space-y-1.5 text-xs text-slate-700">
+              <label className="flex items-center justify-between">
+                <span>Execution tracing</span>
+                <input
+                  type="checkbox"
+                  checked={activeState?.config?.tracing_enabled ?? true}
+                  onChange={(e) => handleConfigure({ tracing_enabled: e.target.checked })}
+                  className="accent-[#4F46E5]"
+                />
+              </label>
+              <label className="flex items-center justify-between">
+                <span>Detailed search steps</span>
+                <input
+                  type="checkbox"
+                  checked={activeState?.config?.detailed_tracing ?? true}
+                  onChange={(e) => handleConfigure({ detailed_tracing: e.target.checked })}
+                  className="accent-[#4F46E5]"
+                />
+              </label>
+              <div className="text-[10.5px] font-mono text-slate-500">
+                Tracing overhead: {(activeState?.algo_inspector?.tracing_overhead_ms ?? 0).toFixed(2)}ms/tick
+              </div>
+              <div className="flex items-center gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSearch(true);
+                    api.step().then(refresh).catch(() => {});
+                  }}
+                  className="flex-1 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700"
+                >
+                  Step search
+                </button>
+                <button
+                  type="button"
+                  onClick={() => api.resume().then(refresh).catch(() => {})}
+                  className="flex-1 px-2 py-1 rounded bg-[#4F46E5] hover:bg-indigo-700 text-white keep-white text-[11px] font-medium"
+                >
+                  Resume
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

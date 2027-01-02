@@ -35,7 +35,7 @@ import time
 from dataclasses import dataclass, field
 
 from app.core.grid import Grid
-from app.planning.astar import PlanResult, _edge_cost, heuristic_manhattan
+from app.planning.astar import PlanResult, _edge_cost, heuristic_manhattan, record_search_step
 
 
 # ---------------------------------------------------------------------------
@@ -71,6 +71,8 @@ def space_time_astar(
     max_time: int = 200,
     connectivity: int = 4,
     max_expansions: int = 5000,
+    record_trace: bool = False,
+    max_trace_steps: int = 240,
 ) -> PlanResult:
     """
     Space-Time A* that avoids reserved cells/edges.
@@ -126,6 +128,10 @@ def space_time_astar(
     }
 
     expanded = 0
+    explored: list[tuple[int, int]] = []
+    closed_spatial: set[tuple[int, int]] = set()
+    search_trace: list[dict] = []
+    trace_overhead_ms = 0.0
 
     while open_list:
         node = heapq.heappop(open_list)
@@ -138,8 +144,27 @@ def space_time_astar(
         expanded += 1
         if expanded > max_expansions:
             break
+        if (r, c) not in closed_spatial:
+            explored.append((r, c))
+            closed_spatial.add((r, c))
 
-        if (r, c) == (gr, gc):
+        is_goal = (r, c) == (gr, gc)
+        if record_trace and len(search_trace) < max_trace_steps:
+            p_state = came_from_map.get(state)
+            trace_overhead_ms += record_search_step(
+                search_trace,
+                expanded,
+                (r, c),
+                (p_state[0], p_state[1]) if p_state is not None else None,
+                g,
+                node.f - g,
+                node.f,
+                [(n.r, n.c) for n in open_list],
+                closed_spatial,
+                goal_reached=is_goal,
+            )
+
+        if is_goal:
             # Reconstruct
             path: list[tuple[int, int]] = []
             cur: tuple[int, int, int] | None = state
@@ -154,9 +179,12 @@ def space_time_astar(
                 path=path,
                 cost=g,
                 expanded_nodes=expanded,
-                runtime_ms=elapsed,
+                explored_cells=explored,
+                runtime_ms=max(0.0, elapsed - trace_overhead_ms),
                 success=True,
                 planner="space_time_astar",
+                search_trace=search_trace,
+                trace_overhead_ms=round(trace_overhead_ms, 4),
             )
 
         if t >= start_time + max_time:
@@ -194,4 +222,8 @@ def space_time_astar(
 
     elapsed = (time.perf_counter() - t0_wall) * 1000
     return PlanResult(path=[], cost=math.inf, expanded_nodes=expanded,
-                      runtime_ms=elapsed, success=False, planner="space_time_astar")
+                      explored_cells=explored,
+                      runtime_ms=max(0.0, elapsed - trace_overhead_ms),
+                      success=False, planner="space_time_astar",
+                      search_trace=search_trace,
+                      trace_overhead_ms=round(trace_overhead_ms, 4))

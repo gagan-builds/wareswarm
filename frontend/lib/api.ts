@@ -154,6 +154,19 @@ export const api = {
     request<{ algorithms: Record<string, any> }>('/api/sim/inspector/catalog'),
 
   /**
+   * HTTP GET /api/sim/traces
+   * Fetches structured execution traces for JSON export and event inspection.
+   */
+  getTraces: (limit = 250) =>
+    request<{
+      tracing_enabled: boolean;
+      detailed_tracing: boolean;
+      tracing_overhead_ms: number;
+      count: number;
+      traces: any[];
+    }>(`/api/sim/traces?limit=${limit}`),
+
+  /**
    * HTTP POST /api/sim/reset
    * Resets simulation clock to tick 0, clears tasks and reservations, and respawns fleet.
    */

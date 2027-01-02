@@ -132,6 +132,18 @@ class SimConfigRequest(BaseModel):
 
     fallen_package_enabled: Optional[bool] = None
 
+    tracing_enabled: Optional[bool] = None
+
+    detailed_tracing: Optional[bool] = None
+
+    break_on_conflict: Optional[bool] = None
+
+    break_on_replan: Optional[bool] = None
+
+    break_on_ml_intervention: Optional[bool] = None
+
+    break_on_task_completion: Optional[bool] = None
+
     preserve_grid: Optional[bool] = False
 
     cells: Optional[list[list[int]]] = None
@@ -442,6 +454,12 @@ async def update_config(
         "scenario_id": patch.get("scenario_id", getattr(cur, "scenario_id", None)),
         "break_on_deadlock": patch.get("break_on_deadlock", getattr(cur, "break_on_deadlock", False)),
         "fallen_package_enabled": patch.get("fallen_package_enabled", getattr(cur, "fallen_package_enabled", True)),
+        "tracing_enabled": patch.get("tracing_enabled", getattr(cur, "tracing_enabled", True)),
+        "detailed_tracing": patch.get("detailed_tracing", getattr(cur, "detailed_tracing", True)),
+        "break_on_conflict": patch.get("break_on_conflict", getattr(cur, "break_on_conflict", False)),
+        "break_on_replan": patch.get("break_on_replan", getattr(cur, "break_on_replan", False)),
+        "break_on_ml_intervention": patch.get("break_on_ml_intervention", getattr(cur, "break_on_ml_intervention", False)),
+        "break_on_task_completion": patch.get("break_on_task_completion", getattr(cur, "break_on_task_completion", False)),
     }
     if (
         "auto_assign_tasks" in patch
@@ -490,6 +508,8 @@ async def update_config(
         simulator.coordinator.charging_speed_pct = new_cfg.charging_speed_pct
         simulator.coordinator.battery_safety_margin_pct = new_cfg.battery_safety_margin_pct
         simulator.coordinator.ml_enabled = getattr(new_cfg, "ml_enabled", False)
+        simulator.coordinator.tracing_enabled = getattr(new_cfg, "tracing_enabled", True)
+        simulator.coordinator.detailed_tracing = getattr(new_cfg, "detailed_tracing", True)
 
     if cells is not None:
         from app.core.grid import Grid
@@ -868,6 +888,19 @@ async def create_shared_scenario(payload: ShareScenarioPayload, db: Session = De
     db.add(rec)
     db.commit()
     return {"status": "created", "short_id": short_id}
+
+
+@router.get("/traces")
+async def get_execution_traces(limit: int = 250):
+    """Export bounded structured backend execution traces for Algorithm Inspector / JSON download."""
+    lim = max(1, min(250, limit))
+    return {
+        "tracing_enabled": getattr(simulator.config, "tracing_enabled", True),
+        "detailed_tracing": getattr(simulator.config, "detailed_tracing", True),
+        "tracing_overhead_ms": round(simulator.last_trace_overhead_ms, 4),
+        "count": len(simulator.trace_history[-lim:]),
+        "traces": simulator.trace_history[-lim:],
+    }
 
 
 @router.get("/share/{short_id}")

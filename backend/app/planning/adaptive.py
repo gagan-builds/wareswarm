@@ -15,6 +15,7 @@ from app.planning.astar import (
     heuristic_euclidean,
     heuristic_manhattan,
     heuristic_octile,
+    record_search_step,
 )
 
 _HEURISTICS = {
@@ -139,6 +140,8 @@ def ai_astar(
     start_time: int = 0,
     heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan",
     connectivity: int = 4,
+    record_trace: bool = False,
+    max_trace_steps: int = 240,
 ) -> PlanResult:
     """
     AI-Assisted Adaptive A*: f(n) = g_adaptive(n) + h(n), combining admissible distance
@@ -161,29 +164,51 @@ def ai_astar(
 
     expanded = 0
     explored: list[tuple[int, int]] = []
+    closed_set: set[tuple[int, int]] = set()
+    search_trace: list[dict] = []
+    trace_overhead_ms = 0.0
 
     while open_list:
-        _, g, step_num, r, c = heapq.heappop(open_list)
+        f_val, g, step_num, r, c = heapq.heappop(open_list)
         if g > g_cost.get((r, c), math.inf):
             continue
         expanded += 1
         explored.append((r, c))
+        closed_set.add((r, c))
+        is_goal = (r, c) == (gr, gc)
 
-        if (r, c) == (gr, gc):
+        if record_trace and len(search_trace) < max_trace_steps:
+            trace_overhead_ms += record_search_step(
+                search_trace,
+                expanded,
+                (r, c),
+                came_from.get((r, c)),
+                g,
+                f_val - g,
+                f_val,
+                [(item[3], item[4]) for item in open_list],
+                closed_set,
+                goal_reached=is_goal,
+            )
+
+        if is_goal:
             path: list[tuple[int, int]] = []
             cur: tuple[int, int] | None = (gr, gc)
             while cur is not None and cur != (sr, sc):
                 path.append(cur)
                 cur = came_from[cur]
             path.reverse()
+            elapsed = (time.perf_counter() - t0) * 1000.0
             return PlanResult(
                 path=path,
                 cost=g,
                 expanded_nodes=expanded,
                 explored_cells=explored,
-                runtime_ms=(time.perf_counter() - t0) * 1000.0,
+                runtime_ms=max(0.0, elapsed - trace_overhead_ms),
                 success=True,
                 planner="ai_astar",
+                search_trace=search_trace,
+                trace_overhead_ms=round(trace_overhead_ms, 4),
             )
 
         next_step = step_num + 1
@@ -214,6 +239,8 @@ def ai_dijkstra(
     cost_field: AdaptiveCostField | None = None,
     start_time: int = 0,
     connectivity: int = 4,
+    record_trace: bool = False,
+    max_trace_steps: int = 240,
 ) -> PlanResult:
     """
     AI-Assisted Adaptive Dijkstra: uninformed uniform-cost search using exact same
@@ -235,6 +262,9 @@ def ai_dijkstra(
 
     expanded = 0
     explored: list[tuple[int, int]] = []
+    closed_set: set[tuple[int, int]] = set()
+    search_trace: list[dict] = []
+    trace_overhead_ms = 0.0
 
     while open_list:
         g, step_num, r, c = heapq.heappop(open_list)
@@ -242,22 +272,41 @@ def ai_dijkstra(
             continue
         expanded += 1
         explored.append((r, c))
+        closed_set.add((r, c))
+        is_goal = (r, c) == (gr, gc)
 
-        if (r, c) == (gr, gc):
+        if record_trace and len(search_trace) < max_trace_steps:
+            trace_overhead_ms += record_search_step(
+                search_trace,
+                expanded,
+                (r, c),
+                came_from.get((r, c)),
+                g,
+                0.0,
+                g,
+                [(item[2], item[3]) for item in open_list],
+                closed_set,
+                goal_reached=is_goal,
+            )
+
+        if is_goal:
             path: list[tuple[int, int]] = []
             cur: tuple[int, int] | None = (gr, gc)
             while cur is not None and cur != (sr, sc):
                 path.append(cur)
                 cur = came_from[cur]
             path.reverse()
+            elapsed = (time.perf_counter() - t0) * 1000.0
             return PlanResult(
                 path=path,
                 cost=g,
                 expanded_nodes=expanded,
                 explored_cells=explored,
-                runtime_ms=(time.perf_counter() - t0) * 1000.0,
+                runtime_ms=max(0.0, elapsed - trace_overhead_ms),
                 success=True,
                 planner="ai_dijkstra",
+                search_trace=search_trace,
+                trace_overhead_ms=round(trace_overhead_ms, 4),
             )
 
         next_step = step_num + 1

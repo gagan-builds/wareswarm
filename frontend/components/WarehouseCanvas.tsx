@@ -26,6 +26,7 @@
 
 import { useRef, useEffect, useCallback } from 'react';
 import type { ManualPickDraft, SimState } from '../lib/types';
+import type { ReplayVisualState } from './AlgorithmInspector';
 import { getActiveCellTheme, getContrastLabelColor } from '../lib/theme';
 
 interface RobotRenderState {
@@ -51,6 +52,8 @@ interface Props {
   showDebugger?: boolean;
   showTrail?: boolean;
   showPaths?: boolean;
+  showSearch?: boolean;
+  replayVisual?: ReplayVisualState | null;
   onHoverCell?: (info: { row: number; col: number; heatValue: number; waitTicks: number; conflictCount: number } | null) => void;
 }
 
@@ -76,6 +79,8 @@ export default function WarehouseCanvas({
   showDebugger = false,
   showTrail = true,
   showPaths = true,
+  showSearch = false,
+  replayVisual = null,
   onHoverCell,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -93,6 +98,8 @@ export default function WarehouseCanvas({
   const showDebuggerRef = useRef(showDebugger);
   const showTrailRef = useRef(showTrail);
   const showPathsRef = useRef(showPaths);
+  const showSearchRef = useRef(showSearch);
+  const replayVisualRef = useRef<ReplayVisualState | null>(replayVisual);
   const draggingPanRef = useRef<{ startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
 
   // Keep refs fresh for the continuous animation loop
@@ -107,6 +114,8 @@ export default function WarehouseCanvas({
   showDebuggerRef.current = showDebugger;
   showTrailRef.current = showTrail;
   showPathsRef.current = showPaths;
+  showSearchRef.current = showSearch;
+  replayVisualRef.current = replayVisual;
 
   const getTransform = (canvas: HTMLCanvasElement, grid: SimState['grid']) => {
     const axisPad = 20;
@@ -246,7 +255,10 @@ export default function WarehouseCanvas({
             stroke = '#CBD5E1';
           }
         } else {
-          if (ct === 1 && isDynObs) {
+          if (ct === 1 && dynamicObsSet.has(key) && showSearchRef.current) {
+            fill = '#DC2626';
+            stroke = '#991B1B';
+          } else if (ct === 1 && isDynObs) {
             fill = '#F59E0B';
             stroke = '#D97706';
           } else if (ct === 1 && isPerimeter && isLight) {
@@ -265,7 +277,7 @@ export default function WarehouseCanvas({
         // Cell labels
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        if (isFestival && ct === 1 && isDynObs && CELL >= 10) {
+        if (ct === 1 && isDynObs && (isFestival || showSearchRef.current) && CELL >= 10) {
           ctx.fillStyle = '#FFFFFF';
           ctx.font = `bold ${Math.max(8, Math.floor(CELL * 0.48))}px Inter, sans-serif`;
           ctx.fillText('✕', x + CELL / 2, y + CELL / 2);
@@ -335,6 +347,108 @@ export default function WarehouseCanvas({
       }
     }
 
+    // 2.7 Visual Algorithm Search Overlay (Live Search or Search Replay)
+    const activeReplay = replayVisualRef.current;
+    if (showSearchRef.current || activeReplay) {
+      let exploredCells: [number, number][] = [];
+      let frontierCells: [number, number][] = [];
+      let currentCell: [number, number] | null = null;
+      let currentG: number | null = null;
+      let searchPath: [number, number][] = [];
+
+      if (activeReplay) {
+        exploredCells = activeReplay.explored || [];
+        frontierCells = activeReplay.frontier || [];
+        currentCell = activeReplay.step?.node || null;
+        currentG = activeReplay.step?.g ?? null;
+        searchPath = activeReplay.path || [];
+      } else {
+        const chosenRobot =
+          (selectedRobotIdRef.current != null
+            ? currentState.robots.find((r) => r.id === selectedRobotIdRef.current && r.search_visual)
+            : null) ||
+          currentState.robots
+            .filter((r) => r.search_visual && (r.search_visual.explored?.length || 0) > 0)
+            .sort((a, b) => (b.search_visual?.tick ?? -1) - (a.search_visual?.tick ?? -1))[0];
+        if (chosenRobot?.search_visual) {
+          exploredCells = chosenRobot.search_visual.explored || [];
+          frontierCells = chosenRobot.search_visual.frontier || [];
+          const tr = chosenRobot.search_visual.trace || [];
+          if (tr.length > 0) {
+            const lastStep = tr[tr.length - 1];
+            currentCell = lastStep.node;
+            currentG = lastStep.g;
+          } else if (chosenRobot.goal) {
+            currentCell = chosenRobot.goal;
+          }
+          searchPath = chosenRobot.search_visual.path || chosenRobot.path || [];
+        }
+      }
+
+      // Light blue: Explored nodes
+      for (const [er, ec] of exploredCells) {
+        if (grid.cells[er]?.[ec] === 1) continue;
+        const ex = offsetX + ec * CELL;
+        const ey = offsetY + er * CELL;
+        ctx.fillStyle = 'rgba(147, 197, 253, 0.50)';
+        ctx.fillRect(ex + 1, ey + 1, Math.max(1, CELL - 2), Math.max(1, CELL - 2));
+        ctx.strokeStyle = 'rgba(59, 130, 246, 0.35)';
+        ctx.lineWidth = 0.7;
+        ctx.strokeRect(ex + 1, ey + 1, Math.max(1, CELL - 2), Math.max(1, CELL - 2));
+      }
+
+      // Light purple + dot: Frontier nodes
+      for (const [fr, fc] of frontierCells) {
+        if (grid.cells[fr]?.[fc] === 1) continue;
+        const fx = offsetX + fc * CELL;
+        const fy = offsetY + fr * CELL;
+        ctx.fillStyle = 'rgba(196, 181, 253, 0.60)';
+        ctx.fillRect(fx + 1, fy + 1, Math.max(1, CELL - 2), Math.max(1, CELL - 2));
+        ctx.strokeStyle = 'rgba(124, 58, 237, 0.50)';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(fx + 1, fy + 1, Math.max(1, CELL - 2), Math.max(1, CELL - 2));
+        if (CELL >= 10) {
+          ctx.beginPath();
+          ctx.arc(fx + CELL / 2, fy + CELL / 2, Math.max(1.8, CELL * 0.1), 0, Math.PI * 2);
+          ctx.fillStyle = '#7C3AED';
+          ctx.fill();
+        }
+      }
+
+      // Yellow: Current selected expansion node
+      if (currentCell) {
+        const [cr, cc] = currentCell;
+        const cx = offsetX + cc * CELL;
+        const cy = offsetY + cr * CELL;
+        ctx.fillStyle = '#FDE047';
+        ctx.fillRect(cx + 1, cy + 1, Math.max(1, CELL - 2), Math.max(1, CELL - 2));
+        ctx.strokeStyle = '#D97706';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(cx + 1, cy + 1, Math.max(1, CELL - 2), Math.max(1, CELL - 2));
+        if (currentG != null && CELL >= 12) {
+          ctx.fillStyle = '#78350F';
+          ctx.font = `bold ${Math.max(8, Math.floor(CELL * 0.4))}px monospace`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(Math.round(currentG * 10) / 10), cx + CELL / 2, cy + CELL / 2);
+        }
+      }
+
+      // Green highlight for computed route during replay / search inspection
+      if (activeReplay && searchPath.length > 1) {
+        ctx.beginPath();
+        ctx.strokeStyle = '#059669';
+        ctx.lineWidth = Math.max(2, CELL * 0.14);
+        ctx.setLineDash([4, 3]);
+        ctx.moveTo(offsetX + searchPath[0][1] * CELL + CELL / 2, offsetY + searchPath[0][0] * CELL + CELL / 2);
+        for (let i = 1; i < searchPath.length; i++) {
+          ctx.lineTo(offsetX + searchPath[i][1] * CELL + CELL / 2, offsetY + searchPath[i][0] * CELL + CELL / 2);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
     // 2.8 Optional Visual Algorithm Debugger (Space-Time Reservations)
     if (showDebuggerRef.current && currentState.debug_overlay?.reservations) {
       for (const res of currentState.debug_overlay.reservations) {
@@ -394,7 +508,7 @@ export default function WarehouseCanvas({
       // Dashed previous path when dynamically replanned (red dashed per spec)
       if (hasPrev && robot.previous_path) {
         ctx.beginPath();
-        ctx.strokeStyle = isFestival ? '#DC2626' : (isLight ? 'rgba(245, 158, 11, 0.55)' : 'rgba(245, 158, 11, 0.45)');
+        ctx.strokeStyle = '#DC2626';
         ctx.lineWidth = Math.max(1.8, CELL * 0.12);
         ctx.setLineDash([4, 4]);
         ctx.moveTo(
@@ -425,10 +539,15 @@ export default function WarehouseCanvas({
       const pos = renderPosRef.current.get(robot.id) || { x: robot.col, y: robot.row, angle: 0 };
 
       ctx.beginPath();
-      if (isFestival && hasPrev) {
-        // Newly calculated route after dynamic obstacle = green solid line
-        ctx.strokeStyle = '#059669';
+      if (hasPrev) {
+        // Re-planned active route: orange when Show Search / detouring, emerald otherwise
+        ctx.strokeStyle = showSearchRef.current ? '#EA580C' : '#059669';
         ctx.lineWidth = Math.max(2.0, CELL * 0.14);
+        ctx.setLineDash([]);
+      } else if (showSearchRef.current && isSelected) {
+        // Selected robot's planned path in green when visual search is active
+        ctx.strokeStyle = '#059669';
+        ctx.lineWidth = Math.max(2.2, CELL * 0.15);
         ctx.setLineDash([]);
       } else {
         ctx.strokeStyle = isLight
@@ -714,6 +833,68 @@ export default function WarehouseCanvas({
         ctx.closePath();
         ctx.fillStyle = '#ef4444';
         ctx.fill();
+      }
+    }
+
+    // 4.6 Deadlock Visualization Overlay (Red boxes, opposing arrows, compact label)
+    const deadlockedRobots = currentState.robots.filter((r) => r.in_deadlock);
+    if (deadlockedRobots.length >= 2) {
+      let sumX = 0;
+      let minY = Infinity;
+      for (const dr of deadlockedRobots) {
+        const cellX = offsetX + dr.col * CELL;
+        const cellY = offsetY + dr.row * CELL;
+        sumX += cellX + CELL / 2;
+        if (cellY < minY) minY = cellY;
+
+        // Contested cell highlight
+        ctx.strokeStyle = '#DC2626';
+        ctx.lineWidth = 2.4;
+        ctx.strokeRect(cellX + 1, cellY + 1, Math.max(2, CELL - 2), Math.max(2, CELL - 2));
+
+        // Opposing request arrow from current cell toward requested_next
+        if (dr.requested_next && CELL >= 12) {
+          const [tr, tc] = dr.requested_next;
+          const sx = cellX + CELL / 2;
+          const sy = cellY + CELL / 2;
+          const tx = offsetX + tc * CELL + CELL / 2;
+          const ty = offsetY + tr * CELL + CELL / 2;
+          const ang = Math.atan2(ty - sy, tx - sx);
+          const ax = sx + Math.cos(ang) * (CELL * 0.36);
+          const ay = sy + Math.sin(ang) * (CELL * 0.36);
+          const head = Math.max(4, CELL * 0.22);
+          ctx.beginPath();
+          ctx.strokeStyle = '#EF4444';
+          ctx.lineWidth = 2.2;
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(ax, ay);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(ax - head * Math.cos(ang - Math.PI / 5), ay - head * Math.sin(ang - Math.PI / 5));
+          ctx.lineTo(ax - head * Math.cos(ang + Math.PI / 5), ay - head * Math.sin(ang + Math.PI / 5));
+          ctx.closePath();
+          ctx.fillStyle = '#EF4444';
+          ctx.fill();
+        }
+      }
+
+      // Compact "Deadlock detected" badge above contested robots
+      if (CELL >= 12) {
+        const badgeText = 'Deadlock detected';
+        ctx.font = 'bold 10px Inter, sans-serif';
+        const tw = ctx.measureText(badgeText).width + 14;
+        const bx = Math.max(4, Math.min(canvas.width - tw - 4, sumX / deadlockedRobots.length - tw / 2));
+        const by = Math.max(4, minY - 24);
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath();
+        ctx.roundRect?.(bx, by, tw, 18, 4);
+        if (!ctx.roundRect) ctx.rect(bx, by, tw, 18);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeText, bx + tw / 2, by + 9);
       }
     }
 

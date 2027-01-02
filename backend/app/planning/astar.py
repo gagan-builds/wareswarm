@@ -65,6 +65,48 @@ class PlanResult:
     runtime_ms: float = 0.0
     success: bool = False
     planner: str = "unknown"
+    search_trace: list[dict] = field(default_factory=list)
+    trace_overhead_ms: float = 0.0
+
+
+def record_search_step(
+    trace_buf: list[dict],
+    step: int,
+    node: tuple[int, int],
+    parent: tuple[int, int] | None,
+    g: float,
+    h: float,
+    f: float,
+    open_items: list[tuple[int, int]],
+    closed_set: set[tuple[int, int]],
+    goal_reached: bool = False,
+    frontier_cap: int = 80,
+) -> float:
+    """Capture one search iteration snapshot and return elapsed instrumentation ms."""
+    ts = time.perf_counter()
+    frontier: list[list[int]] = []
+    seen_f: set[tuple[int, int]] = set()
+    for pr, pc in open_items:
+        pt = (pr, pc)
+        if pt in closed_set or pt in seen_f:
+            continue
+        seen_f.add(pt)
+        frontier.append([pr, pc])
+        if len(frontier) >= frontier_cap:
+            break
+    trace_buf.append({
+        "step": step,
+        "node": [node[0], node[1]],
+        "parent": [parent[0], parent[1]] if parent is not None else None,
+        "g": round(float(g), 3),
+        "h": round(float(h), 3),
+        "f": round(float(f), 3),
+        "open_size": len(seen_f),
+        "closed_size": len(closed_set),
+        "frontier": frontier,
+        "goal_reached": goal_reached,
+    })
+    return (time.perf_counter() - ts) * 1000.0
 
 
 # ---------------------------------------------------------------------------
@@ -139,6 +181,8 @@ def astar(
     goal: tuple[int, int],
     heuristic: Literal["manhattan", "euclidean", "octile"] = "manhattan",
     connectivity: int = 4,
+    record_trace: bool = False,
+    max_trace_steps: int = 240,
 ) -> PlanResult:
     """
     Run A* on *grid* from *start* to *goal*.
@@ -181,6 +225,9 @@ def astar(
 
     expanded = 0
     explored: list[tuple[int, int]] = []
+    closed_set: set[tuple[int, int]] = set()
+    search_trace: list[dict] = []
+    trace_overhead_ms = 0.0
 
     while open_list:
         f, g, r, c = heapq.heappop(open_list)
@@ -191,8 +238,25 @@ def astar(
 
         expanded += 1
         explored.append((r, c))
+        closed_set.add((r, c))
+        is_goal = (r, c) == (gr, gc)
 
-        if (r, c) == (gr, gc):
+        if record_trace and len(search_trace) < max_trace_steps:
+            h_cur = f - g
+            trace_overhead_ms += record_search_step(
+                search_trace,
+                expanded,
+                (r, c),
+                came_from.get((r, c)),
+                g,
+                h_cur,
+                f,
+                [(item[2], item[3]) for item in open_list],
+                closed_set,
+                goal_reached=is_goal,
+            )
+
+        if is_goal:
             # Reconstruct path (excluding start, including goal)
             path: list[tuple[int, int]] = []
             cur: tuple[int, int] | None = (gr, gc)
@@ -206,9 +270,11 @@ def astar(
                 cost=g,
                 expanded_nodes=expanded,
                 explored_cells=explored,
-                runtime_ms=elapsed,
+                runtime_ms=max(0.0, elapsed - trace_overhead_ms),
                 success=True,
                 planner="astar",
+                search_trace=search_trace,
+                trace_overhead_ms=round(trace_overhead_ms, 4),
             )
 
         for nr, nc in grid.neighbours(r, c, connectivity):
@@ -222,4 +288,7 @@ def astar(
     elapsed = (time.perf_counter() - t0) * 1000
     return PlanResult(path=[], cost=math.inf, expanded_nodes=expanded,
                       explored_cells=explored,
-                      runtime_ms=elapsed, success=False, planner="astar")
+                      runtime_ms=max(0.0, elapsed - trace_overhead_ms),
+                      success=False, planner="astar",
+                      search_trace=search_trace,
+                      trace_overhead_ms=round(trace_overhead_ms, 4))
